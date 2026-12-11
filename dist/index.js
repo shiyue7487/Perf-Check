@@ -1,4 +1,4 @@
-const DISPLAY_NAME = "性能检测";
+const DISPLAY_NAME = "性能检测 · 测试版";
 const EXTENSION_ID = "third-party/Perf-Check";
 const CONTROLS_ID = "perf-check-extension-entry";
 const ENTRY_KEY = "perfCheck.entries.v1";
