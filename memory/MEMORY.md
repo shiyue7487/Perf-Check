@@ -1,0 +1,22 @@
+# Perf-Check 项目记忆
+
+## 当前状态（2026-12-12）
+
+- main = c3c85ee（1.0.0 正式版）；dev = 1.0.0-dev.1（测试版标记）。
+- PC 酒馆已装 dev 并实测：悬浮球正常、扩展页「性能检测 · 测试版」、自检跑分 98、APP_READY 启动 4.35s、报告弹层正常、快捷回复入口「性能检测」点击可打开面板。控制台无相关错误。
+- 手机端：待用户按 dev 命令安装实测。
+
+## 技术要点（踩过的坑）
+
+- 手机端 html 有 transform，面板高度必须 `100dvh` 兜底。
+- 快捷回复入口必须放进 `#qr--bar > .qr--buttons` 才套主题样式；结构 `div.qr--button.menu_button` + `.qr--button-icon` + `.qr--button-label`。
+- 入口点击：`data-perf-check-open` + document 捕获阶段委托 + 元素自身监听；打开时把 `#perf-check-root` 移到 body 末尾防层级被压。
+- 酒馆重绘会删掉入口：MutationObserver(send_form) + 每 2.5s 兜底补回。
+- dist 与面板同步：`__perfCheckApplyEntries` 全局函数 + `perf-check:entries` 事件 + storage 事件。
+- 启动检测：写 `perfCheck.startupTest` → location.reload → APP_READY 时记 `__perfCheckAppReady` 并自动开面板。
+- 扩展资源统计：resource timing 按 `/scripts/extensions/(third-party/)?目录/` 分组；缓存命中时记录可能不全，属正常。
+
+## 关联项目
+
+- **Gadget-Casket 万物匣子**：整理归纳（原 STCC 功能），未开始，独立仓库。
+- **Moon-Vault 藏宝阁**：已清空（main 空树 d4a0a2e，dev/stcc-server 远程分支已删）。本地 `d:\tavern_extension_template-main\藏宝阁\.git` 保留全部历史；STCC 等旧代码可用 `git show afc6be9:modules/stcc/index.js` 取回。`stcc-server-wt` worktree 也有文件副本。
