@@ -1,6 +1,6 @@
 # Perf-Check（性能检测）· 协作协议
 
-独立酒馆扩展，功能单一：酒馆卡顿自检（流畅度、启动耗时、开卡计时、双报告）。
+独立酒馆扩展：酒馆性能体检（流畅度、启动耗时、开卡计时、双报告）+ 扩展与加载顺序检查。纯前端，不依赖 Server Plugin，不改写其他扩展的 manifest。
 
 ## 新会话阅读顺序
 
@@ -19,6 +19,7 @@
 - 本地：`d:\tavern_extension_template-main\性能检测`
 - 酒馆安装标识：`third-party/Perf-Check`，`loading_order: 120`（靠后，等酒馆 UI 就绪）
 - 文件：`manifest.json` / `index.html`（面板全部：样式+DOM+内联脚本）/ `dist/index.js`（扩展页入口、挂载、启动检测）
+- 审计与测试：`docs/SOURCE_AUDIT.md`（最新 release 为 1.19.1，PC 实测环境为 1.18.0）/ `docs/TEST_REPORT.md`
 - 存储键：`perfCheck.entries.v1`（fab/quickReply）、`perfCheck.startupTest`、`perfCheck.startupResult`
 - 入口：**悬浮球 + 快捷回复**（用户明确不要魔法棒，勿加回）
 

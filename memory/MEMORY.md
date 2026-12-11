@@ -2,8 +2,9 @@
 
 ## 当前状态（2026-12-12）
 
-- main = c3c85ee（1.0.0 正式版）；dev = 1.0.0-dev.1（测试版标记）。
+- main = c3c85ee（1.0.0 正式版）；dev = 1.0.0-dev.2（M0 源码审计 + 扩展与加载顺序页）。
 - PC 酒馆已装 dev 并实测：悬浮球正常、扩展页「性能检测 · 测试版」、自检跑分 98、APP_READY 启动 4.35s、报告弹层正常、快捷回复入口「性能检测」点击可打开面板。控制台无相关错误。
+- 1.0.0-dev.2 PC 实测：18 个扩展（17 启用 / 1 停用）读取正常；搜索、筛选、详情、取消启停、无冲突不给建议、JSON 导出和页面回切均通过。本轮 APP_READY 为 3.10s。
 - 手机端：待用户按 dev 命令安装实测。
 
 ## 技术要点（踩过的坑）
@@ -15,8 +16,10 @@
 - dist 与面板同步：`__perfCheckApplyEntries` 全局函数 + `perf-check:entries` 事件 + storage 事件。
 - 启动检测：写 `perfCheck.startupTest` → location.reload → APP_READY 时记 `__perfCheckAppReady` 并自动开面板。
 - 扩展资源统计：resource timing 按 `/scripts/extensions/(third-party/)?目录/` 分组；缓存命中时记录可能不全，属正常。
+- 扩展顺序检测按真实规则 `parseInt(loading_order) || display_name 排序` 比较位置；`requires` 是 Extras 模块，`dependencies` 才是扩展依赖，且 dependencies 按内部名称精确匹配。无冲突时不显示建议顺序。
+- 官方最新 release 已审计为 1.19.1（commit 82b64a45）；本机 1.18.0 仅作实测对照。CHAT_CHANGED 在核心首屏渲染后触发，但不代表媒体稳定，且请求失败也可能触发。
 
 ## 关联项目
 
-- **Gadget-Casket 万物匣子**：整理归纳（原 STCC 功能），未开始，独立仓库。
+- **Gadget-Casket 万物匣子**：整理归纳，未开始，独立仓库；不承担 STCC 扩展顺序功能。
 - **Moon-Vault 藏宝阁**：已清空（main 空树 d4a0a2e，dev/stcc-server 远程分支已删）。本地 `d:\tavern_extension_template-main\藏宝阁\.git` 保留全部历史；STCC 等旧代码可用 `git show afc6be9:modules/stcc/index.js` 取回。`stcc-server-wt` worktree 也有文件副本。

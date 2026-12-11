@@ -276,6 +276,46 @@
     #perf-check-extension-entry { margin: 8px 0; }
     #perf-check-extension-entry .menu_button { width: 100%; }
 
+    .mv-page[hidden], .pc-ext-preview[hidden] { display: none !important; }
+    .pc-page-tabs { display: flex; flex: none; gap: 7px; padding: 12px 15px 0; }
+    .pc-page-tab { flex: 1; min-height: 36px; border: 1px solid var(--mv-line); border-radius: 11px; color: var(--mv-muted); background: var(--mv-soft); font-size: 11px; cursor: pointer; }
+    .pc-page-tab.active { color: #1d1727; border-color: #d5c4fa; background: #cbb5f6; }
+    .pc-ext-counts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+    .pc-ext-toolbar { display: flex; gap: 8px; margin-bottom: 10px; }
+    .pc-ext-search { min-width: 0; flex: 1; height: 42px; padding: 0 12px; border: 1px solid var(--mv-line); border-radius: 12px; color: var(--mv-text); background: var(--mv-soft); }
+    .pc-ext-search::placeholder { color: var(--mv-faint); }
+    .pc-ext-filters { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+    .pc-ext-chip { min-height: 30px; padding: 0 10px; border: 1px solid var(--mv-line); border-radius: 99px; color: var(--mv-muted); background: transparent; font-size: 10px; cursor: pointer; }
+    .pc-ext-chip.active { color: var(--mv-text); border-color: rgba(199, 178, 247, 0.45); background: var(--mv-accent-dark); }
+    .pc-ext-row { padding: 11px 0; border-top: 1px solid var(--mv-line); }
+    .pc-ext-row:first-child { border-top: 0; }
+    .pc-ext-row-main { display: flex; align-items: center; gap: 9px; }
+    .pc-ext-position { display: grid; width: 30px; height: 30px; flex: none; place-items: center; border-radius: 9px; color: var(--mv-muted); background: var(--mv-soft); font-size: 10px; font-variant-numeric: tabular-nums; }
+    .pc-ext-copy { min-width: 0; flex: 1; padding: 0; border: 0; text-align: left; background: transparent; cursor: pointer; }
+    .pc-ext-title { display: block; overflow: hidden; font-size: 12px; font-weight: 550; text-overflow: ellipsis; white-space: nowrap; }
+    .pc-ext-meta { display: block; margin-top: 4px; overflow: hidden; color: var(--mv-faint); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+    .pc-ext-row.disabled .pc-ext-title, .pc-ext-row.disabled .pc-ext-position { opacity: 0.45; }
+    .pc-ext-row.error .pc-ext-title { color: var(--mv-bad); }
+    .pc-ext-tag { display: inline-block; margin-left: 5px; padding: 1px 5px; border: 1px solid var(--mv-line); border-radius: 5px; color: var(--mv-muted); font-size: 9px; font-weight: 400; vertical-align: 1px; }
+    .pc-ext-tag.self { color: var(--mv-accent); }
+    .pc-ext-tag.dep { color: var(--mv-warn); }
+    .pc-ext-enabled { display: inline-flex; flex: none; align-items: center; gap: 5px; color: var(--mv-muted); font-size: 10px; cursor: pointer; }
+    .pc-ext-enabled input { width: 15px; height: 15px; margin: 0; accent-color: var(--mv-accent); }
+    .pc-ext-detail { margin-top: 9px; padding: 10px; border-radius: 10px; color: var(--mv-muted); background: var(--mv-soft); font-size: 10px; line-height: 1.7; word-break: break-word; }
+    .pc-ext-detail div + div { margin-top: 3px; }
+    .pc-ext-issue { padding: 9px 0; border-top: 1px solid var(--mv-line); font-size: 10px; line-height: 1.65; }
+    .pc-ext-issue:first-child { border-top: 0; }
+    .pc-ext-issue.error { color: var(--mv-bad); }
+    .pc-ext-issue.warn { color: var(--mv-warn); }
+    .pc-ext-issue.ok { color: var(--mv-good); }
+    .pc-ext-preview { margin-top: 12px; padding: 11px 12px; border-radius: 12px; color: var(--mv-muted); background: var(--mv-soft); font-size: 10px; line-height: 1.7; }
+    .pc-ext-preview ol { margin: 7px 0 0; padding-left: 20px; }
+    .pc-ext-preview li { padding: 3px 0; }
+    .pc-ext-preview li span { color: var(--mv-faint); }
+    .pc-ext-empty { padding: 12px 0; color: var(--mv-muted); font-size: 11px; line-height: 1.7; }
+    .pc-ext-actions { display: flex; gap: 8px; margin-top: 12px; }
+    .pc-ext-actions > button { flex: 1; }
+
     @keyframes mv-pulse { 50% { opacity: 0.3; } }
 
     @media (max-width: 520px) {
@@ -301,9 +341,13 @@
           <div class="mv-brand"><strong>性能检测</strong><span>酒馆卡顿自检</span></div>
           <button class="mv-icon-button" id="pcClose" type="button" aria-label="收起面板" title="收起面板"><svg width="18" height="18" viewBox="0 0 20 20" fill="none"><path d="m5 5 10 10M15 5 5 15" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg></button>
         </header>
+        <nav class="pc-page-tabs" aria-label="性能检测页面">
+          <button class="pc-page-tab active" type="button" data-pc-page="performance">性能体检</button>
+          <button class="pc-page-tab" type="button" data-pc-page="extensions">扩展顺序</button>
+        </nav>
 
         <main class="mv-content">
-          <div id="mvPerformance">
+          <div class="mv-page" id="mvPerformance">
             <div class="mv-heading">
               <p class="mv-kicker">PERFORMANCE CHECK</p>
               <h1>酒馆卡顿自检</h1>
@@ -383,6 +427,48 @@
                 <button class="mv-primary mv-full" id="copyButton" type="button">复制当前报告</button>
               </section>
             </div>
+          </div>
+
+          <div class="mv-page" id="mvExtensions" hidden>
+            <div class="mv-heading">
+              <p class="mv-kicker">EXTENSIONS &amp; ORDER</p>
+              <h1>扩展与加载顺序</h1>
+              <p>读取当前酒馆的扩展清单，检查模块要求、扩展依赖和实际排序。只提供诊断与建议，不改写 manifest。</p>
+            </div>
+
+            <section class="mv-card">
+              <div class="mv-card-head"><h2>清单概览</h2><span class="mv-badge" id="extStateBadge">尚未读取</span></div>
+              <div class="pc-ext-counts" id="extCounts"></div>
+              <p class="mv-button-note" id="extSourceNote">首次打开此页时读取；不依赖服务端插件。</p>
+              <div class="pc-ext-actions">
+                <button class="mv-secondary" id="extRefreshButton" type="button">重新读取</button>
+                <button class="mv-secondary" id="extExportButton" type="button">导出 JSON</button>
+              </div>
+            </section>
+
+            <div class="pc-ext-toolbar"><input class="pc-ext-search" id="extSearch" type="search" placeholder="搜索名称 / 目录 / 作者" /></div>
+            <div class="pc-ext-filters" id="extFilters">
+              <button class="pc-ext-chip active" type="button" data-ext-filter="all">全部</button>
+              <button class="pc-ext-chip" type="button" data-ext-filter="enabled">已启用</button>
+              <button class="pc-ext-chip" type="button" data-ext-filter="disabled">已停用</button>
+              <button class="pc-ext-chip" type="button" data-ext-filter="deps">有依赖</button>
+              <button class="pc-ext-chip" type="button" data-ext-filter="issues">有问题</button>
+            </div>
+
+            <section class="mv-card">
+              <div class="mv-card-head"><h2>酒馆排序清单</h2><span class="mv-badge" id="extListBadge">—</span></div>
+              <div class="pc-ext-list" id="extList"><div class="pc-ext-empty">打开此页后读取扩展清单。</div></div>
+              <p class="mv-button-note">序号按酒馆排序规则模拟；停用的扩展仍显示在清单里，但不会参与本次加载问题检查。启停会保存设置并刷新酒馆。</p>
+            </section>
+
+            <section class="mv-card">
+              <div class="mv-card-head"><h2>依赖与顺序检查</h2><span class="mv-badge" id="extIssueBadge">未检查</span></div>
+              <div id="extIssues"><div class="pc-ext-empty">读取清单后自动检查。</div></div>
+              <button class="mv-secondary mv-full" id="extAnalyzeButton" type="button" style="margin-top: 10px;">重新检查</button>
+              <div class="pc-ext-preview" id="extPreview" hidden></div>
+            </section>
+
+            <p class="mv-button-note">requires 指 Extras 模块；dependencies 指其他扩展。顺序冲突只说明加载先后与声明不一致，不代表该扩展造成卡顿。建议顺序仅供手动调整参考。</p>
           </div>
         </main>
       </section>
@@ -953,6 +1039,381 @@
         toast(copied ? "诊断报告已复制" : "复制失败，请检查浏览器权限");
       }
     }
+
+    // ---------- 扩展与加载顺序（原 STCC 纯前端能力） ----------
+    const extensionView = document.getElementById("mvExtensions");
+    const extById = (elementId) => extensionView.querySelector(`#${elementId}`);
+    const extElements = {
+      stateBadge: extById("extStateBadge"), counts: extById("extCounts"), sourceNote: extById("extSourceNote"),
+      refreshButton: extById("extRefreshButton"), exportButton: extById("extExportButton"),
+      search: extById("extSearch"), filters: extById("extFilters"), list: extById("extList"), listBadge: extById("extListBadge"),
+      issueBadge: extById("extIssueBadge"), issues: extById("extIssues"), analyzeButton: extById("extAnalyzeButton"), preview: extById("extPreview"),
+    };
+    const extensionState = {
+      api: null, entries: [], issues: [], suggestedOrder: [], expanded: new Set(),
+      query: "", filter: "all", loaded: false, loading: false,
+    };
+
+    function switchPage(page) {
+      view.hidden = page !== "performance";
+      extensionView.hidden = page !== "extensions";
+      document.querySelectorAll("[data-pc-page]").forEach((tab) => tab.classList.toggle("active", tab.dataset.pcPage === page));
+      if (page === "extensions" && !extensionState.loaded && !extensionState.loading) void refreshExtensions();
+    }
+    document.querySelectorAll("[data-pc-page]").forEach((tab) => tab.addEventListener("click", () => switchPage(tab.dataset.pcPage)));
+
+    function extensionTypeLabel(type) {
+      return { global: "全局", local: "本地", system: "系统" }[type] || "未知类型";
+    }
+    function extensionOrder(item) {
+      const value = Number.parseInt(item.manifest?.loading_order);
+      return Number.isFinite(value) ? value : null;
+    }
+    function compareExtensions(a, b) {
+      return Number.parseInt(a.manifest?.loading_order) - Number.parseInt(b.manifest?.loading_order)
+        || String(a.manifest?.display_name).localeCompare(String(b.manifest?.display_name));
+    }
+    function makeExtensionTag(text, className = "") {
+      const tag = document.createElement("span");
+      tag.className = `pc-ext-tag ${className}`.trim();
+      tag.textContent = text;
+      return tag;
+    }
+    function renderExtensionCounts() {
+      const total = extensionState.entries.length;
+      const enabled = extensionState.entries.filter((item) => item.enabled).length;
+      const broken = extensionState.entries.filter((item) => item.manifestError).length;
+      const badges = [
+        [`共 ${total} 个`, ""], [`启用 ${enabled}`, "good"], [`停用 ${total - enabled}`, ""], [`清单异常 ${broken}`, broken ? "bad" : ""],
+      ];
+      extElements.counts.replaceChildren(...badges.map(([text, type]) => {
+        const badge = document.createElement("span");
+        badge.className = `mv-badge ${type}`.trim();
+        badge.textContent = text;
+        return badge;
+      }));
+    }
+    function renderExtensionList() {
+      const query = extensionState.query.trim().toLowerCase();
+      const visible = extensionState.entries.filter((item) => {
+        if (extensionState.filter === "enabled" && !item.enabled) return false;
+        if (extensionState.filter === "disabled" && item.enabled) return false;
+        if (extensionState.filter === "deps" && !item.dependencies.length && !item.requires.length) return false;
+        if (extensionState.filter === "issues" && !extensionState.issues.some((issue) => issue.key === item.key)) return false;
+        if (!query) return true;
+        return `${item.name} ${item.dir} ${item.author} ${item.key}`.toLowerCase().includes(query);
+      });
+      extElements.listBadge.textContent = `${visible.length} / ${extensionState.entries.length}`;
+      if (!visible.length) {
+        extElements.list.innerHTML = '<div class="pc-ext-empty">没有匹配的扩展。换个关键词或筛选条件试试。</div>';
+        return;
+      }
+      extElements.list.replaceChildren(...visible.map((item) => {
+        const itemIssues = extensionState.issues.filter((issue) => issue.key === item.key);
+        const row = document.createElement("div");
+        row.className = `pc-ext-row${item.enabled ? "" : " disabled"}${item.manifestError || itemIssues.some((issue) => issue.level === "error") ? " error" : ""}`;
+
+        const main = document.createElement("div");
+        main.className = "pc-ext-row-main";
+        const position = document.createElement("span");
+        position.className = "pc-ext-position";
+        position.textContent = String(item.position).padStart(2, "0");
+        position.title = "按酒馆规则模拟的排序位置";
+
+        const copy = document.createElement("button");
+        copy.type = "button";
+        copy.className = "pc-ext-copy";
+        copy.setAttribute("aria-expanded", String(extensionState.expanded.has(item.key)));
+        const title = document.createElement("span");
+        title.className = "pc-ext-title";
+        title.textContent = item.name;
+        if (item.key === "third-party/Perf-Check") title.appendChild(makeExtensionTag("本扩展", "self"));
+        if (item.dependencies.length) title.appendChild(makeExtensionTag(`扩展依赖 ${item.dependencies.length}`, "dep"));
+        if (item.requires.length) title.appendChild(makeExtensionTag(`模块 ${item.requires.length}`, "dep"));
+        if (item.manifestError) title.appendChild(makeExtensionTag("manifest 异常"));
+        const meta = document.createElement("span");
+        meta.className = "pc-ext-meta";
+        meta.textContent = [
+          extensionTypeLabel(item.type), item.version ? `v${item.version}` : "版本未知", item.author || "",
+          extensionOrder(item) === null ? "loading_order 未设置" : `loading_order ${extensionOrder(item)}`,
+        ].filter(Boolean).join(" · ");
+        copy.append(title, meta);
+        copy.addEventListener("click", () => {
+          if (extensionState.expanded.has(item.key)) extensionState.expanded.delete(item.key);
+          else extensionState.expanded.add(item.key);
+          renderExtensionList();
+        });
+
+        const enabledLabel = document.createElement("label");
+        enabledLabel.className = "pc-ext-enabled";
+        const toggle = document.createElement("input");
+        toggle.type = "checkbox";
+        toggle.checked = item.enabled;
+        toggle.setAttribute("aria-label", `${item.enabled ? "停用" : "启用"}${item.name}`);
+        toggle.addEventListener("change", () => void toggleExtension(item, toggle));
+        const enabledText = document.createElement("span");
+        enabledText.textContent = "启用";
+        enabledLabel.append(toggle, enabledText);
+        main.append(position, copy, enabledLabel);
+        row.appendChild(main);
+
+        if (extensionState.expanded.has(item.key)) {
+          const detail = document.createElement("div");
+          detail.className = "pc-ext-detail";
+          const rows = [
+            ["内部名称", item.key], ["目录", item.dir], ["加载顺序", extensionOrder(item) ?? "未设置"],
+            ["扩展依赖 dependencies", item.dependencies.length ? item.dependencies.join("、") : "无"],
+            ["模块要求 requires", item.requires.length ? item.requires.join("、") : "无"],
+            ["JS 入口", item.manifest?.js || "无"], ["CSS 入口", item.manifest?.css || "无"],
+            ["清单问题", item.manifestError || "无"],
+          ];
+          rows.forEach(([label, value]) => {
+            const line = document.createElement("div");
+            line.textContent = `${label}：${value}`;
+            detail.appendChild(line);
+          });
+          row.appendChild(detail);
+        }
+        return row;
+      }));
+    }
+
+    function topologicalExtensionOrder(graph, sortedEntries) {
+      const visited = new Map();
+      const order = [];
+      const cycles = [];
+      const stack = [];
+      const visit = (key) => {
+        const mark = visited.get(key);
+        if (mark === "done") return;
+        if (mark === "visiting") {
+          const start = stack.indexOf(key);
+          cycles.push([...stack.slice(start), key]);
+          return;
+        }
+        visited.set(key, "visiting");
+        stack.push(key);
+        for (const dependency of graph.get(key) || []) {
+          if (graph.has(dependency)) visit(dependency);
+        }
+        stack.pop();
+        visited.set(key, "done");
+        order.push(key);
+      };
+      sortedEntries.forEach((item) => { if (graph.has(item.key)) visit(item.key); });
+      return { order, cycles };
+    }
+
+    function analyzeExtensions() {
+      const entries = extensionState.entries;
+      const sorted = [...entries].sort(compareExtensions);
+      const byKey = new Map(entries.map((item) => [item.key, item]));
+      const positions = new Map(sorted.map((item, index) => [item.key, index]));
+      const availableModules = new Set(Array.isArray(extensionState.api?.modules) ? extensionState.api.modules : []);
+      const issues = [];
+      const graph = new Map();
+      const activeEntries = entries.filter((item) => item.enabled && !item.manifestError);
+
+      for (const item of entries) {
+        if (item.manifestError) {
+          issues.push({ level: "error", type: "manifest", key: item.key, message: `${item.name}：${item.manifestError}` });
+          continue;
+        }
+        if (item.manifest.dependencies !== undefined && !Array.isArray(item.manifest.dependencies)) {
+          issues.push({ level: "warn", type: "invalid-dependencies", key: item.key, message: `${item.name}：dependencies 不是数组，酒馆会允许加载，但不会校验扩展依赖。` });
+        }
+        if (item.manifest.requires !== undefined && !Array.isArray(item.manifest.requires)) {
+          issues.push({ level: "warn", type: "invalid-requires", key: item.key, message: `${item.name}：requires 不是数组，酒馆会允许加载，但不会校验模块要求。` });
+        }
+        if (!item.enabled) continue;
+
+        const missingModules = item.requires.filter((requirement) => !availableModules.has(requirement));
+        if (missingModules.length) {
+          issues.push({ level: "error", type: "missing-modules", key: item.key, message: `${item.name}：当前缺少 Extras 模块「${missingModules.join("、")}」，酒馆会跳过加载。` });
+        }
+
+        const resolvedDependencies = [];
+        for (const dependency of item.dependencies) {
+          const found = byKey.get(dependency);
+          if (!found) {
+            issues.push({ level: "error", type: "missing-dependency", key: item.key, message: `${item.name} 依赖的「${dependency}」没有按完全相同的内部名称安装，酒馆会跳过加载。` });
+            continue;
+          }
+          if (!found.enabled) {
+            issues.push({ level: "error", type: "disabled-dependency", key: item.key, message: `${item.name} 依赖的「${found.name}」已停用，酒馆会跳过加载。` });
+            continue;
+          }
+          resolvedDependencies.push(found.key);
+          if (positions.get(item.key) < positions.get(found.key)) {
+            issues.push({ level: "warn", type: "order-conflict", key: item.key, message: `${item.name} 排在依赖「${found.name}」之前。按 loading_order 和 display_name 的实际排序，依赖可能尚未加载。` });
+          }
+        }
+        if (activeEntries.includes(item)) graph.set(item.key, resolvedDependencies);
+      }
+
+      const { order, cycles } = topologicalExtensionOrder(graph, sorted);
+      for (const cycle of cycles) {
+        const names = cycle.map((key) => byKey.get(key)?.name || key);
+        issues.push({ level: "warn", type: "cycle", key: cycle[0], message: `扩展依赖形成循环：${names.join(" → ")}。酒馆仍按既定顺序加载，需要人工确认初始化先后。` });
+      }
+      extensionState.issues = issues;
+      extensionState.suggestedOrder = issues.some((issue) => ["order-conflict", "cycle"].includes(issue.type)) ? order : [];
+      renderExtensionAnalysis();
+      renderExtensionList();
+    }
+
+    function renderExtensionAnalysis() {
+      const issues = extensionState.issues;
+      const errors = issues.filter((issue) => issue.level === "error").length;
+      const warnings = issues.length - errors;
+      extElements.issueBadge.textContent = issues.length ? `${errors} 个错误 · ${warnings} 个提醒` : "未发现问题";
+      extElements.issueBadge.className = `mv-badge ${errors ? "bad" : warnings ? "warn" : "good"}`;
+      if (!issues.length) {
+        extElements.issues.innerHTML = '<div class="pc-ext-issue ok">已启用扩展的依赖完整，当前有效排序与依赖声明不冲突。</div>';
+      } else {
+        extElements.issues.replaceChildren(...issues.map((issue) => {
+          const node = document.createElement("div");
+          node.className = `pc-ext-issue ${issue.level}`;
+          node.textContent = issue.message;
+          return node;
+        }));
+      }
+
+      const order = extensionState.suggestedOrder;
+      extElements.preview.hidden = !order.length;
+      extElements.preview.replaceChildren();
+      if (!order.length) return;
+      const byKey = new Map(extensionState.entries.map((item) => [item.key, item]));
+      const currentOrder = extensionState.entries.filter((item) => item.enabled && !item.manifestError).sort(compareExtensions).map((item) => item.key);
+      const moved = order.filter((key, index) => currentOrder[index] !== key).length;
+      const intro = document.createElement("div");
+      intro.textContent = `建议相对顺序：${moved} 个位置与当前不同。只需处理冲突项，不会自动写入或重编号。`;
+      const list = document.createElement("ol");
+      order.forEach((key) => {
+        const item = byKey.get(key);
+        const li = document.createElement("li");
+        li.textContent = item?.name || key;
+        const current = document.createElement("span");
+        current.textContent = `（当前 loading_order：${item ? extensionOrder(item) ?? "未设置" : "未知"}）`;
+        li.appendChild(current);
+        list.appendChild(li);
+      });
+      extElements.preview.append(intro, list);
+    }
+
+    async function refreshExtensions({ announce = false } = {}) {
+      if (extensionState.loading) return;
+      extensionState.loading = true;
+      extElements.refreshButton.disabled = true;
+      extElements.stateBadge.textContent = "读取中";
+      extElements.stateBadge.className = "mv-badge running";
+      try {
+        const api = await import("/scripts/extensions.js");
+        if (!Array.isArray(api.extensionNames) || typeof api.getExtensionManifest !== "function") {
+          throw new Error("当前酒馆版本未提供可识别的扩展清单接口");
+        }
+        const disabled = Array.isArray(api.extension_settings?.disabledExtensions) ? api.extension_settings.disabledExtensions : [];
+        const entries = [...api.extensionNames].map((key) => {
+          let manifest = null;
+          let manifestError = null;
+          try { manifest = api.getExtensionManifest(key); }
+          catch (error) { manifestError = `manifest 读取失败：${error.message}`; }
+          if (!manifest && !manifestError) manifestError = "manifest 不可读或不存在";
+          return {
+            key, dir: key.split("/").pop(), manifest, manifestError,
+            name: manifest?.display_name || key.split("/").pop(), version: manifest?.version || "", author: manifest?.author || "",
+            type: api.extensionTypes?.[key] || "unknown", enabled: !disabled.includes(key),
+            dependencies: Array.isArray(manifest?.dependencies) ? [...manifest.dependencies] : [],
+            requires: Array.isArray(manifest?.requires) ? [...manifest.requires] : [],
+          };
+        });
+        entries.sort(compareExtensions).forEach((item, index) => { item.position = index + 1; });
+        extensionState.api = api;
+        extensionState.entries = entries;
+        extensionState.loaded = true;
+        extensionState.issues = [];
+        extensionState.suggestedOrder = [];
+        extElements.stateBadge.textContent = "已读取";
+        extElements.stateBadge.className = "mv-badge good";
+        extElements.sourceNote.textContent = "数据源：酒馆当前 extensionNames、manifest、disabledExtensions 和 modules；未读取聊天内容。";
+        renderExtensionCounts();
+        analyzeExtensions();
+        if (announce) toast(`已读取 ${entries.length} 个扩展`);
+      } catch (error) {
+        console.error("[性能检测] 扩展清单读取失败。", error);
+        extElements.stateBadge.textContent = "读取失败";
+        extElements.stateBadge.className = "mv-badge bad";
+        extElements.sourceNote.textContent = error.message;
+        extElements.list.innerHTML = '<div class="pc-ext-empty">无法读取扩展清单，请查看酒馆版本和浏览器控制台。</div>';
+        extElements.listBadge.textContent = "不可用";
+        if (announce) toast(`读取失败：${error.message}`);
+      } finally {
+        extensionState.loading = false;
+        extElements.refreshButton.disabled = false;
+      }
+    }
+
+    async function toggleExtension(item, input) {
+      const action = item.enabled ? "停用" : "启用";
+      if (!window.confirm(`确定要${action}「${item.name}」吗？酒馆会保存设置并刷新页面。`)) {
+        input.checked = item.enabled;
+        return;
+      }
+      input.disabled = true;
+      try {
+        const api = extensionState.api;
+        const handler = item.enabled ? api?.disableExtension : api?.enableExtension;
+        if (typeof handler !== "function") throw new Error("当前酒馆版本未提供扩展启停接口");
+        await handler(item.key);
+      } catch (error) {
+        input.disabled = false;
+        input.checked = item.enabled;
+        toast(`操作失败：${error.message}`);
+      }
+    }
+
+    function exportExtensionReport() {
+      if (!extensionState.entries.length) { toast("还没有可导出的扩展清单"); return; }
+      const report = {
+        tool: "Perf-Check",
+        createdAt: new Date().toISOString(),
+        source: "SillyTavern frontend extension state",
+        entries: extensionState.entries.map((item) => ({
+          key: item.key, name: item.name, type: item.type, enabled: item.enabled,
+          version: item.version, author: item.author, loadingOrder: extensionOrder(item), position: item.position,
+          dependencies: item.dependencies, requires: item.requires, manifestError: item.manifestError,
+        })),
+        issues: extensionState.issues,
+        suggestedOrder: extensionState.suggestedOrder,
+        note: "顺序建议仅供人工参考；未写入 manifest，不代表性能归因。",
+      };
+      const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: "application/json;charset=utf-8" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `性能检测-扩展顺序-${new Date().toISOString().slice(0, 10)}.json`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast("扩展清单已导出");
+    }
+
+    extElements.search.addEventListener("input", () => {
+      extensionState.query = extElements.search.value;
+      renderExtensionList();
+    });
+    extElements.filters.addEventListener("click", (event) => {
+      const chip = event.target.closest?.("[data-ext-filter]");
+      if (!chip) return;
+      extensionState.filter = chip.dataset.extFilter;
+      extElements.filters.querySelectorAll("[data-ext-filter]").forEach((node) => node.classList.toggle("active", node === chip));
+      renderExtensionList();
+    });
+    extElements.refreshButton.addEventListener("click", () => void refreshExtensions({ announce: true }));
+    extElements.analyzeButton.addEventListener("click", () => {
+      if (!extensionState.loaded) { void refreshExtensions({ announce: true }); return; }
+      analyzeExtensions();
+      toast(extensionState.issues.length ? `发现 ${extensionState.issues.length} 个需要关注的点` : "依赖与顺序未发现问题");
+    });
+    extElements.exportButton.addEventListener("click", exportExtensionReport);
 
     const onCardPick = (event) => {
       if (!state.card.armed) return;
