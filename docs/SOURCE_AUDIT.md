@@ -285,3 +285,13 @@ parseInt(a.loading_order) - parseInt(b.loading_order)
 8. 不记录聊天正文、提示词、密钥或完整隐私消息；只记录计数、耗时、URL 中必要的扩展路径和匿名会话标识。
 9. 不支持的浏览器 API 显示“不支持”，不生成替代假数据。
 10. 所有采集器独立隔离并可停止；停止后释放 Observer、事件监听和定时器。
+
+## 11. EventEmitter 内部实现补充审计（2026-12-12）
+
+审计文件：本机实测环境 `D:\SillyTavern-1.18.0\public\lib\eventemitter.js`（由 `public/scripts/events.js:1,113` 导入并实例化 `new EventEmitter([event_types.APP_READY, event_types.APP_INITIALIZED])`）。
+
+- 监听器存储结构：`this.events[event]` 为普通函数数组；`this.autoFireAfterEmit`（Set）与 `this.autoFireLastArgs`（Map）用于支持 `APP_READY` / `APP_INITIALIZED` 的迟到自动补发。
+- `emit(event, ...args)`（第 130–158 行）：`async function`，先 `slice()` 复制当前监听器数组，再按顺序 `await listeners[i].apply(this, args)`，单个回调异常由 `try / catch` 捕获并 `console.error`，不中断后续监听器。
+- `emitAndWait(event, ...args)`（第 160–188 行）：实际为**同步遍历调用**（不 `await` 返回值），同样带 `try / catch` 和 `autoFireAfterEmit` 记录。
+- `once(event, listener)`（第 190–195 行）：内部包裹 `function g() { this.removeListener(event, g); listener.apply(this, arguments); }` 并调用 `this.on(event, g)`。
+- **关键约束（Hook 安全红线）**：禁止原地篡改 `this.events[event][i]` 来套 Wrapper，否则 `once` 触发时 `removeListener(event, g)` 会因引用不匹配而卸载失败，也会破坏外部保存函数引用的注销语义。正确做法是在包装 `emit` / `emitAndWait` 分发层时，基于 `this.events[event].slice()` 的副本做逐个测量，保持原数组内函数引用完全不变；且仅在深度/启动追踪窗口内逐个测量，日常常驻模式仅记录事件计数、时间线与外层总耗时。

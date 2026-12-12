@@ -1,12 +1,12 @@
-// ---- 启动期条件化追踪与归属挂钩 ----
-// 仅在“启动检测”触发的刷新轮次启用（perfCheck.startupTest.active === true）：
-// 1. 包装 EventTarget.prototype.addEventListener 抓控件绑定来源
-// 2. 趁 loading_order: -10000 首个扩展窗口，包装 eventSource 记录事件耗时与监听器来源
-// 3. 开启 buffered 的 LongTask / LoAF 观察器捕捉启动期阻塞脚本
-// APP_READY 后再观察 3 秒即彻底卸载全部钩子并恢复原函数；平时零安装、零开销。
+// ---- Perf-Check 核心入口：L0/L1/轻量L2 常驻监控底座 + 启动深度追踪 + 扩展挂载 ----
+// 设计原则：
+// 1. 常驻监控（L0/L1/轻量L2）默认开启、低开销、环形缓冲、可随时关闭并彻底释放。
+// 2. 不原地篡改 eventSource.events[name] 数组，彻底保留 once / removeListener / this / autoFireAfterEmit 语义。
+// 3. 深度 Hook（启动期控件归属、逐监听器追踪）仅在启动检测或用户手动开启时生效，结束立即卸载。
 const PC_ATTRIB_RESULT_KEY = "perfCheck.attributionResult";
 const STARTUP_TEST_KEY = "perfCheck.startupTest";
 const STARTUP_RESULT_KEY = "perfCheck.startupResult";
+const MONITOR_CONFIG_KEY = "perfCheck.monitorConfig.v1";
 const DISPLAY_NAME = "性能检测 · 测试版";
 const EXTENSION_ID = "third-party/Perf-Check";
 const CONTROLS_ID = "perf-check-extension-entry";
@@ -19,6 +19,7 @@ globalThis.__perfCheckStartupEvents = [];
 globalThis.__perfCheckStartupListeners = [];
 globalThis.__perfCheckStartupLongTasks = [];
 globalThis.__perfCheckStartupLoaf = [];
+globalThis.__perfCheckStartupErrors = [];
 
 let mountPromise = null;
 let controlsObserver = null;
@@ -31,6 +32,77 @@ function isStartupTestActive() {
   } catch {
     return false;
   }
+}
+
+function readMonitorConfig() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(MONITOR_CONFIG_KEY) || "null");
+    return { enabled: raw?.enabled !== false };
+  } catch {
+    return { enabled: true };
+  }
+}
+
+function writeMonitorConfig(cfg) {
+  try {
+    localStorage.setItem(MONITOR_CONFIG_KEY, JSON.stringify({ enabled: Boolean(cfg?.enabled) }));
+  } catch { /* 忽略存储异常 */ }
+}
+
+/**
+ * 脚本来源五分类：酒馆核心 / 官方扩展 / 第三方扩展 / 浏览器或外部 / 无法归因
+ */
+function classifyScriptSource(rawUrl) {
+  const url = String(rawUrl || "").trim();
+  if (!url) return { category: "unknown", label: "无法归因", extDir: "", shortPath: "(未知来源)" };
+
+  let pathname = url;
+  let isExternalOrigin = false;
+  try {
+    if (/^https?:\/\//i.test(url)) {
+      const parsed = new URL(url);
+      pathname = parsed.pathname;
+      if (parsed.origin !== location.origin) isExternalOrigin = true;
+    }
+  } catch { /* 保留原始字符串 */ }
+
+  if (/^(?:chrome-extension|moz-extension|safari-extension|edge):/i.test(url)) {
+    return { category: "browser-ext", label: "浏览器扩展", extDir: "", shortPath: url.slice(0, 80) };
+  }
+  if (/^(?:blob:|about:srcdoc|data:)/i.test(url) || isExternalOrigin) {
+    return { category: "browser-ext", label: "外部/动态脚本", extDir: "", shortPath: url.slice(0, 80) };
+  }
+
+  const tpMatch = pathname.match(/\/scripts\/extensions\/third-party\/([^/?#]+)(?:\/(.*))?/i);
+  if (tpMatch) {
+    return {
+      category: "third-party-ext",
+      label: `第三方扩展:${tpMatch[1]}`,
+      extDir: tpMatch[1],
+      shortPath: `${tpMatch[1]}/${tpMatch[2] || ""}`.replace(/\/$/, ""),
+    };
+  }
+
+  const offMatch = pathname.match(/\/scripts\/extensions\/([^/?#]+)(?:\/(.*))?/i);
+  if (offMatch) {
+    return {
+      category: "official-ext",
+      label: `官方扩展:${offMatch[1]}`,
+      extDir: offMatch[1],
+      shortPath: `${offMatch[1]}/${offMatch[2] || ""}`.replace(/\/$/, ""),
+    };
+  }
+
+  if (/^\/(?:script\.js|scripts\/|lib\/)/i.test(pathname)) {
+    return {
+      category: "core",
+      label: "酒馆核心",
+      extDir: "",
+      shortPath: pathname.replace(/^\//, ""),
+    };
+  }
+
+  return { category: "unknown", label: "无法归因", extDir: "", shortPath: pathname.slice(0, 80) };
 }
 
 function parseSourceFromStack(stack, skipPatterns = []) {
@@ -56,6 +128,747 @@ function parseSourceFromStack(stack, skipPatterns = []) {
   return null;
 }
 
+function describeElementBrief(node) {
+  if (!node || typeof node.tagName !== "string") return "";
+  const tag = node.tagName.toLowerCase();
+  const id = typeof node.id === "string" && node.id ? `#${node.id.slice(0, 48)}` : "";
+  let cls = "";
+  try {
+    cls = typeof node.className === "string" && node.className.trim()
+      ? "." + node.className.trim().split(/\s+/).slice(0, 2).join(".") : "";
+  } catch { /* 忽略 */ }
+  let text = "";
+  try { text = (node.textContent || "").replace(/\s+/g, " ").trim().slice(0, 28); } catch { /* 忽略 */ }
+  return `${tag}${id}${cls}${text ? " “" + text + "”" : ""}`;
+}
+
+/**
+ * 标准 LoAF 条目解析（修正 styleAndLayoutStart / renderStart / invoker）
+ */
+function parseLoafEntry(entry) {
+  const startTime = Math.round(entry.startTime || 0);
+  const duration = Math.round(entry.duration || 0);
+  const blockingDuration = Math.round(entry.blockingDuration || 0);
+  const end = (entry.startTime || 0) + (entry.duration || 0);
+  const renderMs = entry.renderStart > 0 ? Math.max(0, Math.round(end - entry.renderStart)) : 0;
+  const styleAndLayoutMs = entry.styleAndLayoutStart > 0
+    ? Math.max(0, Math.round(end - entry.styleAndLayoutStart))
+    : Math.round(entry.styleAndLayoutDuration || 0);
+
+  const scripts = Array.isArray(entry.scripts)
+    ? entry.scripts
+        .map((s) => {
+          const url = String(s.sourceURL || "");
+          const cls = classifyScriptSource(url);
+          return {
+            url,
+            shortPath: cls.shortPath,
+            category: cls.category,
+            categoryLabel: cls.label,
+            extDir: cls.extDir,
+            fn: String(s.sourceFunctionName || ""),
+            pos: Number(s.sourceCharPosition || 0),
+            invoker: String(s.invoker || "").slice(0, 80),
+            invokerType: String(s.invokerType || ""),
+            duration: Math.round(s.duration || 0),
+            forcedLayoutMs: Math.round(s.forcedStyleAndLayoutDuration || 0),
+          };
+        })
+        .filter((s) => !s.url.includes("Perf-Check"))
+    : [];
+
+  return {
+    at: Date.now(),
+    startTime,
+    duration,
+    blockingDuration,
+    renderMs,
+    styleAndLayoutMs,
+    scripts,
+  };
+}
+
+function pushRing(arr, item, limit) {
+  if (arr.length >= limit) arr.shift();
+  arr.push(item);
+}
+
+// ============================================================
+// 常驻低开销监控底座（L0 基础记录 + L1 浏览器原生探针 + 轻量 L2 事件追踪）
+// ============================================================
+function createAlwaysOnMonitor() {
+  const supportedTypes = typeof PerformanceObserver === "function" && Array.isArray(PerformanceObserver.supportedEntryTypes)
+    ? PerformanceObserver.supportedEntryTypes
+    : [];
+
+  const capabilities = {
+    performanceObserver: typeof PerformanceObserver === "function",
+    longTask: supportedTypes.includes("longtask"),
+    loaf: supportedTypes.includes("long-animation-frame"),
+    eventTiming: supportedTypes.includes("event"),
+    layoutShift: supportedTypes.includes("layout-shift"),
+    resourceTiming: supportedTypes.includes("resource"),
+    navigationTiming: supportedTypes.includes("navigation"),
+    memory: Boolean(performance?.memory),
+  };
+
+  const state = {
+    enabled: false,
+    startedAt: Date.now(),
+    startedPerf: performance.now(),
+    loafs: [],
+    longTasks: [],
+    interactions: [],
+    layoutShifts: [],
+    clsTotal: 0,
+    errors: [],
+    visibilityEvents: [],
+    snapshots: [],
+    eventTimeline: [],
+    eventStats: new Map(), // eventName -> { count, totalSyncMs, totalMs, maxSyncMs, maxTotalMs, lastAt }
+    scriptStats: new Map(), // key -> { key, category, label, extDir, shortPath, count, totalMs, maxMs, fnSamples: Set }
+    unattributedLoafCount: 0,
+    unattributedLoafMs: 0,
+    resourceStats: new Map(), // shortPath -> { url, shortPath, category, label, count, maxMs, totalMs, failCount }
+    selfOverhead: { callbacks: 0, totalMs: 0, maxMs: 0 },
+  };
+
+  const cleanups = [];
+  let eventBusHooked = false;
+  let eventBusRestore = null;
+  let deepEventCallback = null; // 启动检测或手动 L3 深度模式挂载的逐监听器回调
+
+  function measureSelf(fn) {
+    const t0 = performance.now();
+    try {
+      return fn();
+    } catch {
+      /* 监控器内部异常完全隔离，绝不影响酒馆 */
+    } finally {
+      const dt = performance.now() - t0;
+      state.selfOverhead.callbacks += 1;
+      state.selfOverhead.totalMs += dt;
+      if (dt > state.selfOverhead.maxMs) state.selfOverhead.maxMs = dt;
+    }
+  }
+
+  function recordLoaf(parsed) {
+    pushRing(state.loafs, parsed, 150);
+    if (!parsed.scripts.length) {
+      state.unattributedLoafCount += 1;
+      state.unattributedLoafMs += parsed.duration;
+      return;
+    }
+    for (const sc of parsed.scripts) {
+      const key = sc.shortPath || sc.invoker || "(无法归因脚本)";
+      let item = state.scriptStats.get(key);
+      if (!item) {
+        if (state.scriptStats.size >= 160) continue;
+        item = {
+          key,
+          category: sc.category,
+          label: sc.categoryLabel,
+          extDir: sc.extDir,
+          shortPath: sc.shortPath,
+          count: 0,
+          totalMs: 0,
+          maxMs: 0,
+          forcedLayoutMs: 0,
+          fnSamples: new Set(),
+        };
+        state.scriptStats.set(key, item);
+      }
+      item.count += 1;
+      item.totalMs += sc.duration;
+      if (sc.duration > item.maxMs) item.maxMs = sc.duration;
+      item.forcedLayoutMs += sc.forcedLayoutMs || 0;
+      if (sc.fn && item.fnSamples.size < 4) item.fnSamples.add(sc.fn);
+    }
+  }
+
+  function recordError(kind, message, source = "", line = 0) {
+    const cls = classifyScriptSource(source);
+    const rec = {
+      at: Date.now(),
+      perfAt: Math.round(performance.now()),
+      kind,
+      message: String(message || "未知错误").slice(0, 180),
+      source: cls.shortPath,
+      category: cls.category,
+      categoryLabel: cls.label,
+      line: Number(line || 0),
+    };
+    pushRing(state.errors, rec, 100);
+    if (STARTUP_ACTIVE && globalThis.__perfCheckStartupErrors.length < 60) {
+      globalThis.__perfCheckStartupErrors.push(rec);
+    }
+  }
+
+  function takeSnapshot() {
+    if (document.hidden) return;
+    measureSelf(() => {
+      const mem = performance?.memory;
+      pushRing(state.snapshots, {
+        at: Date.now(),
+        perfAt: Math.round(performance.now()),
+        domCount: document.getElementsByTagName("*").length,
+        mesCount: document.querySelectorAll("#chat .mes").length,
+        memUsedMB: mem ? Number((mem.usedJSHeapSize / 1048576).toFixed(1)) : null,
+        memLimitMB: mem ? Number((mem.jsHeapSizeLimit / 1048576).toFixed(0)) : null,
+      }, 60);
+    });
+  }
+
+  function recordEventDispatch(name, isWait, startPerf, syncMs, totalMs, listenerCount) {
+    const stat = state.eventStats.get(name) || {
+      name,
+      count: 0,
+      totalSyncMs: 0,
+      totalMs: 0,
+      maxSyncMs: 0,
+      maxTotalMs: 0,
+      lastAt: 0,
+    };
+    stat.count += 1;
+    stat.totalSyncMs += syncMs;
+    stat.totalMs += totalMs;
+    if (syncMs > stat.maxSyncMs) stat.maxSyncMs = syncMs;
+    if (totalMs > stat.maxTotalMs) stat.maxTotalMs = totalMs;
+    stat.lastAt = Date.now();
+    if (!state.eventStats.has(name) && state.eventStats.size < 120) {
+      state.eventStats.set(name, stat);
+    }
+    pushRing(state.eventTimeline, {
+      at: Date.now(),
+      startTime: Math.round(startPerf),
+      name: isWait ? `${name} (sync)` : name,
+      rawName: name,
+      listenerCount,
+      syncMs: Number(syncMs.toFixed(1)),
+      totalMs: Number(totalMs.toFixed(1)),
+    }, 80);
+  }
+
+  /**
+   * 安全挂钩 eventSource：
+   * - 不修改 this.events[event] 数组，完全保留 once / removeListener / 原始函数身份
+   * - 日常仅统计事件频率、时间线与外层总耗时
+   * - 当 deepEventCallback 存在时，按 eventemitter.js 真实语义遍历 slice() 副本逐个测耗时
+   */
+  async function attachEventBus() {
+    if (eventBusHooked) return;
+    try {
+      const mod = await Promise.race([
+        import("/scripts/events.js").catch(() => import("/script.js")),
+        new Promise((resolve) => setTimeout(() => resolve(null), 1500)),
+      ]);
+      const es = mod?.eventSource;
+      if (!es || typeof es.emit !== "function") return;
+      if (eventBusHooked) return;
+      eventBusHooked = true;
+
+      const metaMap = globalThis.__perfCheckListenerMeta;
+      const orig = {
+        on: es.on,
+        once: es.once,
+        makeFirst: es.makeFirst,
+        makeLast: es.makeLast,
+        emit: es.emit,
+        emitAndWait: es.emitAndWait,
+      };
+
+      const recordMeta = (listener, eventName) => {
+        if (typeof listener !== "function") return;
+        try {
+          if (metaMap.has(listener)) return;
+          const hit = parseSourceFromStack(new Error().stack);
+          if (hit?.url) {
+            metaMap.set(listener, { sourcePath: hit.url, line: hit.line || 0, eventName });
+          }
+        } catch { /* 忽略 */ }
+      };
+
+      // 仅在启动检测或开启深度追踪时抓注册栈（零日常开销）
+      ["on", "once", "makeFirst", "makeLast"].forEach((methodName) => {
+        if (typeof orig[methodName] !== "function") return;
+        es[methodName] = function (eventName, listener) {
+          if (STARTUP_ACTIVE || deepEventCallback) {
+            recordMeta(listener, eventName);
+          }
+          return orig[methodName].call(this, eventName, listener);
+        };
+      });
+
+      const makeWrappedEmit = (origFn, isSync) => {
+        if (!isSync) {
+          return async function (eventName, ...args) {
+            const name = String(eventName || "");
+            const bucket = Array.isArray(this?.events?.[name]) ? this.events[name] : null;
+            const listenerCount = bucket ? bucket.length : 0;
+            const start = performance.now();
+
+            // 深度逐监听器模式（不修改原数组，严格复刻 eventemitter.js emit 语义）
+            const deepCb = deepEventCallback;
+            if (deepCb && bucket) {
+              const listeners = bucket.slice();
+              let syncSum = 0;
+              for (let i = 0; i < listeners.length; i++) {
+                const fn = listeners[i];
+                if (typeof fn !== "function") continue;
+                if (fn.__perfCheckOwn) {
+                  try { await fn.apply(this, args); } catch (err) { console.error(err); }
+                  continue;
+                }
+                const lStart = performance.now();
+                let syncDone = 0;
+                try {
+                  const res = fn.apply(this, args);
+                  syncDone = performance.now() - lStart;
+                  syncSum += syncDone;
+                  if (res && typeof res.then === "function") {
+                    await res;
+                  }
+                } catch (err) {
+                  if (!syncDone) syncDone = performance.now() - lStart;
+                  console.error(err);
+                  console.trace("Error in event listener");
+                }
+                const totalL = performance.now() - lStart;
+                try {
+                  deepCb({
+                    eventName: name,
+                    index: i + 1,
+                    fn,
+                    meta: metaMap.get(fn) || null,
+                    syncMs: Number(syncDone.toFixed(1)),
+                    totalMs: Number(totalL.toFixed(1)),
+                    startTime: Math.round(lStart),
+                  });
+                } catch { /* 隔离回调异常 */ }
+              }
+              if (this.autoFireAfterEmit?.has?.(name)) {
+                this.autoFireLastArgs?.set?.(name, args);
+              }
+              const totalMs = performance.now() - start;
+              if (state.enabled) recordEventDispatch(name, false, start, syncSum, totalMs, listenerCount);
+              return;
+            }
+
+            // 日常轻量模式：直接走原函数，仅记录外层计数与总耗时
+            try {
+              return await origFn.apply(this, arguments);
+            } finally {
+              if (state.enabled) {
+                const totalMs = performance.now() - start;
+                recordEventDispatch(name, false, start, totalMs, totalMs, listenerCount);
+              }
+            }
+          };
+        }
+
+        // emitAndWait（源码实为同步循环）
+        return function (eventName, ...args) {
+          const name = String(eventName || "");
+          const bucket = Array.isArray(this?.events?.[name]) ? this.events[name] : null;
+          const listenerCount = bucket ? bucket.length : 0;
+          const start = performance.now();
+
+          const deepCb = deepEventCallback;
+          if (deepCb && bucket) {
+            const listeners = bucket.slice();
+            for (let i = 0; i < listeners.length; i++) {
+              const fn = listeners[i];
+              if (typeof fn !== "function") continue;
+              if (fn.__perfCheckOwn) {
+                try { fn.apply(this, args); } catch (err) { console.error(err); }
+                continue;
+              }
+              const lStart = performance.now();
+              try {
+                fn.apply(this, args);
+              } catch (err) {
+                console.error(err);
+                console.trace("Error in event listener");
+              }
+              const totalL = performance.now() - lStart;
+              try {
+                deepCb({
+                  eventName: name,
+                  index: i + 1,
+                  fn,
+                  meta: metaMap.get(fn) || null,
+                  syncMs: Number(totalL.toFixed(1)),
+                  totalMs: Number(totalL.toFixed(1)),
+                  startTime: Math.round(lStart),
+                });
+              } catch { /* 隔离 */ }
+            }
+            if (this.autoFireAfterEmit?.has?.(name)) {
+              this.autoFireLastArgs?.set?.(name, args);
+            }
+            const totalMs = performance.now() - start;
+            if (state.enabled) recordEventDispatch(name, true, start, totalMs, totalMs, listenerCount);
+            return;
+          }
+
+          try {
+            return origFn.apply(this, arguments);
+          } finally {
+            if (state.enabled) {
+              const totalMs = performance.now() - start;
+              recordEventDispatch(name, true, start, totalMs, totalMs, listenerCount);
+            }
+          }
+        };
+      };
+
+      es.emit = makeWrappedEmit(orig.emit, false);
+      if (typeof orig.emitAndWait === "function") {
+        es.emitAndWait = makeWrappedEmit(orig.emitAndWait, true);
+      }
+
+      eventBusRestore = () => {
+        Object.entries(orig).forEach(([k, fn]) => {
+          if (typeof fn === "function") es[k] = fn;
+        });
+        eventBusHooked = false;
+        eventBusRestore = null;
+      };
+    } catch { /* 忽略无法连接 eventSource */ }
+  }
+
+  function start() {
+    if (state.enabled) return;
+    state.enabled = true;
+    state.startedAt = Date.now();
+    state.startedPerf = performance.now();
+
+    // 1. LongTask
+    if (capabilities.longTask) {
+      try {
+        const obs = new PerformanceObserver((list) => measureSelf(() => {
+          if (document.hidden) return;
+          for (const entry of list.getEntries()) {
+            let attr = "";
+            try {
+              const a0 = entry.attribution?.[0];
+              if (a0) attr = a0.containerId || a0.containerName || (a0.name && a0.name !== "unknown" ? a0.name : "");
+            } catch { /* 忽略 */ }
+            pushRing(state.longTasks, {
+              at: Date.now(),
+              startTime: Math.round(entry.startTime),
+              duration: Math.round(entry.duration),
+              attribution: attr,
+            }, 200);
+          }
+        }));
+        obs.observe({ type: "longtask", buffered: true });
+        cleanups.push(() => obs.disconnect());
+      } catch { /* 忽略 */ }
+    }
+
+    // 2. LoAF (Long Animation Frames)
+    if (capabilities.loaf) {
+      try {
+        const obs = new PerformanceObserver((list) => measureSelf(() => {
+          if (document.hidden) return;
+          for (const entry of list.getEntries()) {
+            recordLoaf(parseLoafEntry(entry));
+          }
+        }));
+        obs.observe({ type: "long-animation-frame", buffered: true });
+        cleanups.push(() => obs.disconnect());
+      } catch { /* 忽略 */ }
+    }
+
+    // 3. Event Timing（点击/输入/按键等交互延迟 >= 40ms）
+    if (capabilities.eventTiming) {
+      try {
+        const obs = new PerformanceObserver((list) => measureSelf(() => {
+          if (document.hidden) return;
+          for (const entry of list.getEntries()) {
+            if ((entry.duration || 0) < 40) continue;
+            const processingMs = entry.processingEnd && entry.processingStart
+              ? Math.max(0, Math.round(entry.processingEnd - entry.processingStart))
+              : 0;
+            const inputDelayMs = entry.processingStart && entry.startTime
+              ? Math.max(0, Math.round(entry.processingStart - entry.startTime))
+              : 0;
+            pushRing(state.interactions, {
+              at: Date.now(),
+              startTime: Math.round(entry.startTime || 0),
+              name: String(entry.name || "event"),
+              duration: Math.round(entry.duration || 0),
+              inputDelayMs,
+              processingMs,
+              target: describeElementBrief(entry.target),
+            }, 150);
+          }
+        }));
+        obs.observe({ type: "event", buffered: true, durationThreshold: 40 });
+        cleanups.push(() => obs.disconnect());
+      } catch { /* 忽略 */ }
+    }
+
+    // 4. Layout Shift（非用户主动输入导致的布局抖动）
+    if (capabilities.layoutShift) {
+      try {
+        const obs = new PerformanceObserver((list) => measureSelf(() => {
+          if (document.hidden) return;
+          for (const entry of list.getEntries()) {
+            if (entry.hadRecentInput) continue;
+            const val = Number(entry.value || 0);
+            state.clsTotal += val;
+            if (val >= 0.01) {
+              const sources = Array.isArray(entry.sources)
+                ? entry.sources.slice(0, 2).map((s) => describeElementBrief(s?.node)).filter(Boolean)
+                : [];
+              pushRing(state.layoutShifts, {
+                at: Date.now(),
+                startTime: Math.round(entry.startTime || 0),
+                value: Number(val.toFixed(4)),
+                sources,
+              }, 80);
+            }
+          }
+        }));
+        obs.observe({ type: "layout-shift", buffered: true });
+        cleanups.push(() => obs.disconnect());
+      } catch { /* 忽略 */ }
+    }
+
+    // 5. Resource Timing（高频重复请求 & 慢请求）
+    if (capabilities.resourceTiming) {
+      try {
+        const obs = new PerformanceObserver((list) => measureSelf(() => {
+          for (const entry of list.getEntries()) {
+            const rawUrl = String(entry.name || "");
+            if (!rawUrl || rawUrl.includes("Perf-Check")) continue;
+            let cleanUrl = rawUrl;
+            try {
+              const u = new URL(rawUrl, location.origin);
+              cleanUrl = u.origin === location.origin ? u.pathname : `${u.origin}${u.pathname}`;
+            } catch { /* 保留 */ }
+            const cls = classifyScriptSource(rawUrl);
+            const dur = Math.round(entry.duration || 0);
+            const key = cleanUrl;
+            let rec = state.resourceStats.get(key);
+            if (!rec) {
+              if (state.resourceStats.size >= 250) continue;
+              rec = {
+                url: cleanUrl,
+                category: cls.category,
+                label: cls.label,
+                initiatorType: entry.initiatorType || "",
+                count: 0,
+                maxMs: 0,
+                totalMs: 0,
+                statusErrorCount: 0,
+              };
+              state.resourceStats.set(key, rec);
+            }
+            rec.count += 1;
+            rec.totalMs += dur;
+            if (dur > rec.maxMs) rec.maxMs = dur;
+            if (typeof entry.responseStatus === "number" && entry.responseStatus >= 400) {
+              rec.statusErrorCount += 1;
+            }
+          }
+        }));
+        obs.observe({ type: "resource", buffered: true });
+        cleanups.push(() => obs.disconnect());
+      } catch { /* 忽略 */ }
+    }
+
+    // 6. L0 全局错误 / 未捕获 Promise / 资源加载失败
+    const onWinError = (ev) => measureSelf(() => {
+      const target = ev.target;
+      if (target && target !== window && (target.tagName === "SCRIPT" || target.tagName === "LINK" || target.tagName === "IMG")) {
+        const src = target.src || target.href || "";
+        recordError("resource-error", `${target.tagName} 加载失败: ${src.slice(0, 120)}`, src, 0);
+        return;
+      }
+      if (ev.message || ev.error) {
+        recordError("js-error", ev.message || ev.error?.message || "Script error", ev.filename || "", ev.lineno || 0);
+      }
+    });
+    const onUnhandled = (ev) => measureSelf(() => {
+      const reason = ev.reason;
+      const msg = reason?.message || String(reason || "Unhandled Promise Rejection");
+      const hit = parseSourceFromStack(reason?.stack || "");
+      recordError("unhandledrejection", msg, hit?.url || "", hit?.line || 0);
+    });
+    const onVis = () => measureSelf(() => {
+      pushRing(state.visibilityEvents, {
+        at: Date.now(),
+        perfAt: Math.round(performance.now()),
+        state: document.visibilityState,
+      }, 60);
+    });
+
+    window.addEventListener("error", onWinError, true);
+    window.addEventListener("unhandledrejection", onUnhandled);
+    document.addEventListener("visibilitychange", onVis);
+    cleanups.push(() => {
+      window.removeEventListener("error", onWinError, true);
+      window.removeEventListener("unhandledrejection", onUnhandled);
+      document.removeEventListener("visibilitychange", onVis);
+    });
+
+    // 7. 低频内存与 DOM 趋势快照（每 30 秒）
+    const snapTimer = window.setInterval(takeSnapshot, 30000);
+    window.setTimeout(takeSnapshot, 4000);
+    cleanups.push(() => window.clearInterval(snapTimer));
+
+    // 8. 轻量 L2 酒馆事件总线追踪
+    void attachEventBus();
+  }
+
+  function stop() {
+    if (!state.enabled) return;
+    state.enabled = false;
+    while (cleanups.length) {
+      const fn = cleanups.pop();
+      try { fn(); } catch { /* 忽略 */ }
+    }
+    if (!deepEventCallback && !STARTUP_ACTIVE && typeof eventBusRestore === "function") {
+      try { eventBusRestore(); } catch { /* 忽略 */ }
+    }
+  }
+
+  function clear() {
+    state.startedAt = Date.now();
+    state.startedPerf = performance.now();
+    state.loafs = [];
+    state.longTasks = [];
+    state.interactions = [];
+    state.layoutShifts = [];
+    state.clsTotal = 0;
+    state.errors = [];
+    state.visibilityEvents = [];
+    state.snapshots = [];
+    state.eventTimeline = [];
+    state.eventStats.clear();
+    state.scriptStats.clear();
+    state.unattributedLoafCount = 0;
+    state.unattributedLoafMs = 0;
+    state.resourceStats.clear();
+    state.selfOverhead = { callbacks: 0, totalMs: 0, maxMs: 0 };
+    takeSnapshot();
+  }
+
+  function findNearbyEvents(perfStartMs, windowMs = 600) {
+    return state.eventTimeline
+      .filter((e) => Math.abs(e.startTime - perfStartMs) <= windowMs)
+      .slice(-3)
+      .map((e) => `${e.rawName}(${e.totalMs}ms)`);
+  }
+
+  function getWindowSummary(fromPerfMs, toPerfMs) {
+    const lo = Number(fromPerfMs || 0);
+    const hi = Number(toPerfMs || performance.now());
+    const loafs = state.loafs.filter((x) => x.startTime >= lo - 50 && x.startTime <= hi + 50);
+    const longTasks = state.longTasks.filter((x) => x.startTime >= lo - 50 && x.startTime <= hi + 50);
+    const interactions = state.interactions.filter((x) => x.startTime >= lo - 50 && x.startTime <= hi + 50);
+    const layoutShifts = state.layoutShifts.filter((x) => x.startTime >= lo - 50 && x.startTime <= hi + 50);
+    const errors = state.errors.filter((x) => x.perfAt >= lo - 50 && x.perfAt <= hi + 50);
+    const events = state.eventTimeline.filter((x) => x.startTime >= lo - 50 && x.startTime <= hi + 50);
+    return { loafs, longTasks, interactions, layoutShifts, errors, events };
+  }
+
+  function getSummary() {
+    const scriptRank = [...state.scriptStats.values()]
+      .map((s) => ({
+        ...s,
+        fnSamples: [...s.fnSamples],
+        avgMs: s.count ? Number((s.totalMs / s.count).toFixed(1)) : 0,
+      }))
+      .sort((a, b) => b.totalMs - a.totalMs);
+
+    const eventRank = [...state.eventStats.values()]
+      .map((e) => ({
+        ...e,
+        avgMs: e.count ? Number((e.totalMs / e.count).toFixed(1)) : 0,
+        maxTotalMs: Number(e.maxTotalMs.toFixed(1)),
+      }))
+      .sort((a, b) => b.count - a.count);
+
+    const slowEventRank = [...eventRank].sort((a, b) => b.maxTotalMs - a.maxTotalMs);
+
+    const repeatResources = [...state.resourceStats.values()]
+      .filter((r) => r.count >= 3 || r.maxMs >= 800 || r.statusErrorCount > 0)
+      .sort((a, b) => (b.statusErrorCount - a.statusErrorCount) || (b.count - a.count) || (b.maxMs - a.maxMs));
+
+    const anomalyTotal = state.loafs.length + state.longTasks.length + state.interactions.length;
+
+    return {
+      enabled: state.enabled,
+      startedAt: state.startedAt,
+      uptimeMs: Math.max(0, Math.round(performance.now() - state.startedPerf)),
+      capabilities,
+      anomalyTotal,
+      loafs: state.loafs.slice(),
+      longTasks: state.longTasks.slice(),
+      interactions: state.interactions.slice(),
+      layoutShifts: state.layoutShifts.slice(),
+      clsTotal: Number(state.clsTotal.toFixed(4)),
+      errors: state.errors.slice(),
+      visibilityEvents: state.visibilityEvents.slice(),
+      snapshots: state.snapshots.slice(),
+      eventTimeline: state.eventTimeline.slice(),
+      scriptRank,
+      eventRank,
+      slowEventRank,
+      repeatResources,
+      unattributedLoafCount: state.unattributedLoafCount,
+      unattributedLoafMs: state.unattributedLoafMs,
+      selfOverhead: {
+        callbacks: state.selfOverhead.callbacks,
+        totalMs: Number(state.selfOverhead.totalMs.toFixed(1)),
+        maxMs: Number(state.selfOverhead.maxMs.toFixed(1)),
+      },
+    };
+  }
+
+  return {
+    capabilities,
+    classifyScriptSource,
+    parseLoafEntry,
+    parseSourceFromStack,
+    describeElementBrief,
+    start,
+    stop,
+    clear,
+    isEnabled: () => state.enabled,
+    setEnabled(flag) {
+      writeMonitorConfig({ enabled: Boolean(flag) });
+      if (flag) start();
+      else stop();
+      window.dispatchEvent(new CustomEvent("perf-check:monitor-changed", { detail: { enabled: state.enabled } }));
+    },
+    setDeepEventTracing(cb) {
+      deepEventCallback = typeof cb === "function" ? cb : null;
+      if (deepEventCallback) void attachEventBus();
+      else if (!state.enabled && !STARTUP_ACTIVE && typeof eventBusRestore === "function") {
+        try { eventBusRestore(); } catch { /* 忽略 */ }
+      }
+    },
+    findNearbyEvents,
+    getWindowSummary,
+    getSummary,
+  };
+}
+
+const monitor = createAlwaysOnMonitor();
+globalThis.__perfCheckMonitor = monitor;
+
+if (readMonitorConfig().enabled) {
+  monitor.start();
+}
+
+// ============================================================
+// 启动期条件化深度追踪（仅点击“开始启动检测”的刷新轮次生效）
+// ============================================================
 const STARTUP_ACTIVE = isStartupTestActive();
 
 if (STARTUP_ACTIVE) {
@@ -68,25 +881,11 @@ if (STARTUP_ACTIVE) {
     const INTERACTION_TYPES = new Set(["click", "change", "input"]);
     const nativeAdd = EventTarget.prototype.addEventListener;
 
-    function describeTarget(node) {
-      if (!node || typeof node.tagName !== "string") return "";
-      const tag = node.tagName.toLowerCase();
-      const id = typeof node.id === "string" && node.id ? `#${node.id.slice(0, 60)}` : "";
-      let cls = "";
-      try {
-        cls = typeof node.className === "string" && node.className.trim()
-          ? "." + node.className.trim().split(/\s+/).slice(0, 2).join(".") : "";
-      } catch { /* 忽略无法读取的 className */ }
-      let text = "";
-      try { text = (node.textContent || "").replace(/\s+/g, " ").trim().slice(0, 36); } catch { /* 忽略 */ }
-      return `${tag}${id}${cls}${text ? " “" + text + "”" : ""}`;
-    }
-
     const wrappedAdd = function (type, listener, options) {
       try {
         if (INTERACTION_TYPES.has(type)) {
           const hit = parseSourceFromStack(new Error().stack);
-          const el = describeTarget(this);
+          const el = describeElementBrief(this);
           if (hit?.url && el && records.length < LIMIT) {
             records.push({
               type,
@@ -109,7 +908,7 @@ if (STARTUP_ACTIVE) {
     });
   })();
 
-  // 2) 启动期 LongTask & LoAF 观察器（支持能力检测）
+  // 2) 启动期 LongTask & LoAF 观察器（修正标准 LoAF 字段）
   (function installStartupObservers() {
     if (typeof PerformanceObserver !== "function") return;
     const supported = PerformanceObserver.supportedEntryTypes || [];
@@ -139,21 +938,8 @@ if (STARTUP_ACTIVE) {
       try {
         const loafObs = new PerformanceObserver((list) => {
           for (const entry of list.getEntries()) {
-            const scripts = Array.isArray(entry.scripts) ? entry.scripts.map((s) => ({
-              url: String(s.sourceURL || ""),
-              fn: String(s.sourceFunctionName || ""),
-              pos: Number(s.sourceCharPosition || 0),
-              invoker: String(s.invokerType || ""),
-              duration: Math.round(s.duration || 0),
-            })).filter((s) => s.url && !s.url.includes("Perf-Check")) : [];
             if (globalThis.__perfCheckStartupLoaf.length < 200) {
-              globalThis.__perfCheckStartupLoaf.push({
-                startTime: Math.round(entry.startTime),
-                duration: Math.round(entry.duration),
-                blockingDuration: Math.round(entry.blockingDuration || 0),
-                styleAndLayoutDuration: Math.round(entry.styleAndLayoutDuration || 0),
-                scripts,
-              });
+              globalThis.__perfCheckStartupLoaf.push(parseLoafEntry(entry));
             }
           }
         });
@@ -163,175 +949,36 @@ if (STARTUP_ACTIVE) {
     }
   })();
 
-  // 3) 趁第一个扩展窗口包装 eventSource，跟踪启动事件链与监听器来源
-  (async function installStartupEventSourceHook() {
-    try {
-      const mod = await Promise.race([
-        import("/scripts/events.js").catch(() => import("/script.js")),
-        new Promise((resolve) => setTimeout(() => resolve(null), 600)),
-      ]);
-      const es = mod?.eventSource;
-      const et = mod?.event_types || {};
-      if (!es || typeof es.on !== "function") return;
-
-      const metaMap = globalThis.__perfCheckListenerMeta;
-      const trackEvents = new Set([
-        et.APP_INITIALIZED || "app_initialized",
-        et.APP_READY || "app_ready",
-        et.CHAT_CHANGED || "chat_id_changed",
-        et.CHAT_LOADED || "chatLoaded",
-        et.EXTENSION_SETTINGS_LOADED || "extension_settings_loaded",
-        et.SETTINGS_LOADED_AFTER || "settings_loaded_after",
-      ]);
-
-      const origMethods = {
-        on: es.on,
-        once: es.once,
-        makeFirst: es.makeFirst,
-        makeLast: es.makeLast,
-        emit: es.emit,
-        emitAndWait: es.emitAndWait,
-      };
-
-      const recordMeta = (listener, eventName) => {
-        if (typeof listener !== "function") return;
-        try {
-          const hit = parseSourceFromStack(new Error().stack);
-          if (hit?.url && !metaMap.has(listener)) {
-            metaMap.set(listener, { sourcePath: hit.url, line: hit.line || 0, eventName });
-          }
-        } catch { /* 忽略 */ }
-      };
-
-      ["on", "once", "makeFirst", "makeLast"].forEach((methodName) => {
-        if (typeof origMethods[methodName] !== "function") return;
-        es[methodName] = function (eventName, listener) {
-          recordMeta(listener, eventName);
-          return origMethods[methodName].call(this, eventName, listener);
-        };
-      });
-
-      const wrapEmit = (origFn, isWait) => function (eventName, ...args) {
-        const start = performance.now();
-        const name = String(eventName || "");
-        const shouldTraceListeners = trackEvents.has(name);
-        const listeners = this?.events?.[name] || this?._events?.[name];
-        const count = Array.isArray(listeners) ? listeners.length : 0;
-        const evRec = {
-          name: isWait ? `${name} (wait)` : name,
-          startTime: Math.round(start),
-          listenerCount: count,
-          syncMs: 0,
-          totalMs: 0,
-        };
-        globalThis.__perfCheckStartupEvents.push(evRec);
-
-        const bucket = shouldTraceListeners && Array.isArray(listeners) ? listeners : null;
-        const restored = [];
-        if (bucket && bucket.length) {
-          for (let i = 0; i < bucket.length; i++) {
-            const origL = bucket[i];
-            if (typeof origL !== "function" || origL.__perfCheckOwn) continue;
-            const lStart = { at: 0 };
-            const wrappedL = function (...lArgs) {
-              lStart.at = performance.now();
-              let res;
-              try {
-                res = origL.apply(this, lArgs);
-              } finally {
-                const syncMs = performance.now() - lStart.at;
-                if (!(res && typeof res.then === "function") && syncMs >= 1) {
-                  const meta = metaMap.get(origL);
-                  let snippet = "";
-                  try { snippet = Function.prototype.toString.call(origL).replace(/\s+/g, " ").slice(0, 120); } catch { /* 忽略 */ }
-                  globalThis.__perfCheckStartupListeners.push({
-                    eventName: name,
-                    index: i + 1,
-                    fnName: origL.name || "",
-                    sourcePath: meta?.sourcePath || "",
-                    line: meta?.line || 0,
-                    snippet,
-                    syncMs: Number(syncMs.toFixed(1)),
-                    totalMs: Number(syncMs.toFixed(1)),
-                  });
-                }
-              }
-              if (res && typeof res.then === "function") {
-                const syncDone = performance.now() - lStart.at;
-                return res.then((v) => {
-                  const totalMs = performance.now() - lStart.at;
-                  if (totalMs >= 1) {
-                    const meta = metaMap.get(origL);
-                    let snippet = "";
-                    try { snippet = Function.prototype.toString.call(origL).replace(/\s+/g, " ").slice(0, 120); } catch { /* 忽略 */ }
-                    globalThis.__perfCheckStartupListeners.push({
-                      eventName: name,
-                      index: i + 1,
-                      fnName: origL.name || "",
-                      sourcePath: meta?.sourcePath || "",
-                      line: meta?.line || 0,
-                      snippet,
-                      syncMs: Number(syncDone.toFixed(1)),
-                      totalMs: Number(totalMs.toFixed(1)),
-                    });
-                  }
-                  return v;
-                });
-              }
-              return res;
-            };
-            wrappedL.__perfCheckOriginal = origL;
-            restored.push({ idx: i, origL, wrappedL });
-            bucket[i] = wrappedL;
-          }
-        }
-
-        const restoreBucket = () => {
-          if (!bucket) return;
-          for (const item of restored) {
-            if (bucket[item.idx] === item.wrappedL) bucket[item.idx] = item.origL;
-          }
-        };
-
-        let ret;
-        try {
-          ret = origFn.call(this, eventName, ...args);
-        } catch (err) {
-          restoreBucket();
-          evRec.syncMs = Number((performance.now() - start).toFixed(1));
-          evRec.totalMs = evRec.syncMs;
-          throw err;
-        }
-        evRec.syncMs = Number((performance.now() - start).toFixed(1));
-        if (ret && typeof ret.then === "function") {
-          return ret.then(
-            (val) => {
-              restoreBucket();
-              evRec.totalMs = Number((performance.now() - start).toFixed(1));
-              return val;
-            },
-            (err) => {
-              restoreBucket();
-              evRec.totalMs = Number((performance.now() - start).toFixed(1));
-              throw err;
-            }
-          );
-        }
-        restoreBucket();
-        evRec.totalMs = evRec.syncMs;
-        return ret;
-      };
-
-      if (typeof origMethods.emit === "function") es.emit = wrapEmit(origMethods.emit, false);
-      if (typeof origMethods.emitAndWait === "function") es.emitAndWait = wrapEmit(origMethods.emitAndWait, true);
-
-      cleanups.push(() => {
-        Object.entries(origMethods).forEach(([k, orig]) => {
-          if (typeof orig === "function") es[k] = orig;
-        });
-      });
-    } catch { /* 若无法提前拿到 eventSource，不影响后续常规启动检测 */ }
-  })();
+  // 3) 借助安全 EventBus 分发层记录启动期逐监听器耗时（不篡改原数组）
+  const startupTrackEvents = new Set([
+    "app_initialized",
+    "app_ready",
+    "chat_id_changed",
+    "chatLoaded",
+    "extension_settings_loaded",
+    "settings_loaded_after",
+  ]);
+  monitor.setDeepEventTracing((info) => {
+    if (!startupTrackEvents.has(info.eventName)) return;
+    if (info.totalMs < 1) return;
+    if (globalThis.__perfCheckStartupListeners.length >= 200) return;
+    let snippet = "";
+    try { snippet = Function.prototype.toString.call(info.fn).replace(/\s+/g, " ").slice(0, 120); } catch { /* 忽略 */ }
+    const cls = classifyScriptSource(info.meta?.sourcePath || "");
+    globalThis.__perfCheckStartupListeners.push({
+      eventName: info.eventName,
+      index: info.index,
+      fnName: info.fn?.name || "",
+      sourcePath: info.meta?.sourcePath || "",
+      category: cls.category,
+      categoryLabel: cls.label,
+      line: info.meta?.line || 0,
+      snippet,
+      syncMs: info.syncMs,
+      totalMs: info.totalMs,
+    });
+  });
+  cleanups.push(() => monitor.setDeepEventTracing(null));
 
   startupHooksCleanup = () => {
     while (cleanups.length) {
@@ -460,7 +1107,7 @@ function ensureExtensionControls() {
   const status = document.createElement("div");
   status.className = "perf-check-update-status";
   status.style.cssText = "margin: 6px 4px; font-size: 0.85em; line-height: 1.5; opacity: 0.75;";
-  status.textContent = "打开后是酒馆卡顿自检面板，可测流畅度、启动和打开聊天耗时。";
+  status.textContent = "打开后可查看日常全天监控、启动/打开聊天计时与主动定向检测。";
 
   const entriesRow = document.createElement("div");
   entriesRow.style.cssText = "margin: 10px 4px 4px; display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 0.9em;";
@@ -522,6 +1169,7 @@ function watchExtensionControls() {
 function persistStartupData(flag) {
   const startupMs = Math.round(globalThis.__perfCheckAppReady ?? performance.now());
   const navigation = performance.getEntriesByType("navigation")[0];
+  const monSummary = monitor.getSummary();
   const result = {
     startupMs,
     domReady: navigation?.domContentLoadedEventEnd ? Math.round(navigation.domContentLoadedEventEnd) : null,
@@ -529,10 +1177,12 @@ function persistStartupData(flag) {
     startedAt: flag?.startedAt || Date.now(),
     finishedAt: Date.now(),
     userAgent: navigator.userAgent,
-    events: (globalThis.__perfCheckStartupEvents || []).slice(0, 60),
+    capabilities: monSummary.capabilities,
+    events: (monSummary.eventTimeline || []).slice(0, 60),
     slowListeners: (globalThis.__perfCheckStartupListeners || []).slice(0, 120),
     longTasks: (globalThis.__perfCheckStartupLongTasks || []).slice(0, 120),
     loaf: (globalThis.__perfCheckStartupLoaf || []).slice(0, 80),
+    errors: (globalThis.__perfCheckStartupErrors || []).slice(0, 60),
     attribution: (globalThis.__perfCheckAttribution || []).slice(0, 600),
   };
   try {
@@ -550,7 +1200,7 @@ async function completeStartupTest() {
   persistStartupData(flag);
   try { localStorage.removeItem(STARTUP_TEST_KEY); } catch { /* 忽略 */ }
 
-  // APP_READY 后继续保留 3 秒抓齐延迟绑定控件与启动尾音，然后彻底卸载钩子
+  // APP_READY 后继续保留 3 秒抓齐延迟绑定控件与启动尾音，然后彻底卸载启动期钩子
   window.setTimeout(() => {
     try { startupHooksCleanup?.(); } catch { /* 忽略 */ }
     startupHooksCleanup = null;

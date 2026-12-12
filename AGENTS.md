@@ -22,7 +22,7 @@
 - 文件：`manifest.json` / `index.html`（面板全部：样式+DOM+内联脚本）/ `dist/index.js`（扩展页入口、挂载、启动检测）
 - 审计与测试：`docs/SOURCE_AUDIT.md`（最新 release 为 1.19.1，PC 实测环境为 1.18.0）/ `docs/TEST_REPORT.md`
 - 用户文档：根目录 `用户手册.md`（安装/测试版分支/使用/更新/卸载/限制全在里面，不再单列安装教程）
-- 存储键：`perfCheck.entries.v1`（fab/quickReply）、`perfCheck.startupTest`、`perfCheck.startupResult`、`perfCheck.attributionResult`、`perfCheck.records.v1`（检测记录，≤30 条）
+- 存储键：`perfCheck.entries.v1`（fab/quickReply）、`perfCheck.monitorConfig.v1`（日常监听开关）、`perfCheck.startupTest`、`perfCheck.startupResult`、`perfCheck.attributionResult`、`perfCheck.records.v1`（检测记录，≤30 条）
 - 入口：**悬浮球 + 快捷回复**（用户明确不要魔法棒，勿加回）
 
 ## 实测流程（PC）
@@ -57,3 +57,4 @@
 - WorkBuddy（2026-12-12 13:41）：版本升 1.0.0-dev.3 并 commit / push 到 origin/dev（#20261212-07）。
 - Qoder（2026-12-12 16:15 已读）：#20261212-09 切聊四阶段拆解（读盘/监听/绘制/稳定）、切聊慢监听排查 Top 归因、长任务捕获与重复资源聚合去重改造完成；同步更新用户手册第四与第十章。
 - Qoder（2026-12-12）：#20261212-10 检测记录独立保存（每次检测独立报告，≤30 条）+ 打开聊天事件驱动起表与兜底改造 + 报告实测复核完成；版本 1.0.0-dev.4 已 push 到 origin/dev 并核验，同步更新用户手册第一/四/六/八/十章。
+- Antigravity（2026-12-12）：#20261212-11 完成 EventEmitter M0 补充审计，落地 L0/L1/轻量L2 日常全天监听与主动定向深度检测（手动起止 + L3 按需追踪），整合启动/打开聊天 L1 证据；PC 酒馆 1.18.0 实测通过并还原安装目录；版本 1.0.0-dev.5 已 push 到 origin/dev 并核验，同步更新用户手册第一/四/六/八/十章。

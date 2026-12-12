@@ -335,6 +335,30 @@
     .mv-record-empty { padding: 10px 0; color: var(--mv-muted); font-size: 11px; line-height: 1.7; }
     .mv-report-stamp { margin-top: 8px; color: var(--mv-faint); font-size: 10px; line-height: 1.5; }
 
+    .pc-deep-box { margin-top: 10px; padding: 10px 11px; border: 1px solid var(--mv-line); border-radius: 11px; background: var(--mv-soft); }
+    .pc-deep-title { font-size: 10px; color: var(--mv-muted); margin-bottom: 7px; display: flex; justify-content: space-between; align-items: center; }
+    .pc-deep-opts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; }
+    .pc-deep-opt { display: inline-flex; align-items: center; gap: 6px; font-size: 10px; color: var(--mv-text); cursor: pointer; user-select: none; }
+    .pc-deep-opt input { width: 14px; height: 14px; margin: 0; accent-color: var(--mv-accent); }
+    .pc-daily-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+    .pc-daily-actions button { min-height: 36px; font-size: 11px; }
+    .pc-daily-sub { display: flex; gap: 8px; margin-top: 8px; }
+    .pc-daily-sub button { flex: 1; min-height: 32px; font-size: 10px; }
+    .mv-manual-dock {
+      position: fixed; right: 16px; bottom: 136px; z-index: 9998;
+      display: inline-flex; align-items: center; gap: 8px; padding: 8px 10px 8px 12px;
+      border: 1px solid var(--mv-accent); border-radius: 999px;
+      background: var(--mv-panel); color: var(--mv-text);
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.32); backdrop-filter: blur(12px);
+      font-size: 11px; font-variant-numeric: tabular-nums;
+    }
+    .mv-manual-dock[hidden] { display: none !important; }
+    .mv-manual-dock button {
+      height: 24px; padding: 0 8px; border: 1px solid var(--mv-line); border-radius: 999px;
+      background: var(--mv-soft); color: var(--mv-text); font-size: 10px; cursor: pointer;
+    }
+    .mv-manual-dock button.stop { background: var(--mv-bad); color: #16161b; border-color: transparent; font-weight: 600; }
+
     @keyframes mv-pulse { 50% { opacity: 0.3; } }
 
     @media (max-width: 520px) {
@@ -360,6 +384,13 @@
       <button id="pcTimerExpand" type="button" title="展开面板" aria-label="展开面板">↗</button>
     </div>
 
+    <div class="mv-manual-dock" id="pcManualDock" hidden role="status" aria-label="主动定向检测中">
+      <span class="mv-timer-dot" aria-hidden="true"></span>
+      <span id="pcManualDockText">检测中 0.0 秒</span>
+      <button class="stop" id="pcManualDockStop" type="button">停止并出报告</button>
+      <button id="pcManualDockExpand" type="button" title="展开面板" aria-label="展开面板">↗</button>
+    </div>
+
     <div class="mv-stage" id="pcStage">
       <section class="mv-app" id="pcApp" aria-label="性能检测">
         <header class="mv-appbar">
@@ -381,21 +412,50 @@
             </div>
 
             <section class="mv-card" aria-live="polite">
-              <div class="mv-card-head"><h2>运行流畅度</h2><span class="mv-badge" id="statusBadge">等待检测</span></div>
+              <div class="mv-card-head"><h2>主动定向检测</h2><span class="mv-badge" id="statusBadge">等待检测</span></div>
               <div class="mv-score-row">
                 <div class="mv-score-ring" id="scoreRing"><div class="mv-score-content"><div class="mv-score-number" id="score">—</div><div class="mv-score-unit">评分 / 100</div></div></div>
-                <div class="mv-score-copy"><strong id="scoreCaption">准备好后开始检测</strong><p>检测时可收起面板，像平时一样滚动和操作酒馆。</p></div>
+                <div class="mv-score-copy"><strong id="scoreCaption">觉得哪里卡，自己点开始和停止</strong><p>点开始后可收起面板去操作卡顿位置，随时点「停止并出报告」生成独立报告。</p></div>
               </div>
               <div class="mv-progress" id="progressTrack" hidden><div id="progressBar"></div></div>
               <div class="mv-controls">
-                <select class="mv-select" id="duration" aria-label="检测时长"><option value="10000">10 秒</option><option value="20000">20 秒</option><option value="30000">30 秒</option></select>
-                <button class="mv-primary" id="startButton" type="button"><span id="buttonText">开始自检</span></button>
+                <select class="mv-select" id="duration" aria-label="检测模式"><option value="0" selected>手动停止</option><option value="10000">10 秒</option><option value="20000">20 秒</option><option value="30000">30 秒</option></select>
+                <button class="mv-primary" id="startButton" type="button"><span id="buttonText">开始检测</span></button>
+              </div>
+              <div class="pc-deep-box">
+                <div class="pc-deep-title"><span>定向深度追踪（按需勾选，停止即卸载）</span><span style="opacity:0.75;">基础卡顿始终开启</span></div>
+                <div class="pc-deep-opts">
+                  <label class="pc-deep-opt"><input type="checkbox" id="optTraceEvents" checked /><span>酒馆事件与慢监听</span></label>
+                  <label class="pc-deep-opt"><input type="checkbox" id="optTraceDom" /><span>聊天区 DOM 变化</span></label>
+                  <label class="pc-deep-opt"><input type="checkbox" id="optTraceFetch" /><span>网络请求 Fetch/XHR</span></label>
+                  <label class="pc-deep-opt"><input type="checkbox" id="optTraceTimers" /><span>高频定时器追踪</span></label>
+                </div>
               </div>
               <div class="mv-metrics">
                 <div class="mv-metric"><div class="mv-metric-label">平均帧率</div><div class="mv-metric-value"><span id="fpsValue">—</span><small>FPS</small></div><div class="mv-metric-note" id="fpsNote">动画帧间隔</div></div>
                 <div class="mv-metric"><div class="mv-metric-label">长任务</div><div class="mv-metric-value"><span id="taskValue">—</span><small>次</small></div><div class="mv-metric-note" id="taskNote">超过 50 ms</div></div>
                 <div class="mv-metric"><div class="mv-metric-label">主线程延迟</div><div class="mv-metric-value"><span id="delayValue">—</span><small>ms</small></div><div class="mv-metric-note" id="delayNote">平均响应延迟</div></div>
                 <div class="mv-metric"><div class="mv-metric-label">页面节点</div><div class="mv-metric-value"><span id="domValue">—</span><small>个</small></div><div class="mv-metric-note" id="domNote">当前页面 DOM</div></div>
+              </div>
+            </section>
+
+            <section class="mv-card">
+              <div class="mv-card-head"><h2>日常全天监听</h2><span class="mv-badge good" id="dailyBadge">运行中</span></div>
+              <div class="mv-timing-list">
+                <div class="mv-row"><span>监听时长</span><span id="dailyUptime">—</span></div>
+                <div class="mv-row"><span>异常卡顿（长帧/长任务/慢交互）</span><span id="dailyAnomalies">0 次</span></div>
+                <div class="mv-row"><span>高频脚本 / 酒馆事件</span><span id="dailyHighFreq">暂无</span></div>
+                <div class="mv-row"><span>报错 / 资源失败 / 布局抖动</span><span id="dailyErrors">0 错 · CLS 0</span></div>
+                <div class="mv-row"><span>监控器自身开销</span><span id="dailyOverhead">—</span></div>
+              </div>
+              <div class="pc-daily-actions">
+                <button class="mv-primary" id="dailyViewButton" type="button">查看日常报告</button>
+                <button class="mv-secondary" id="dailyCopyButton" type="button">复制日常报告</button>
+              </div>
+              <div class="pc-daily-sub">
+                <button class="mv-secondary" id="dailyToggleButton" type="button">暂停监听</button>
+                <button class="mv-secondary" id="dailySaveButton" type="button">保存快照</button>
+                <button class="mv-secondary" id="dailyClearButton" type="button">清空缓冲</button>
               </div>
             </section>
 
@@ -447,6 +507,8 @@
                 <div class="mv-row"><span>JS 堆内存</span><span id="memoryInfo">—</span></div>
                 <div class="mv-row"><span>长任务监测</span><span id="longtaskInfo">—</span></div>
                 <div class="mv-row"><span>长动画帧(LoAF)</span><span id="loafInfo">—</span></div>
+                <div class="mv-row"><span>交互延迟(Event Timing)</span><span id="eventTimingInfo">—</span></div>
+                <div class="mv-row"><span>布局抖动(CLS)</span><span id="clsInfo">—</span></div>
                 <div class="mv-row"><span>切聊监听器</span><span id="listenerCountInfo">—</span></div>
               </div>
             </details>
@@ -524,9 +586,12 @@
     const fab = document.getElementById("pcFab");
     const timerDock = document.getElementById("pcTimerDock");
     const timerValue = document.getElementById("pcTimerValue");
+    const manualDock = document.getElementById("pcManualDock");
+    const manualDockText = document.getElementById("pcManualDockText");
     const toastNode = document.getElementById("pcToast");
     const view = document.getElementById("mvPerformance");
     const byId = (elementId) => view.querySelector(`#${elementId}`);
+    const getMonitor = () => globalThis.__perfCheckMonitor || null;
 
     let toastTimer = 0;
     function toast(message) {
@@ -540,6 +605,7 @@
         document.body.appendChild(root);
       }
       stage.hidden = false;
+      if (typeof updateDailyUI === "function") updateDailyUI();
     }
     function closePanel() { stage.hidden = true; }
     globalThis.__perfCheckOpenPanel = openPanel;
@@ -639,12 +705,22 @@
       p95Detail: byId("p95Detail"), maxFrameDetail: byId("maxFrameDetail"), blockingDetail: byId("blockingDetail"),
       maxTaskDetail: byId("maxTaskDetail"), slowFrameDetail: byId("slowFrameDetail"), durationDetail: byId("durationDetail"), adviceList: byId("adviceList"),
       browserInfo: byId("browserInfo"), cpuInfo: byId("cpuInfo"), messageInfo: byId("messageInfo"), memoryInfo: byId("memoryInfo"),
-      longtaskInfo: byId("longtaskInfo"), loafInfo: byId("loafInfo"), listenerCountInfo: byId("listenerCountInfo"),
+      longtaskInfo: byId("longtaskInfo"), loafInfo: byId("loafInfo"),
+      eventTimingInfo: byId("eventTimingInfo"), clsInfo: byId("clsInfo"), listenerCountInfo: byId("listenerCountInfo"),
+      optTraceEvents: byId("optTraceEvents"), optTraceDom: byId("optTraceDom"),
+      optTraceFetch: byId("optTraceFetch"), optTraceTimers: byId("optTraceTimers"),
+      dailyBadge: byId("dailyBadge"), dailyUptime: byId("dailyUptime"), dailyAnomalies: byId("dailyAnomalies"),
+      dailyHighFreq: byId("dailyHighFreq"), dailyErrors: byId("dailyErrors"), dailyOverhead: byId("dailyOverhead"),
+      dailyViewButton: byId("dailyViewButton"), dailyCopyButton: byId("dailyCopyButton"),
+      dailyToggleButton: byId("dailyToggleButton"), dailySaveButton: byId("dailySaveButton"), dailyClearButton: byId("dailyClearButton"),
     };
 
     const state = {
-      running: false, duration: 10000, elapsed: 0, lastFrame: null, lastPaint: 0, lastLagTick: 0,
+      running: false, manualMode: true, duration: 0, elapsed: 0, testStartPerf: 0,
+      lastFrame: null, lastPaint: 0, lastLagTick: 0,
       frames: [], longTasks: [], delays: [], rafId: 0, lagTimer: 0, observer: null, report: null,
+      deepOptions: { events: true, dom: false, fetch: false, timers: false },
+      deepData: null, deepCleanups: [],
       domCount: 0, messageCount: 0,
       startup: { domReady: null, loaded: null, appReady: globalThis.__perfCheckAppReady ?? null },
       card: {
@@ -655,6 +731,7 @@
         debug: [],
       },
       tavernEvents: null, reportTab: "user", records: [], viewRecord: null,
+      dailyUiTimer: 0,
     };
 
     function formatDuration(milliseconds) {
@@ -757,6 +834,12 @@
       if (elements.loafInfo) {
         elements.loafInfo.textContent = (typeof PerformanceObserver === "function" && PerformanceObserver.supportedEntryTypes?.includes("long-animation-frame")) ? "支持" : "不支持";
       }
+      if (elements.eventTimingInfo) {
+        elements.eventTimingInfo.textContent = (typeof PerformanceObserver === "function" && PerformanceObserver.supportedEntryTypes?.includes("event")) ? "支持" : "不支持";
+      }
+      if (elements.clsInfo) {
+        elements.clsInfo.textContent = (typeof PerformanceObserver === "function" && PerformanceObserver.supportedEntryTypes?.includes("layout-shift")) ? "支持" : "不支持";
+      }
       if (elements.listenerCountInfo) {
         const ccLen = state.tavernEvents?.eventSource?.events?.['chat_id_changed']?.length ?? null;
         elements.listenerCountInfo.textContent = ccLen !== null ? `${ccLen} 个` : "读取中";
@@ -790,39 +873,243 @@
       elements.delayNote.textContent = `峰值 ${metrics.maxDelay.toFixed(0)} ms`;
       elements.domValue.textContent = numberFormat.format(metrics.domCount);
       elements.domNote.textContent = metrics.messageCount ? `聊天 ${metrics.messageCount} 层` : "未检测到聊天";
-      elements.scoreCaption.textContent = `采样中 ${(state.elapsed / 1000).toFixed(1)} / ${state.duration / 1000} 秒`;
-      elements.progressBar.style.width = `${Math.min(100, state.elapsed / state.duration * 100)}%`;
+      const secText = `${(state.elapsed / 1000).toFixed(1)}`;
+      if (state.manualMode) {
+        elements.scoreCaption.textContent = `主动检测中 ${secText} 秒（随时点停止出报告）`;
+        elements.progressBar.style.width = "100%";
+      } else {
+        elements.scoreCaption.textContent = `采样中 ${secText} / ${state.duration / 1000} 秒`;
+        elements.progressBar.style.width = `${Math.min(100, state.elapsed / state.duration * 100)}%`;
+      }
+      if (manualDock && !manualDock.hidden) {
+        const mon = getMonitor();
+        const win = mon ? mon.getWindowSummary(state.testStartPerf, performance.now()) : null;
+        const abn = (win ? (win.loafs.length + win.interactions.length) : 0) + metrics.taskCount;
+        manualDockText.textContent = `检测中 ${secText}秒 · 异常 ${abn}次`;
+      }
     }
     function tick(now) {
       if (!state.running) return;
       if (state.lastFrame !== null) {
         const delta = now - state.lastFrame;
-        if (delta > 0) { state.frames.push(delta); state.elapsed += delta; }
+        if (delta > 0 && delta < 5000) { state.frames.push(delta); state.elapsed += delta; }
       }
       state.lastFrame = now;
-      if (now - state.lastPaint > 150) { updateLiveMetrics(); state.lastPaint = now; }
-      if (state.elapsed >= state.duration) { finishTest(); return; }
+      if (now - state.lastPaint > 180) { updateLiveMetrics(); state.lastPaint = now; }
+      if (!state.manualMode && state.elapsed >= state.duration) { finishTest(); return; }
       state.rafId = requestAnimationFrame(tick);
     }
+
+    function installManualDeepHooks(opts) {
+      const mon = getMonitor();
+      const deep = {
+        options: { ...opts },
+        eventListeners: [],
+        eventCounts: new Map(),
+        domMutations: 0,
+        domAddedNodes: 0,
+        domAttrChanges: 0,
+        domResizes: 0,
+        domScope: "",
+        requests: [],
+        timerCalls: 0,
+        timerSlow: [],
+        timerSources: new Map(),
+      };
+      state.deepData = deep;
+      state.deepCleanups = [];
+
+      // L3-1: 酒馆事件与慢监听（走安全分发层，不改原数组）
+      if (opts.events && mon?.setDeepEventTracing) {
+        mon.setDeepEventTracing((info) => {
+          if (!state.running) return;
+          deep.eventCounts.set(info.eventName, (deep.eventCounts.get(info.eventName) || 0) + 1);
+          if (info.totalMs >= 4 && deep.eventListeners.length < 150) {
+            const cls = mon.classifyScriptSource(info.meta?.sourcePath || "");
+            const idInfo = identifyListener(info.fn);
+            deep.eventListeners.push({
+              eventName: info.eventName,
+              name: cls.extDir ? formatExtensionLabel(cls.extDir) : (idInfo.name || cls.label),
+              categoryLabel: cls.label,
+              sourcePath: info.meta?.sourcePath || idInfo.source || "",
+              fnName: info.fn?.name || idInfo.fnName || "(anonymous)",
+              syncMs: info.syncMs,
+              totalMs: info.totalMs,
+              startTime: info.startTime,
+            });
+          }
+        });
+        state.deepCleanups.push(() => mon.setDeepEventTracing(null));
+      }
+
+      // L3-2: 限定范围的聊天区 DOM 变化与尺寸变化观察（不无限制全页扫描）
+      if (opts.dom) {
+        const target = document.getElementById("chat") || document.getElementById("sheld") || document.body;
+        deep.domScope = target?.id ? `#${target.id}` : "body(childList)";
+        try {
+          const mo = new MutationObserver((muts) => {
+            if (!state.running || document.hidden) return;
+            deep.domMutations += muts.length;
+            for (const m of muts) {
+              if (m.type === "childList") deep.domAddedNodes += m.addedNodes.length;
+              else if (m.type === "attributes") deep.domAttrChanges += 1;
+            }
+          });
+          mo.observe(target, { childList: true, subtree: target !== document.body, attributes: target !== document.body });
+          state.deepCleanups.push(() => mo.disconnect());
+        } catch { /* 忽略 */ }
+        if (typeof ResizeObserver === "function" && target) {
+          try {
+            const ro = new ResizeObserver((entries) => {
+              if (!state.running || document.hidden) return;
+              deep.domResizes += entries.length;
+            });
+            ro.observe(target);
+            state.deepCleanups.push(() => ro.disconnect());
+          } catch { /* 忽略 */ }
+        }
+      }
+
+      // L3-3: Fetch / XHR 请求追踪（不记录请求体/响应体/提示词/API 密钥）
+      if (opts.fetch) {
+        const sanitizeUrl = (raw) => {
+          try {
+            const u = new URL(String(raw || ""), location.origin);
+            return u.origin === location.origin ? u.pathname : `${u.origin}${u.pathname}`;
+          } catch {
+            return String(raw || "").split("?")[0].slice(0, 100);
+          }
+        };
+        const recordReq = (kind, method, rawUrl, status, durMs, failed, source) => {
+          if (!state.running || deep.requests.length >= 120) return;
+          const url = sanitizeUrl(rawUrl);
+          if (url.includes("Perf-Check")) return;
+          deep.requests.push({
+            kind, method: String(method || "GET").toUpperCase(), url, status: Number(status || 0),
+            durationMs: Math.round(durMs), failed: Boolean(failed), source: source || "",
+          });
+        };
+
+        if (typeof window.fetch === "function") {
+          const origFetch = window.fetch;
+          const wrappedFetch = function (input, init) {
+            const url = typeof input === "string" ? input : (input?.url || "");
+            const method = init?.method || (typeof input === "object" && input?.method) || "GET";
+            const t0 = performance.now();
+            const src = mon?.parseSourceFromStack?.(new Error().stack)?.url || "";
+            return origFetch.apply(this, arguments).then(
+              (resp) => { recordReq("fetch", method, url, resp?.status, performance.now() - t0, !resp?.ok, src); return resp; },
+              (err) => { recordReq("fetch", method, url, 0, performance.now() - t0, true, src); throw err; }
+            );
+          };
+          window.fetch = wrappedFetch;
+          state.deepCleanups.push(() => { if (window.fetch === wrappedFetch) window.fetch = origFetch; });
+        }
+
+        if (typeof XMLHttpRequest === "function") {
+          const origOpen = XMLHttpRequest.prototype.open;
+          const origSend = XMLHttpRequest.prototype.send;
+          const xhrMeta = new WeakMap();
+          const wrappedOpen = function (method, url) {
+            xhrMeta.set(this, { method, url, src: mon?.parseSourceFromStack?.(new Error().stack)?.url || "" });
+            return origOpen.apply(this, arguments);
+          };
+          const wrappedSend = function () {
+            const meta = xhrMeta.get(this);
+            if (meta) {
+              const t0 = performance.now();
+              const onEnd = (failed) => recordReq("xhr", meta.method, meta.url, this.status, performance.now() - t0, failed || this.status >= 400, meta.src);
+              this.addEventListener("load", () => onEnd(false), { once: true });
+              this.addEventListener("error", () => onEnd(true), { once: true });
+              this.addEventListener("timeout", () => onEnd(true), { once: true });
+            }
+            return origSend.apply(this, arguments);
+          };
+          XMLHttpRequest.prototype.open = wrappedOpen;
+          XMLHttpRequest.prototype.send = wrappedSend;
+          state.deepCleanups.push(() => {
+            if (XMLHttpRequest.prototype.open === wrappedOpen) XMLHttpRequest.prototype.open = origOpen;
+            if (XMLHttpRequest.prototype.send === wrappedSend) XMLHttpRequest.prototype.send = origSend;
+          });
+        }
+      }
+
+      // L3-4: 高频定时器追踪（仅在用户主动勾选时挂载，停止即还原）
+      if (opts.timers) {
+        const origSetInterval = window.setInterval;
+        const origSetTimeout = window.setTimeout;
+        const wrapTimerFn = (kind, origFn) => function (cb, delay, ...args) {
+          if (typeof cb !== "function" || !state.running) return origFn.call(this, cb, delay, ...args);
+          const hit = mon?.parseSourceFromStack?.(new Error().stack);
+          const src = hit?.url || "(未知来源)";
+          if (src.includes("Perf-Check")) return origFn.call(this, cb, delay, ...args);
+          const wrappedCb = function (...cbArgs) {
+            const t0 = performance.now();
+            try {
+              return cb.apply(this, cbArgs);
+            } finally {
+              if (state.running) {
+                const dt = performance.now() - t0;
+                deep.timerCalls += 1;
+                const stat = deep.timerSources.get(src) || { src, count: 0, totalMs: 0, maxMs: 0 };
+                stat.count += 1;
+                stat.totalMs += dt;
+                if (dt > stat.maxMs) stat.maxMs = dt;
+                if (!deep.timerSources.has(src) && deep.timerSources.size < 80) deep.timerSources.set(src, stat);
+                if (dt >= 16 && deep.timerSlow.length < 60) {
+                  deep.timerSlow.push({ kind, src, delay: Number(delay || 0), durationMs: Number(dt.toFixed(1)) });
+                }
+              }
+            }
+          };
+          return origFn.call(this, wrappedCb, delay, ...args);
+        };
+        const wInterval = wrapTimerFn("interval", origSetInterval);
+        const wTimeout = wrapTimerFn("timeout", origSetTimeout);
+        window.setInterval = wInterval;
+        window.setTimeout = wTimeout;
+        state.deepCleanups.push(() => {
+          if (window.setInterval === wInterval) window.setInterval = origSetInterval;
+          if (window.setTimeout === wTimeout) window.setTimeout = origSetTimeout;
+        });
+      }
+    }
+
+    function setDeepInputsDisabled(disabled) {
+      [elements.optTraceEvents, elements.optTraceDom, elements.optTraceFetch, elements.optTraceTimers].forEach((el) => {
+        if (el) el.disabled = disabled;
+      });
+    }
+
     function startTest() {
+      const durVal = Number(elements.duration.value || 0);
       state.running = true;
-      state.duration = Number(elements.duration.value);
-      state.elapsed = 0; state.lastFrame = null; state.lastPaint = 0; state.lastLagTick = performance.now();
+      state.manualMode = durVal === 0;
+      state.duration = durVal;
+      state.elapsed = 0; state.testStartPerf = performance.now();
+      state.lastFrame = null; state.lastPaint = 0; state.lastLagTick = performance.now();
       state.frames = []; state.longTasks = []; state.delays = []; state.report = null;
+      state.deepOptions = {
+        events: Boolean(elements.optTraceEvents?.checked),
+        dom: Boolean(elements.optTraceDom?.checked),
+        fetch: Boolean(elements.optTraceFetch?.checked),
+        timers: Boolean(elements.optTraceTimers?.checked),
+      };
       refreshEnvironment();
       elements.duration.disabled = true;
+      setDeepInputsDisabled(true);
       elements.startButton.classList.add("testing");
-      elements.buttonText.textContent = "取消检测";
+      elements.buttonText.textContent = "停止并出报告";
       elements.progressTrack.hidden = false;
-      elements.progressBar.style.width = "0%";
+      elements.progressBar.style.width = state.manualMode ? "100%" : "0%";
       elements.score.textContent = "…";
       elements.scoreRing.style.setProperty("--mv-angle", "360deg");
       elements.scoreRing.style.setProperty("--mv-ring", "#c7b2f7");
-      setBadge("正在检测", "running");
+      setBadge(state.manualMode ? "主动检测中" : "正在检测", "running");
       if (supportsLongTasks) {
         state.observer = new PerformanceObserver((list) => {
           if (!state.running || document.hidden) return;
-          state.longTasks.push(...list.getEntries().map((entry) => ({ duration: entry.duration })));
+          state.longTasks.push(...list.getEntries().map((entry) => ({ duration: entry.duration, startTime: Math.round(entry.startTime) })));
         });
         state.observer.observe({ type: "longtask", buffered: false });
       }
@@ -831,16 +1118,32 @@
         if (!document.hidden) state.delays.push(Math.max(0, now - state.lastLagTick - 100));
         state.lastLagTick = now;
       }, 100);
+      installManualDeepHooks(state.deepOptions);
+      if (manualDock) {
+        manualDock.hidden = false;
+        manualDockText.textContent = "检测中 0.0秒 · 异常 0次";
+      }
       state.rafId = requestAnimationFrame(tick);
       updateReportSummary();
+      if (state.manualMode) {
+        closePanel();
+        toast("已开始主动检测，请去操作觉得卡的地方，完成后点右下角「停止并出报告」");
+      }
     }
     function stopSamplers() {
-      cancelAnimationFrame(state.rafId); clearInterval(state.lagTimer); state.observer?.disconnect(); state.observer = null;
+      cancelAnimationFrame(state.rafId); clearInterval(state.lagTimer);
+      state.observer?.disconnect(); state.observer = null;
+      while (state.deepCleanups.length) {
+        const fn = state.deepCleanups.pop();
+        try { fn(); } catch { /* 忽略清理异常 */ }
+      }
+      if (manualDock) manualDock.hidden = true;
     }
     function resetControls() {
       elements.duration.disabled = false;
+      setDeepInputsDisabled(false);
       elements.startButton.classList.remove("testing");
-      elements.buttonText.textContent = "重新自检";
+      elements.buttonText.textContent = "开始检测";
     }
     function calculateScore(metrics) {
       let score = 100;
@@ -898,26 +1201,228 @@
       elements.domNote.textContent = report.messageCount ? `聊天 ${report.messageCount} 层` : "未检测到聊天";
       elements.adviceList.replaceChildren(...advice.map((text) => { const li = document.createElement("li"); li.textContent = text; return li; }));
     }
-    function finishTest() {
+    function formatUptime(ms) {
+      const totalSec = Math.max(0, Math.floor((ms || 0) / 1000));
+      const h = Math.floor(totalSec / 3600);
+      const m = Math.floor((totalSec % 3600) / 60);
+      const s = totalSec % 60;
+      if (h > 0) return `${h} 小时 ${m} 分 ${s} 秒`;
+      if (m > 0) return `${m} 分 ${s} 秒`;
+      return `${s} 秒`;
+    }
+
+    function formatCapabilitiesLines(caps) {
+      if (!caps) return ["浏览器能力：未获取"];
+      const ok = (v) => (v ? "支持" : "不支持（盲区）");
+      return [
+        `浏览器能力检测：LoAF长动画帧=${ok(caps.loaf)} | LongTasks=${ok(caps.longTask)} | EventTiming交互延迟=${ok(caps.eventTiming)} | LayoutShift=${ok(caps.layoutShift)} | Memory=${ok(caps.memory)}`,
+        "能力声明：标注“不支持（盲区）”的指标不代表无卡顿；另浏览器端无法观测服务端 Node.js、操作系统调度、GPU 驱动与后台冻结。",
+      ];
+    }
+
+    function createManualUserReport(rep) {
+      const lines = [
+        "【性能检测 · 主动定向检测报告（通俗版）】",
+        `检测时间：${rep.createdAt}（模式：${rep.manualMode ? "手动控制起止" : `定时 ${(rep.duration / 1000).toFixed(0)} 秒`}）`,
+        "",
+        "一、整体流畅度",
+        `综合评分：${rep.score}/100（${rep.level}），实际采样 ${(rep.elapsed / 1000).toFixed(1)} 秒。`,
+        `平均帧率 ${rep.fps.toFixed(1)} FPS，最长单帧 ${rep.maxFrame.toFixed(1)} ms，掉帧（>50ms）${rep.slowFrames} 次。`,
+        `主线程长任务 ${supportsLongTasks ? `${rep.taskCount} 次（累计阻塞 ${rep.totalBlocking.toFixed(0)} ms）` : "浏览器不支持"}。`,
+      ];
+      const win = rep.windowSummary;
+      if (win) {
+        const loafCount = win.loafs?.length || 0;
+        const interCount = win.interactions?.length || 0;
+        const errCount = win.errors?.length || 0;
+        lines.push(`期间捕获：长动画帧(LoAF) ${loafCount} 次，慢交互(≥40ms) ${interCount} 次，布局抖动 ${win.layoutShifts?.length || 0} 次，报错/资源失败 ${errCount} 次。`);
+        if (loafCount) {
+          const byScript = new Map();
+          win.loafs.forEach((lf) => (lf.scripts || []).forEach((s) => {
+            const k = `${s.categoryLabel} · ${s.shortPath}`;
+            const cur = byScript.get(k) || { k, count: 0, totalMs: 0 };
+            cur.count += 1; cur.totalMs += s.duration;
+            byScript.set(k, cur);
+          }));
+          const top = [...byScript.values()].sort((a, b) => b.totalMs - a.totalMs).slice(0, 5);
+          if (top.length) {
+            lines.push("", "二、期间卡顿脚本线索（置信度：已确认/高度疑似）");
+            top.forEach((it, idx) => lines.push(`${idx + 1}. ${it.k}：参与 ${it.count} 次长帧，累计 ${it.totalMs} ms`));
+          } else {
+            lines.push("", "二、期间卡顿脚本线索", "捕获到长动画帧但浏览器未返回具体脚本来源（置信度：无法归因，可能为样式布局/浏览器内部或跨域/隔离脚本）。");
+          }
+        }
+      }
+      const deep = rep.deepSummary;
+      if (deep) {
+        lines.push("", "三、本次开启的定向深度追踪结果");
+        if (deep.options.events) {
+          if (deep.slowListeners.length) {
+            lines.push(`酒馆慢监听 Top（同步阻塞与异步分开统计）：`);
+            deep.slowListeners.slice(0, 5).forEach((lr, i) => {
+              lines.push(`  ${i + 1}. [${lr.eventName}] ${lr.name}：同步 ${lr.syncMs} ms / 总计 ${lr.totalMs} ms`);
+            });
+          } else {
+            lines.push(`酒馆事件追踪：期间触发 ${deep.totalEventDispatches} 次事件，未发现超过 4ms 的慢监听。`);
+          }
+        }
+        if (deep.options.dom) {
+          lines.push(`聊天区 DOM 变化（范围 ${deep.domScope}）：变更 ${deep.domMutations} 次（新增节点 ${deep.domAddedNodes}，属性变更 ${deep.domAttrChanges}，尺寸变化 ${deep.domResizes} 次）。`);
+        }
+        if (deep.options.fetch) {
+          const failedReq = deep.requests.filter((r) => r.failed).length;
+          const slowReq = deep.requests.filter((r) => r.durationMs >= 800).length;
+          lines.push(`网络请求 (Fetch/XHR)：共 ${deep.requests.length} 次，失败 ${failedReq} 次，慢请求(≥800ms) ${slowReq} 次。（注：网络等待时间不等于主线程卡顿）`);
+        }
+        if (deep.options.timers) {
+          lines.push(`定时器追踪：累计执行 ${deep.timerCalls} 次，单次超 16ms 慢回调 ${deep.timerSlow.length} 次。`);
+        }
+      }
+      lines.push("", "四、排查建议");
+      const adv = buildAdvice(rep);
+      adv.forEach((a) => lines.push(`· ${a}`));
+      lines.push("", "说明：本报告仅针对本次主动检测时间窗口；所有深度追踪钩子在点击停止后已立即卸载，零残留。");
+      return lines.join("\n");
+    }
+
+    function createManualAiReport(rep) {
+      const mon = getMonitor();
+      const lines = [
+        "【性能检测 · 主动定向检测报告（AI 详细版）】",
+        `检测时间：${rep.createdAt} | 模式：${rep.manualMode ? "手动起止" : `定时 ${(rep.duration / 1000).toFixed(0)}s`}`,
+        `浏览器：${rep.browser} | DOM：${rep.domCount} 个 | 聊天楼层：${rep.messageCount} 层`,
+        ...formatCapabilitiesLines(mon?.capabilities),
+        "",
+        "一、帧率与主线程指标",
+        `综合评分：${rep.score}/100（${rep.level}） | 实际采样：${(rep.elapsed / 1000).toFixed(1)} 秒`,
+        `平均帧率：${rep.fps.toFixed(1)} FPS | 95% 帧间隔：${rep.p95.toFixed(1)} ms | 最长帧：${rep.maxFrame.toFixed(1)} ms | 掉帧(>50ms)：${rep.slowFrames}/${rep.frameCount}`,
+        `LongTasks：${supportsLongTasks ? `${rep.taskCount} 次，累计阻塞 ${rep.totalBlocking.toFixed(0)} ms，最长 ${rep.maxTask.toFixed(0)} ms` : "浏览器不支持"}`,
+        `主线程事件循环延迟：平均 ${rep.averageDelay.toFixed(1)} ms / 峰值 ${rep.maxDelay.toFixed(0)} ms`,
+      ];
+      const win = rep.windowSummary;
+      if (win) {
+        lines.push("", `二、期间浏览器原生异常捕获 (L1)`);
+        lines.push(`LoAF 长动画帧：${win.loafs.length} 次 | 慢交互(Event Timing ≥40ms)：${win.interactions.length} 次 | 非输入布局抖动：${win.layoutShifts.length} 次 | 报错/资源失败：${win.errors.length} 次`);
+        if (win.loafs.length) {
+          lines.push("  [LoAF 明细（最多 20 条）]");
+          win.loafs.slice(-20).forEach((lf, i) => {
+            const nearby = mon?.findNearbyEvents?.(lf.startTime) || [];
+            const scDesc = (lf.scripts || []).length
+              ? lf.scripts.slice(0, 3).map((s) => `${s.categoryLabel}:${s.shortPath}${s.fn ? "#" + s.fn : ""}(${s.duration}ms${s.invokerType ? "," + s.invokerType : ""})`).join(" | ")
+              : "无脚本归因（无法归因）";
+            lines.push(`  #${i + 1} @+${(lf.startTime / 1000).toFixed(2)}s 总${lf.duration}ms(阻塞${lf.blockingDuration}ms,渲染${lf.renderMs}ms,布局${lf.styleAndLayoutMs}ms) -> ${scDesc}${nearby.length ? ` | 同期酒馆事件: ${nearby.join(", ")}` : ""}`);
+          });
+        }
+        if (win.interactions.length) {
+          lines.push("  [慢交互明细（Event Timing，最多 15 条）]");
+          win.interactions.slice(-15).forEach((it, i) => {
+            lines.push(`  #${i + 1} [${it.name}] 总延迟 ${it.duration}ms (输入排队${it.inputDelayMs}ms, 处理${it.processingMs}ms) 目标: ${it.target || "(未知元素)"}`);
+          });
+        }
+        if (win.layoutShifts.length) {
+          lines.push("  [布局抖动明细（最多 10 条）]");
+          win.layoutShifts.slice(-10).forEach((ls, i) => {
+            lines.push(`  #${i + 1} @+${(ls.startTime / 1000).toFixed(2)}s shift=${ls.value} ${ls.sources?.length ? `元素: ${ls.sources.join(", ")}` : ""}`);
+          });
+        }
+        if (win.errors.length) {
+          lines.push("  [报错与资源加载失败]");
+          win.errors.slice(-15).forEach((er, i) => {
+            lines.push(`  #${i + 1} [${er.kind}] (${er.categoryLabel}) ${er.source}${er.line ? ":" + er.line : ""} -> ${er.message}`);
+          });
+        }
+      }
+      const deep = rep.deepSummary;
+      if (deep) {
+        lines.push("", "三、本次开启的 L3 定向深度追踪明细");
+        if (deep.options.events) {
+          lines.push(`  [酒馆事件频率 Top（总分发 ${deep.totalEventDispatches} 次）]`);
+          deep.eventFreq.slice(0, 12).forEach((ev) => lines.push(`    - ${ev.name}: ${ev.count} 次`));
+          if (deep.slowListeners.length) {
+            lines.push("  [慢监听器排行（区分同步阻塞 vs 总耗时，置信度：已确认）]");
+            deep.slowListeners.slice(0, 15).forEach((lr, i) => {
+              lines.push(`    #${i + 1} [${lr.eventName}] ${lr.name} (${lr.categoryLabel}) | 同步 ${lr.syncMs}ms / 总计 ${lr.totalMs}ms | fn=${lr.fnName}`);
+            });
+          }
+        }
+        if (deep.options.dom) {
+          lines.push(`  [聊天区 DOM 观察 (${deep.domScope})] mutations=${deep.domMutations}, addedNodes=${deep.domAddedNodes}, attrChanges=${deep.domAttrChanges}, resizes=${deep.domResizes}`);
+        }
+        if (deep.options.fetch) {
+          lines.push(`  [Fetch/XHR 请求追踪（共 ${deep.requests.length} 条；网络耗时不计为主线程阻塞，不含正文与密钥）]`);
+          deep.requests.slice(0, 20).forEach((r, i) => {
+            lines.push(`    #${i + 1} [${r.kind.toUpperCase()} ${r.method}] ${r.url} -> HTTP ${r.status} | ${r.durationMs}ms${r.failed ? " [失败]" : ""}${r.source ? ` | 来源:${r.source}` : ""}`);
+          });
+        }
+        if (deep.options.timers) {
+          lines.push(`  [高频定时器追踪] 总回调 ${deep.timerCalls} 次，慢回调(>=16ms) ${deep.timerSlow.length} 次`);
+          deep.timerTop.slice(0, 10).forEach((t) => {
+            lines.push(`    - ${t.src}: ${t.count} 次，累计 ${t.totalMs.toFixed(1)}ms，最长 ${t.maxMs.toFixed(1)}ms`);
+          });
+        }
+      }
+      lines.push("", "四、归因等级说明", "已确认：直接由慢监听/LoAF脚本/定时器测量到明确来源；高度疑似：多项独立证据在同时间窗口重合；可能相关：仅存在时间相关性；无法归因：浏览器未返回脚本来源或处于观测盲区。");
+      return lines.join("\n");
+    }
+
+    function finishTest(autoOpenReport = false) {
+      if (!state.running) return;
+      const endPerf = performance.now();
       state.running = false; stopSamplers(); refreshEnvironment();
       const metrics = getMetrics();
-      if (!metrics.frameCount) { cancelTest("未采集到有效样本，请保持页面可见"); return; }
+      if (!metrics.frameCount && state.elapsed < 300) { cancelTest("检测时间过短，未采集到有效样本"); return; }
       const score = calculateScore(metrics);
-      state.report = { ...metrics, score, level: levelOf(score).text, browser: getBrowser(), createdAt: new Date().toLocaleString("zh-CN") };
+      const mon = getMonitor();
+      const windowSummary = mon ? mon.getWindowSummary(state.testStartPerf, endPerf) : null;
+      const rawDeep = state.deepData;
+      const deepSummary = rawDeep ? {
+        options: rawDeep.options,
+        totalEventDispatches: [...rawDeep.eventCounts.values()].reduce((a, b) => a + b, 0),
+        eventFreq: [...rawDeep.eventCounts.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count),
+        slowListeners: rawDeep.eventListeners.slice().sort((a, b) => b.syncMs - a.syncMs || b.totalMs - a.totalMs),
+        domMutations: rawDeep.domMutations,
+        domAddedNodes: rawDeep.domAddedNodes,
+        domAttrChanges: rawDeep.domAttrChanges,
+        domResizes: rawDeep.domResizes,
+        domScope: rawDeep.domScope,
+        requests: rawDeep.requests.slice().sort((a, b) => b.durationMs - a.durationMs),
+        timerCalls: rawDeep.timerCalls,
+        timerSlow: rawDeep.timerSlow.slice().sort((a, b) => b.durationMs - a.durationMs),
+        timerTop: [...rawDeep.timerSources.values()].sort((a, b) => b.count - a.count),
+      } : null;
+
+      state.report = {
+        ...metrics,
+        score,
+        level: levelOf(score).text,
+        manualMode: state.manualMode,
+        duration: state.duration,
+        windowSummary,
+        deepSummary,
+        browser: getBrowser(),
+        createdAt: new Date().toLocaleString("zh-CN"),
+      };
       paintReport(state.report);
-      addRecord({
-        type: "流畅度自检",
-        title: `流畅度自检 · ${state.report.score} 分`,
-        summary: `${state.report.level}；平均帧率 ${state.report.fps.toFixed(1)} FPS，长任务 ${supportsLongTasks ? `${state.report.taskCount} 次 / 累计 ${state.report.totalBlocking.toFixed(0)} ms` : "浏览器不支持"}，采样 ${(state.report.elapsed / 1000).toFixed(1)} 秒`,
+      const userText = createManualUserReport(state.report);
+      const aiText = createManualAiReport(state.report);
+      const rec = addRecord({
+        type: "主动定向检测",
+        title: `主动检测 · ${state.report.score} 分（${(state.report.elapsed / 1000).toFixed(1)} 秒）`,
+        summary: `${state.report.level}；平均 ${state.report.fps.toFixed(1)} FPS，长任务 ${supportsLongTasks ? `${state.report.taskCount} 次` : "不支持"}，LoAF ${windowSummary?.loafs?.length || 0} 次，慢交互 ${windowSummary?.interactions?.length || 0} 次`,
         data: state.report,
-        userText: createUserReport(),
-        aiText: createReport(),
+        userText,
+        aiText,
       });
-      resetControls(); updateReportSummary(); toast("自检完成，检测报告已更新");
+      resetControls(); updateReportSummary();
+      toast("主动检测已停止，深度钩子已卸载，独立报告已生成");
+      if (autoOpenReport && rec) {
+        openPanel();
+        openReport(rec);
+      }
     }
     function cancelTest(message = "已取消本次检测") {
       state.running = false; stopSamplers(); resetControls();
-      elements.buttonText.textContent = "开始自检";
+      elements.buttonText.textContent = "开始检测";
       elements.score.textContent = "—";
       elements.scoreRing.style.setProperty("--mv-angle", "0deg");
       elements.scoreCaption.textContent = message;
@@ -927,6 +1432,199 @@
       elements.fpsNote.textContent = "动画帧间隔"; elements.taskNote.textContent = "超过 50 ms";
       elements.delayNote.textContent = "平均响应延迟"; elements.domNote.textContent = "当前页面 DOM";
       updateReportSummary();
+    }
+
+    // ---------- 日常全天监听（L0 + L1 + 轻量 L2 黑匣子） ----------
+    function updateDailyUI() {
+      const mon = getMonitor();
+      if (!mon || !elements.dailyBadge) return;
+      const sum = mon.getSummary();
+      elements.dailyBadge.textContent = sum.enabled ? "运行中" : "已暂停";
+      elements.dailyBadge.className = `mv-badge ${sum.enabled ? "good" : ""}`.trim();
+      elements.dailyToggleButton.textContent = sum.enabled ? "暂停监听" : "开启监听";
+      elements.dailyUptime.textContent = formatUptime(sum.uptimeMs);
+      elements.dailyAnomalies.textContent = `${sum.loafs.length} 长帧 / ${sum.longTasks.length} 长任务 / ${sum.interactions.length} 慢交互`;
+      const topScript = sum.scriptRank[0];
+      const topEv = sum.eventRank[0];
+      const hfParts = [];
+      if (topScript) hfParts.push(`${topScript.shortPath.split("/").pop()}(${topScript.count}次)`);
+      if (topEv) hfParts.push(`${topEv.name}(${topEv.count}次)`);
+      elements.dailyHighFreq.textContent = hfParts.length ? hfParts.join(" · ") : "暂无明显高频";
+      elements.dailyErrors.textContent = `${sum.errors.length} 错 · CLS ${sum.clsTotal}`;
+      elements.dailyOverhead.textContent = `累计 ${sum.selfOverhead.totalMs} ms (${sum.selfOverhead.callbacks} 次回调)`;
+    }
+
+    function createDailyUserReport() {
+      const mon = getMonitor();
+      if (!mon) return "日常监听模块未初始化。";
+      const sum = mon.getSummary();
+      const lines = [
+        "【性能检测 · 日常全天监听报告（通俗版）】",
+        `生成时间：${new Date().toLocaleString("zh-CN")} | 已持续监听：${formatUptime(sum.uptimeMs)}（状态：${sum.enabled ? "运行中" : "已暂停"}）`,
+        "",
+        "一、异常卡顿总览",
+        `· 长动画帧 (LoAF ≥50ms)：${sum.loafs.length} 次（其中无法归因脚本 ${sum.unattributedLoafCount} 次）`,
+        `· 主线程长任务 (LongTasks)：${sum.longTasks.length} 次`,
+        `· 慢交互 (点击/输入延迟 ≥40ms)：${sum.interactions.length} 次`,
+        `· 非预期布局抖动 (CLS)：累计 ${sum.clsTotal}（显著抖动 ${sum.layoutShifts.length} 次）`,
+        `· JS 报错 / 资源加载失败：${sum.errors.length} 次`,
+      ];
+      lines.push("", "二、高频卡顿脚本 Top（按累计耗时，区分核心与扩展）");
+      if (!sum.scriptRank.length) lines.push("暂未捕获到可归因的卡顿脚本。");
+      else sum.scriptRank.slice(0, 10).forEach((s, i) => {
+        lines.push(`${i + 1}. [${s.label}] ${s.shortPath}：触发 ${s.count} 次，累计 ${s.totalMs} ms，最长 ${s.maxMs} ms`);
+      });
+
+      lines.push("", "三、高频酒馆事件 Top");
+      if (!sum.eventRank.length) lines.push("暂未记录到酒馆事件。");
+      else sum.eventRank.slice(0, 10).forEach((e, i) => {
+        lines.push(`${i + 1}. ${e.name}：触发 ${e.count} 次，平均 ${e.avgMs} ms，最慢 ${e.maxTotalMs} ms`);
+      });
+
+      if (sum.repeatResources.length) {
+        lines.push("", "四、高频重复或异常资源 Top");
+        sum.repeatResources.slice(0, 10).forEach((r, i) => {
+          lines.push(`${i + 1}. [${r.label}] ${r.url}：请求 ${r.count} 次，最慢 ${r.maxMs} ms${r.statusErrorCount ? `，失败 ${r.statusErrorCount} 次` : ""}`);
+        });
+      }
+      if (sum.errors.length) {
+        lines.push("", "五、报错与资源加载失败（最近 10 条）");
+        sum.errors.slice(-10).forEach((er, i) => {
+          lines.push(`${i + 1}. [${er.kind}] ${er.source} -> ${er.message}`);
+        });
+      }
+      lines.push("", "六、监控器自身开销与盲区", `监控器自身累计耗时 ${sum.selfOverhead.totalMs} ms（${sum.selfOverhead.callbacks} 次回调，单次最长 ${sum.selfOverhead.maxMs} ms）。`);
+      lines.push(...formatCapabilitiesLines(sum.capabilities));
+      return lines.join("\n");
+    }
+
+    function createDailyAiReport() {
+      const mon = getMonitor();
+      if (!mon) return "日常监听模块未初始化。";
+      const sum = mon.getSummary();
+      const lines = [
+        "【性能检测 · 日常全天监听报告（AI 详细版）】",
+        `生成时间：${new Date().toLocaleString("zh-CN")} | 监听起始：${new Date(sum.startedAt).toLocaleString("zh-CN")} | 持续：${formatUptime(sum.uptimeMs)}`,
+        `浏览器：${getBrowser()} | 逻辑处理器：${navigator.hardwareConcurrency || "未知"} 线程 | 前后台切换：${sum.visibilityEvents.length} 次`,
+        ...formatCapabilitiesLines(sum.capabilities),
+        `监控器自身开销：callbacks=${sum.selfOverhead.callbacks}, totalMs=${sum.selfOverhead.totalMs}ms, maxMs=${sum.selfOverhead.maxMs}ms`,
+        "",
+        "一、异常汇总",
+        `LoAF=${sum.loafs.length}（无法归因=${sum.unattributedLoafCount}次/${sum.unattributedLoafMs}ms） | LongTasks=${sum.longTasks.length} | EventTiming(>=40ms)=${sum.interactions.length} | LayoutShift=${sum.layoutShifts.length}(CLS=${sum.clsTotal}) | Errors=${sum.errors.length}`,
+        "",
+        "二、高频/高耗时卡顿脚本排行（五分类：酒馆核心/官方扩展/第三方扩展/外部/无法归因）",
+      ];
+      if (!sum.scriptRank.length) lines.push("无归因脚本记录。");
+      else sum.scriptRank.slice(0, 20).forEach((s, i) => {
+        const fns = s.fnSamples.length ? ` fn=[${s.fnSamples.join(",")}]` : "";
+        const fl = s.forcedLayoutMs ? ` forcedLayout=${s.forcedLayoutMs}ms` : "";
+        lines.push(`  #${i + 1} [${s.label}] ${s.shortPath} | count=${s.count}, total=${s.totalMs}ms, avg=${s.avgMs}ms, max=${s.maxMs}ms${fl}${fns}`);
+      });
+
+      lines.push("", "三、高频酒馆事件排行（按触发次数）");
+      if (!sum.eventRank.length) lines.push("无事件记录。");
+      else sum.eventRank.slice(0, 20).forEach((e, i) => {
+        lines.push(`  #${i + 1} ${e.name} | count=${e.count}, avg=${e.avgMs}ms, max=${e.maxTotalMs}ms`);
+      });
+
+      lines.push("", "四、最慢酒馆事件排行（按单次最大分发耗时）");
+      sum.slowEventRank.slice(0, 12).forEach((e, i) => {
+        lines.push(`  #${i + 1} ${e.name} | max=${e.maxTotalMs}ms, avg=${e.avgMs}ms, count=${e.count}`);
+      });
+
+      lines.push("", "五、异常长动画帧明细（最近 25 条，含同期酒馆事件关联与无法归因条目）");
+      if (!sum.loafs.length) lines.push("无 LoAF 记录。");
+      else sum.loafs.slice(-25).forEach((lf, i) => {
+        const nearby = mon.findNearbyEvents(lf.startTime);
+        const scDesc = lf.scripts.length
+          ? lf.scripts.slice(0, 3).map((s) => `[${s.categoryLabel}]${s.shortPath}${s.fn ? "#" + s.fn : ""}(${s.duration}ms${s.invokerType ? "," + s.invokerType : ""})`).join(" | ")
+          : "无法归因（浏览器未暴露脚本）";
+        lines.push(`  #${i + 1} @+${(lf.startTime / 1000).toFixed(2)}s dur=${lf.duration}ms block=${lf.blockingDuration}ms render=${lf.renderMs}ms layout=${lf.styleAndLayoutMs}ms -> ${scDesc}${nearby.length ? ` | 同期事件: ${nearby.join(", ")}` : ""}`);
+      });
+
+      if (sum.interactions.length) {
+        lines.push("", "六、慢交互明细（Event Timing ≥40ms，最近 20 条）");
+        sum.interactions.slice(-20).forEach((it, i) => {
+          const nearby = mon.findNearbyEvents(it.startTime);
+          lines.push(`  #${i + 1} @+${(it.startTime / 1000).toFixed(2)}s [${it.name}] total=${it.duration}ms (delay=${it.inputDelayMs}ms, proc=${it.processingMs}ms) target=${it.target || "(未知)"}${nearby.length ? ` | 同期事件: ${nearby.join(", ")}` : ""}`);
+        });
+      }
+
+      if (sum.repeatResources.length) {
+        lines.push("", "七、高频重复 / 慢速 / 异常资源（Top 20）");
+        sum.repeatResources.slice(0, 20).forEach((r, i) => {
+          lines.push(`  #${i + 1} [${r.label}] ${r.url} | count=${r.count}, max=${r.maxMs}ms, avg=${Math.round(r.totalMs / r.count)}ms${r.statusErrorCount ? `, errStatus=${r.statusErrorCount}` : ""}`);
+        });
+      }
+
+      if (sum.errors.length) {
+        lines.push("", "八、JS 报错 / 未捕获 Promise / 资源加载失败（最近 25 条）");
+        sum.errors.slice(-25).forEach((er, i) => {
+          lines.push(`  #${i + 1} @+${(er.perfAt / 1000).toFixed(2)}s [${er.kind}] (${er.categoryLabel}) ${er.source}${er.line ? ":" + er.line : ""} -> ${er.message}`);
+        });
+      }
+
+      if (sum.snapshots.length) {
+        const first = sum.snapshots[0];
+        const last = sum.snapshots[sum.snapshots.length - 1];
+        lines.push("", "九、内存与 DOM 节点趋势");
+        lines.push(`  采样点数：${sum.snapshots.length}（每 30 秒采样一次）`);
+        lines.push(`  DOM 节点：${first.domCount} → ${last.domCount}（聊天楼层 ${first.mesCount} → ${last.mesCount}）`);
+        if (first.memUsedMB != null && last.memUsedMB != null) {
+          lines.push(`  JS 堆内存：${first.memUsedMB} MB → ${last.memUsedMB} MB（上限 ${last.memLimitMB} MB，注：为整页内存，不可直接归因给单一扩展）`);
+        } else {
+          lines.push("  JS 堆内存：当前浏览器未提供 performance.memory");
+        }
+      }
+
+      lines.push("", "十、归因置信度原则", "已确认：直接由浏览器归因脚本或事件监听测得；高度疑似：多项独立探针在同时间窗一致；可能相关：仅存在时间重合；无法归因：未获取到脚本来源或位于浏览器盲区。");
+      return lines.join("\n");
+    }
+
+    function openDailyReport() {
+      const rec = {
+        type: "日常全天监听",
+        createdAt: new Date().toLocaleString("zh-CN"),
+        userText: createDailyUserReport(),
+        aiText: createDailyAiReport(),
+      };
+      openReport(rec);
+    }
+
+    async function copyDailyReport() {
+      const text = state.reportTab === "ai" ? createDailyAiReport() : createDailyUserReport();
+      await copyText(text);
+    }
+
+    function saveDailySnapshot() {
+      const mon = getMonitor();
+      if (!mon) { toast("日常监听未就绪"); return; }
+      const sum = mon.getSummary();
+      addRecord({
+        type: "日常监听快照",
+        title: `日常监听快照 · ${formatUptime(sum.uptimeMs)}`,
+        summary: `LoAF ${sum.loafs.length} 次，长任务 ${sum.longTasks.length} 次，慢交互 ${sum.interactions.length} 次，报错 ${sum.errors.length} 次`,
+        userText: createDailyUserReport(),
+        aiText: createDailyAiReport(),
+      });
+      toast("日常监听快照已保存到检测记录");
+    }
+
+    function toggleDailyMonitor() {
+      const mon = getMonitor();
+      if (!mon) return;
+      mon.setEnabled(!mon.isEnabled());
+      updateDailyUI();
+      toast(mon.isEnabled() ? "已开启日常全天监听" : "已暂停日常全天监听并释放观察器");
+    }
+
+    function clearDailyMonitor() {
+      const mon = getMonitor();
+      if (!mon) return;
+      if (!confirm("确定清空当前日常监听的缓冲数据吗？（不会删除已保存的检测记录）")) return;
+      mon.clear();
+      updateDailyUI();
+      toast("已清空日常监听缓冲");
     }
 
     function updateCardUI() {
@@ -1416,6 +2114,8 @@
       clearCardSamplers();
       card.active = false;
       card.armed = false;
+      const mon = getMonitor();
+      const windowSummary = mon ? mon.getWindowSummary(card.startedAt, now) : null;
       logCardDebug(`finish ${source} dur=${duration} phases=${JSON.stringify(phases)}`);
       card.lastResult = {
         name: card.name || "当前聊天",
@@ -1424,6 +2124,7 @@
         phases,
         slowListeners,
         longTasks,
+        windowSummary,
         createdAt: new Date().toLocaleString("zh-CN"),
       };
 
@@ -1467,6 +2168,7 @@
       state.records = state.records.slice(0, 30);
       persistRecords();
       renderRecords();
+      return item;
     }
     function recordText(record) {
       if (!record) return currentReportText();
@@ -1761,6 +2463,14 @@
           lines.push(`    #${i + 1} [${lr.name}] 耗时 ${lr.totalMs} ms (同步 ${lr.syncMs} ms) | 回调: ${lr.fnName || "anonymous"}`);
         });
       }
+      if (card?.windowSummary) {
+        const cw = card.windowSummary;
+        lines.push(`  - 切聊期 L1 浏览器证据：LoAF ${cw.loafs?.length || 0} 次 | 慢交互 ${cw.interactions?.length || 0} 次 | 布局抖动 ${cw.layoutShifts?.length || 0} 次 | 报错 ${cw.errors?.length || 0} 次`);
+        (cw.loafs || []).slice(0, 6).forEach((lf, i) => {
+          const sc = (lf.scripts || []).slice(0, 2).map((s) => `[${s.categoryLabel}]${s.shortPath}(${s.duration}ms)`).join(" | ") || "无法归因";
+          lines.push(`    · LoAF #${i + 1}: 总${lf.duration}ms (渲染${lf.renderMs}ms, 布局${lf.styleAndLayoutMs}ms) -> ${sc}`);
+        });
+      }
       lines.push("", "二、运行环境",
         `浏览器：${getBrowser()}`,
         `逻辑处理器：${navigator.hardwareConcurrency || "未提供"} 线程`,
@@ -1820,6 +2530,19 @@
         lines.push("", `七、启动期长任务阻塞 (共 ${startupRes.longTasks.length} 次，累计 ${formatDuration(stLtTotal)})`);
         startupRes.longTasks.slice(0, 8).forEach((lt, i) => {
           lines.push(`  · @+${(lt.startTime / 1000).toFixed(2)}s: 阻塞 ${lt.duration} ms ${lt.attribution ? `(${lt.attribution})` : ""}`);
+        });
+      }
+      if (startupRes?.loaf?.length) {
+        lines.push("", `七(续)、启动期长动画帧 LoAF 归因 (共 ${startupRes.loaf.length} 次)`);
+        startupRes.loaf.slice(0, 10).forEach((lf, i) => {
+          const sc = (lf.scripts || []).slice(0, 2).map((s) => `[${s.categoryLabel || "脚本"}]${s.shortPath || s.url}(${s.duration}ms)`).join(" | ") || "无法归因";
+          lines.push(`  · #${i + 1} @+${(lf.startTime / 1000).toFixed(2)}s 总${lf.duration}ms(渲染${lf.renderMs || 0}ms,布局${lf.styleAndLayoutMs || 0}ms) -> ${sc}`);
+        });
+      }
+      if (startupRes?.errors?.length) {
+        lines.push("", `七(续)、启动期报错与资源失败 (${startupRes.errors.length} 次)`);
+        startupRes.errors.slice(0, 10).forEach((er, i) => {
+          lines.push(`  · #${i + 1} [${er.kind}] (${er.categoryLabel}) ${er.source} -> ${er.message}`);
         });
       }
 
@@ -2293,7 +3016,18 @@
     const onKeydown = (event) => { if (event.key === "Escape" && !elements.reportLayer.hidden) closeReport(); };
     const onLoad = () => readNavigationTiming();
 
-    elements.startButton.addEventListener("click", () => state.running ? cancelTest() : startTest());
+    elements.startButton.addEventListener("click", () => state.running ? finishTest(false) : startTest());
+    document.getElementById("pcManualDockStop").addEventListener("click", () => finishTest(true));
+    document.getElementById("pcManualDockExpand").addEventListener("click", openPanel);
+    elements.dailyViewButton?.addEventListener("click", openDailyReport);
+    elements.dailyCopyButton?.addEventListener("click", copyDailyReport);
+    elements.dailyToggleButton?.addEventListener("click", toggleDailyMonitor);
+    elements.dailySaveButton?.addEventListener("click", saveDailySnapshot);
+    elements.dailyClearButton?.addEventListener("click", clearDailyMonitor);
+    window.addEventListener("perf-check:monitor-changed", updateDailyUI);
+    state.dailyUiTimer = window.setInterval(() => {
+      if (!stage.hidden) updateDailyUI();
+    }, 2000);
     elements.cardTimingButton.addEventListener("click", armCardTiming);
     document.getElementById("pcTimerCancel").addEventListener("click", () => cancelCardTiming(true));
     document.getElementById("pcTimerExpand").addEventListener("click", openPanel);
