@@ -323,6 +323,18 @@
     .pc-ext-actions { display: flex; gap: 8px; margin-top: 12px; }
     .pc-ext-actions > button { flex: 1; }
 
+    .mv-records { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+    .mv-record { padding: 10px 11px; border: 1px solid var(--mv-line); border-radius: 12px; background: var(--mv-soft); }
+    .mv-record-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+    .mv-record-title { min-width: 0; overflow: hidden; font-size: 11px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+    .mv-record-time { flex: none; color: var(--mv-faint); font-size: 9px; font-variant-numeric: tabular-nums; }
+    .mv-record-summary { margin-top: 4px; color: var(--mv-muted); font-size: 10px; line-height: 1.55; }
+    .mv-record-actions { display: flex; gap: 6px; margin-top: 8px; }
+    .mv-record-actions button { min-height: 28px; padding: 0 10px; border: 1px solid var(--mv-line); border-radius: 8px; color: var(--mv-muted); background: transparent; font-size: 10px; cursor: pointer; }
+    .mv-record-actions button:hover { color: var(--mv-text); border-color: var(--mv-accent); }
+    .mv-record-empty { padding: 10px 0; color: var(--mv-muted); font-size: 11px; line-height: 1.7; }
+    .mv-report-stamp { margin-top: 8px; color: var(--mv-faint); font-size: 10px; line-height: 1.5; }
+
     @keyframes mv-pulse { 50% { opacity: 0.3; } }
 
     @media (max-width: 520px) {
@@ -393,6 +405,7 @@
                 <div class="mv-row"><span>酒馆启动</span><span id="startupInfo">读取中</span></div>
                 <div class="mv-row"><span>页面 DOM 就绪</span><span id="domReadyInfo">—</span></div>
                 <div class="mv-row"><span>最近一次打开聊天</span><span id="cardOpenInfo">尚未记录</span></div>
+                <div class="mv-row" id="cardBreakdownRow" hidden><span>阶段拆解</span><span id="cardBreakdownInfo">—</span></div>
               </div>
               <button class="mv-secondary mv-full" id="cardTimingButton" type="button" style="margin-top: 12px;">记录下一次打开聊天</button>
               <button class="mv-primary mv-full" id="startupTestButton" type="button" style="margin-top: 8px;">开始启动检测</button>
@@ -402,6 +415,12 @@
               <div class="mv-card-head"><h2>检测报告</h2></div>
               <div class="mv-report-summary" id="reportSummary">报告会汇总启动、打开聊天和流畅度数据。尚未进行流畅度自检也可以查看。</div>
               <div class="mv-report-actions"><button class="mv-secondary" id="viewReportButton" type="button">查看报告</button><button class="mv-secondary" id="downloadButton" type="button">下载 .txt</button></div>
+            </section>
+
+            <section class="mv-card">
+              <div class="mv-card-head"><h2>检测记录</h2><span class="mv-badge" id="recordCountBadge">0 条</span></div>
+              <div class="mv-records" id="recordList"><div class="mv-record-empty">每次自检、启动检测和打开聊天计时都会单独保存一份报告。</div></div>
+              <p class="mv-button-note">记录保存在本机浏览器，最多保留 30 条；点「查看」只看当次报告，不会和其他检测混在一起。</p>
             </section>
 
             <details class="mv-details">
@@ -427,6 +446,8 @@
                 <div class="mv-row"><span>聊天楼层</span><span id="messageInfo">0 层</span></div>
                 <div class="mv-row"><span>JS 堆内存</span><span id="memoryInfo">—</span></div>
                 <div class="mv-row"><span>长任务监测</span><span id="longtaskInfo">—</span></div>
+                <div class="mv-row"><span>长动画帧(LoAF)</span><span id="loafInfo">—</span></div>
+                <div class="mv-row"><span>切聊监听器</span><span id="listenerCountInfo">—</span></div>
               </div>
             </details>
 
@@ -434,6 +455,7 @@
               <section class="mv-report-sheet" role="dialog" aria-modal="true" aria-labelledby="reportTitle">
                 <header><h2 id="reportTitle">性能检测 · 检测报告</h2><button class="mv-icon-button" id="closeReportButton" type="button" aria-label="关闭报告">×</button></header>
                 <div class="mv-report-tabs"><button class="mv-report-tab active" id="reportTabUser" type="button">给用户看</button><button class="mv-report-tab" id="reportTabAi" type="button">给 AI 看</button></div>
+                <div class="mv-report-stamp" id="reportStamp" hidden></div>
                 <pre class="mv-report-preview" id="reportPreview"></pre>
                 <button class="mv-primary mv-full" id="copyButton" type="button">复制当前报告</button>
               </section>
@@ -492,6 +514,8 @@
   (() => {
     const STARTUP_TEST_KEY = "perfCheck.startupTest";
     const STARTUP_RESULT_KEY = "perfCheck.startupResult";
+    const ATTRIB_RESULT_KEY = "perfCheck.attributionResult";
+    const RECORDS_KEY = "perfCheck.records.v1";
     const ENTRIES_KEY = "perfCheck.entries.v1";
     const DEFAULT_ENTRIES = { fab: true, quickReply: false };
 
@@ -606,13 +630,16 @@
       fpsValue: byId("fpsValue"), fpsNote: byId("fpsNote"), taskValue: byId("taskValue"), taskNote: byId("taskNote"),
       delayValue: byId("delayValue"), delayNote: byId("delayNote"), domValue: byId("domValue"), domNote: byId("domNote"),
       startupInfo: byId("startupInfo"), domReadyInfo: byId("domReadyInfo"), cardOpenInfo: byId("cardOpenInfo"),
+      cardBreakdownRow: byId("cardBreakdownRow"), cardBreakdownInfo: byId("cardBreakdownInfo"),
       cardBadge: byId("cardBadge"), cardTimingButton: byId("cardTimingButton"),
       reportSummary: byId("reportSummary"), viewReportButton: byId("viewReportButton"), downloadButton: byId("downloadButton"),
       reportLayer: byId("reportLayer"), reportPreview: byId("reportPreview"), closeReportButton: byId("closeReportButton"), copyButton: byId("copyButton"),
+      reportStamp: byId("reportStamp"), recordList: byId("recordList"), recordCountBadge: byId("recordCountBadge"),
       startupTestButton: byId("startupTestButton"), reportTabUser: byId("reportTabUser"), reportTabAi: byId("reportTabAi"),
       p95Detail: byId("p95Detail"), maxFrameDetail: byId("maxFrameDetail"), blockingDetail: byId("blockingDetail"),
       maxTaskDetail: byId("maxTaskDetail"), slowFrameDetail: byId("slowFrameDetail"), durationDetail: byId("durationDetail"), adviceList: byId("adviceList"),
-      browserInfo: byId("browserInfo"), cpuInfo: byId("cpuInfo"), messageInfo: byId("messageInfo"), memoryInfo: byId("memoryInfo"), longtaskInfo: byId("longtaskInfo"),
+      browserInfo: byId("browserInfo"), cpuInfo: byId("cpuInfo"), messageInfo: byId("messageInfo"), memoryInfo: byId("memoryInfo"),
+      longtaskInfo: byId("longtaskInfo"), loafInfo: byId("loafInfo"), listenerCountInfo: byId("listenerCountInfo"),
     };
 
     const state = {
@@ -620,8 +647,14 @@
       frames: [], longTasks: [], delays: [], rafId: 0, lagTimer: 0, observer: null, report: null,
       domCount: 0, messageCount: 0,
       startup: { domReady: null, loaded: null, appReady: globalThis.__perfCheckAppReady ?? null },
-      card: { armed: false, active: false, startedAt: 0, name: "", signature: "", timeout: 0, debounce: 0, observer: null, lastResult: null, tick: 0, lastClickAt: 0, pendingClick: false, settle: 0 },
-      tavernEvents: null, reportTab: "user",
+      card: {
+        armed: false, active: false, startedAt: 0, name: "", signature: "", timeout: 0, debounce: 0,
+        observer: null, lastResult: null, tick: 0, lastClickAt: 0, settle: 0,
+        tPreEmit: null, tEvent: null, tRaf1: null, tPaint: null, tSettle: null,
+        listenerRuns: [], longTasks: [], longTaskObserver: null, unwrapListeners: null, fetchHook: null,
+        debug: [],
+      },
+      tavernEvents: null, reportTab: "user", records: [], viewRecord: null,
     };
 
     function formatDuration(milliseconds) {
@@ -685,19 +718,35 @@
             updateStartupUI();
           }
         };
-        const onChatChanged = () => {
-          // 事件总线作为 DOM 观察之外的额外结算通道；守卫在 finish 内部，重复触发安全
-          if (state.card.active) finishCardTiming("CHAT_CHANGED");
-        };
         tavern.eventSource.on(tavern.event_types.APP_READY, onAppReady);
-        tavern.eventSource.on(tavern.event_types.CHAT_CHANGED, onChatChanged);
+        refreshEnvironment();
       } catch {
         /* 未连到酒馆事件时，启动栏退回导航计时，聊天计时靠 DOM 变化估算 */
       }
     }
 
-    function refreshEnvironment() {
-      const memory = getMemory();
+    function onStartupUpdated() {
+      let res = null;
+      try { res = JSON.parse(localStorage.getItem(STARTUP_RESULT_KEY) || "null"); } catch { res = null; }
+      if (!res || !res.startupMs) return;
+      if (state.startup.appReady === null) state.startup.appReady = res.startupMs;
+      updateStartupUI();
+      const ltList = Array.isArray(res.longTasks) ? res.longTasks : [];
+      const ltTotal = ltList.reduce((acc, task) => acc + (task.duration || 0), 0);
+      const slow = Array.isArray(res.slowListeners) ? res.slowListeners[0] : null;
+      const slowLabel = slow ? (slow.sourcePath ? slow.sourcePath.split("/").pop() : (slow.fnName || "未知监听")) : "";
+      addRecord({
+        type: "启动检测",
+        title: "启动检测",
+        summary: `APP_READY ${formatDuration(res.startupMs)}${ltList.length ? `；长任务 ${ltList.length} 次，累计 ${formatDuration(ltTotal)}` : ""}${slow ? `；最慢监听 ${slowLabel} ${slow.totalMs} ms` : ""}`,
+        data: { ms: res.startupMs },
+        userText: createUserReport(),
+        aiText: createReport(),
+      });
+      toast("启动检测完成，已生成独立报告");
+    }
+
+    function refreshEnvironment() {      const memory = getMemory();
       state.domCount = document.querySelectorAll("*").length;
       state.messageCount = document.querySelectorAll("#chat .mes").length;
       elements.browserInfo.textContent = getBrowser();
@@ -705,6 +754,13 @@
       elements.messageInfo.textContent = `${numberFormat.format(state.messageCount)} 层`;
       elements.memoryInfo.textContent = memory ? `${memory.used.toFixed(0)} / ${memory.limit.toFixed(0)} MB` : "浏览器未提供";
       elements.longtaskInfo.textContent = supportsLongTasks ? "支持" : "不支持";
+      if (elements.loafInfo) {
+        elements.loafInfo.textContent = (typeof PerformanceObserver === "function" && PerformanceObserver.supportedEntryTypes?.includes("long-animation-frame")) ? "支持" : "不支持";
+      }
+      if (elements.listenerCountInfo) {
+        const ccLen = state.tavernEvents?.eventSource?.events?.['chat_id_changed']?.length ?? null;
+        elements.listenerCountInfo.textContent = ccLen !== null ? `${ccLen} 个` : "读取中";
+      }
     }
 
     function getMetrics() {
@@ -798,13 +854,6 @@
       if (metrics.domCount > 10000) score -= Math.min(10, (metrics.domCount - 10000) / 3000);
       return Math.max(0, Math.min(100, Math.round(score)));
     }
-    function buildTimingAdvice() {
-      const advice = [];
-      const startup = state.startup.appReady ?? state.startup.loaded;
-      if (startup > 10000) advice.push(`酒馆启动耗时为 ${formatDuration(startup)}，建议对比安全模式或减少启动时运行的扩展后复测。`);
-      if (state.card.lastResult?.duration > 3000) advice.push(`最近打开聊天耗时为 ${formatDuration(state.card.lastResult.duration)}，建议检查该聊天的楼层数、世界书和打开时自动执行的脚本。`);
-      return advice;
-    }
     function buildAdvice(metrics) {
       const advice = buildTimingAdvice();
       if (metrics.fps < 50 || metrics.p95 > 50) advice.push("帧间隔波动明显，建议检查楼层动画、大面积阴影或持续运行的页面脚本。");
@@ -856,6 +905,14 @@
       const score = calculateScore(metrics);
       state.report = { ...metrics, score, level: levelOf(score).text, browser: getBrowser(), createdAt: new Date().toLocaleString("zh-CN") };
       paintReport(state.report);
+      addRecord({
+        type: "流畅度自检",
+        title: `流畅度自检 · ${state.report.score} 分`,
+        summary: `${state.report.level}；平均帧率 ${state.report.fps.toFixed(1)} FPS，长任务 ${supportsLongTasks ? `${state.report.taskCount} 次 / 累计 ${state.report.totalBlocking.toFixed(0)} ms` : "浏览器不支持"}，采样 ${(state.report.elapsed / 1000).toFixed(1)} 秒`,
+        data: state.report,
+        userText: createUserReport(),
+        aiText: createReport(),
+      });
       resetControls(); updateReportSummary(); toast("自检完成，检测报告已更新");
     }
     function cancelTest(message = "已取消本次检测") {
@@ -875,6 +932,21 @@
     function updateCardUI() {
       const card = state.card;
       elements.cardOpenInfo.textContent = card.lastResult ? `${formatDuration(card.lastResult.duration)} · ${card.lastResult.name}` : "尚未记录";
+      if (card.lastResult?.phases && (card.lastResult.phases.a || card.lastResult.phases.b || card.lastResult.phases.c)) {
+        const p = card.lastResult.phases;
+        const pStr = [
+          p.a != null ? `A.读盘 ${formatDuration(p.a)}` : "",
+          p.b != null ? `B.监听 ${formatDuration(p.b)}` : "",
+          p.c != null ? `C.绘制 ${formatDuration(p.c)}` : "",
+        ].filter(Boolean).join(" | ");
+        if (elements.cardBreakdownRow && pStr) {
+          elements.cardBreakdownRow.hidden = false;
+          elements.cardBreakdownInfo.textContent = pStr;
+        }
+      } else if (elements.cardBreakdownRow) {
+        elements.cardBreakdownRow.hidden = true;
+      }
+
       if (card.active) {
         elements.cardTimingButton.textContent = "取消计时";
         elements.cardBadge.textContent = "正在计时";
@@ -890,24 +962,279 @@
       }
       updateReportSummary();
     }
+
+    function logCardDebug(message) {
+      if (!location.hash.includes("perf-check")) return; // 仅带调试 hash 访问时记录，正常使用不写
+      try {
+        const log = state.card.debug;
+        log.push({ t: Math.round(performance.now()), at: new Date().toLocaleTimeString("zh-CN", { hour12: false }), msg: message });
+        if (log.length > 60) log.shift();
+        window.__perfCheckDebug = log;
+        document.body.dataset.perfDebug = JSON.stringify(log);
+      } catch (_) { /* 调试信息失败不影响计时 */ }
+    }
+
     function clearCardSamplers() {
       const card = state.card;
-      clearTimeout(card.timeout); clearTimeout(card.debounce); clearTimeout(card.settle); clearInterval(card.tick);
-      card.tick = 0; card.observer?.disconnect(); card.observer = null;
+      clearTimeout(card.timeout);
+      clearTimeout(card.debounce);
+      clearTimeout(card.settle);
+      clearTimeout(card.hardStop);
+      clearInterval(card.tick);
+      card.tick = 0;
+      card.observer?.disconnect();
+      card.observer = null;
+      if (card.longTaskObserver) {
+        try { card.longTaskObserver.disconnect(); } catch (_) {}
+        card.longTaskObserver = null;
+      }
+      if (typeof card.unwrapListeners === "function") {
+        try { card.unwrapListeners(); } catch (_) {}
+        card.unwrapListeners = null;
+      }
+      if (typeof card.fetchHook === "function") {
+        try { card.fetchHook(); } catch (_) {}
+        card.fetchHook = null;
+      }
     }
+
     function showTimerDock(show) { timerDock.hidden = !show; }
+
     function updateTimerDock() {
       if (!state.card.armed && !state.card.active) return;
       const elapsed = state.card.active ? performance.now() - state.card.startedAt : 0;
-      timerValue.textContent = state.card.active ? formatDuration(elapsed) : "待点击";
+      let phaseHint = "";
+      if (state.card.active) {
+        if (state.card.tPaint) phaseHint = " · 首帧已绘";
+        else if (state.card.tEvent) phaseHint = " · 等待首帧绘制";
+        else if (state.card.tPreEmit) phaseHint = " · 扩展监听排队";
+        else phaseHint = " · 读盘解析中";
+      }
+      timerValue.textContent = state.card.active ? `${formatDuration(elapsed)}${phaseHint}` : "等待打开聊天…";
     }
+
     function cancelCardTiming(silent) {
+      logCardDebug("cancel");
       clearCardSamplers();
-      state.card.armed = false; state.card.active = false;
-      showTimerDock(false); updateCardUI();
+      state.card.armed = false;
+      state.card.active = false;
+      showTimerDock(false);
+      updateCardUI();
       if (!silent) toast("计时已取消");
     }
-    // 聊天 DOM 签名变化即结算：不依赖 CHAT_CHANGED 事件，也不挑具体元素选择器
+
+    function identifyListener(fn) {
+      if (typeof fn !== "function") return { name: "未知监听", source: "", fnName: "(unknown)" };
+      const meta = globalThis.__perfCheckListenerMeta?.get(fn);
+      let src = "";
+      try { src = Function.prototype.toString.call(fn); } catch (_) {}
+      const fnName = fn.name || "";
+
+      if (src.includes("processAllMessages") || src.includes("MoM-COT") || src.includes("TH-script")) {
+        return { name: "酒馆助手脚本: MoM-COT", source: "tavern-helper/MoM-COT", fnName: fnName || "processAllMessages" };
+      }
+      if (src.includes("captureAiFloorSnapshot") || src.includes("gouhua") || src.includes("ST-SevenDaysCal")) {
+        return { name: "第三方扩展: ST-SevenDaysCal(构画)", source: "third-party/ST-SevenDaysCal", fnName: fnName || "onChatChanged" };
+      }
+      if (src.includes("evaluateChatChangedPresetSync") || src.includes("st-mate")) {
+        return { name: "第三方扩展: st-mate(砚台伴侣)", source: "third-party/st-mate", fnName: fnName || "presetSync" };
+      }
+      if (src.includes("executeIfReadyElseQueue") || src.includes("quick-reply")) {
+        return { name: "内置扩展: quick-reply", source: "extensions/quick-reply", fnName: fnName || "quickReply" };
+      }
+      if (src.includes("removeExpression") || src.includes("spriteCache")) {
+        return { name: "内置扩展: expressions(立绘)", source: "extensions/expressions", fnName: fnName || "removeExpression" };
+      }
+      if (meta?.sourcePath) {
+        const file = meta.sourcePath.split("/").pop() || meta.sourcePath;
+        const dirMatch = meta.sourcePath.match(/\/scripts\/extensions\/(?:third-party\/)?([^/]+)\//);
+        const extDir = dirMatch ? dirMatch[1] : "";
+        return {
+          name: extDir ? `${extDir}/${file}` : file,
+          source: meta.sourcePath,
+          fnName: fnName || "(anonymous)",
+        };
+      }
+      const extMatch = src.match(/extension_settings\s*\[\s*['"]([^'"]+)['"]\s*\]/);
+      if (extMatch) {
+        return { name: `扩展(${extMatch[1]})`, source: extMatch[1], fnName: fnName || "(anonymous)" };
+      }
+      return {
+        name: fnName || "匿名监听器",
+        source: "",
+        fnName: fnName || "(anonymous)",
+      };
+    }
+
+    function hookChatListenersForTiming() {
+      const card = state.card;
+      if (typeof card.unwrapListeners === "function") {
+        try { card.unwrapListeners(); } catch (_) {}
+        card.unwrapListeners = null;
+      }
+      const es = state.tavernEvents?.eventSource;
+      if (!es || typeof es.on !== "function") return;
+
+      const eventsObj = es.events || es._events;
+      if (!eventsObj) return;
+
+      const targetEvents = ["chat_id_changed", "chatLoaded"];
+      const wrappedList = [];
+      card.listenerRuns = [];
+
+      for (const evKey of targetEvents) {
+        const bucket = eventsObj[evKey];
+        if (!Array.isArray(bucket) || bucket.length === 0) continue;
+
+        const pairs = [];
+        for (let i = 0; i < bucket.length; i++) {
+          const origFn = bucket[i];
+          if (typeof origFn !== "function" || origFn.__perfCheckWrapped) continue;
+
+          const meta = identifyListener(origFn);
+          const wrapped = function (...args) {
+            if (!card.active) return origFn.apply(this, args);
+
+            if (evKey === "chat_id_changed" && card.tPreEmit === null) {
+              card.tPreEmit = performance.now();
+            }
+
+            const tStart = performance.now();
+            let res;
+            try {
+              res = origFn.apply(this, args);
+            } finally {
+              const syncMs = performance.now() - tStart;
+              if (!(res && typeof res.then === "function")) {
+                if (syncMs >= 6) {
+                  card.listenerRuns.push({
+                    eventName: evKey,
+                    index: i + 1,
+                    name: meta.name,
+                    source: meta.source,
+                    fnName: meta.fnName,
+                    syncMs: Number(syncMs.toFixed(1)),
+                    totalMs: Number(syncMs.toFixed(1)),
+                  });
+                }
+              }
+            }
+            if (res && typeof res.then === "function") {
+              const syncMs = performance.now() - tStart;
+              return res.then(
+                (v) => {
+                  const totalMs = performance.now() - tStart;
+                  if (totalMs >= 6) {
+                    card.listenerRuns.push({
+                      eventName: evKey,
+                      index: i + 1,
+                      name: meta.name,
+                      source: meta.source,
+                      fnName: meta.fnName,
+                      syncMs: Number(syncMs.toFixed(1)),
+                      totalMs: Number(totalMs.toFixed(1)),
+                    });
+                  }
+                  return v;
+                },
+                (err) => {
+                  const totalMs = performance.now() - tStart;
+                  if (totalMs >= 6) {
+                    card.listenerRuns.push({
+                      eventName: evKey,
+                      index: i + 1,
+                      name: meta.name,
+                      source: meta.source,
+                      fnName: meta.fnName,
+                      syncMs: Number(syncMs.toFixed(1)),
+                      totalMs: Number(totalMs.toFixed(1)),
+                    });
+                  }
+                  throw err;
+                }
+              );
+            }
+            return res;
+          };
+          wrapped.__perfCheckWrapped = true;
+          wrapped.__perfCheckOriginal = origFn;
+          pairs.push({ idx: i, orig: origFn, wrapped });
+          bucket[i] = wrapped;
+        }
+        wrappedList.push({ evKey, bucket, pairs });
+      }
+
+      // 在 chat_id_changed 最前与最后各插一个哨兵
+      const ccBucket = eventsObj["chat_id_changed"];
+      let firstSentinel = null;
+      let lastSentinel = null;
+      if (Array.isArray(ccBucket)) {
+        firstSentinel = function () {
+          if (!card.armed && !card.active) return;
+          if (!card.active) {
+            // 事件先于点击/请求被捕获：立刻起表，至少能测到监听排队与绘制
+            card.active = true;
+            card.startedAt = performance.now();
+            card.name = card.name || "当前聊天";
+            clearTimeout(card.timeout);
+            logCardDebug("sentinel start (event before click)");
+            updateCardUI();
+            updateTimerDock();
+          }
+          if (card.tPreEmit === null) card.tPreEmit = performance.now();
+        };
+        firstSentinel.__perfCheckSentinel = true;
+        ccBucket.unshift(firstSentinel);
+
+        lastSentinel = function () {
+          if (!card.active) return;
+          card.tEvent = performance.now();
+          logCardDebug("event tail");
+          // 双 rAF 等待首帧画面绘制完成；后台标签页 rAF 可能被暂停，加一层定时兜底
+          let painted = false;
+          const paintFallback = window.setTimeout(() => {
+            if (painted || !card.active) return;
+            painted = true;
+            card.tPaint = performance.now();
+            card.tSettle = card.tPaint;
+            finishCardTiming("事件已到，首帧绘制等待超时");
+          }, 800);
+          requestAnimationFrame(() => {
+            const tRaf1 = performance.now();
+            requestAnimationFrame(() => {
+              if (!card.active || painted) return;
+              painted = true;
+              clearTimeout(paintFallback);
+              card.tPaint = performance.now();
+              card.tRaf1 = tRaf1;
+              setTimeout(() => {
+                if (card.active) {
+                  card.tSettle = performance.now();
+                  finishCardTiming("首帧绘制与DOM稳定");
+                }
+              }, 220);
+            });
+          });
+        };
+        lastSentinel.__perfCheckSentinel = true;
+        ccBucket.push(lastSentinel);
+      }
+
+      card.unwrapListeners = () => {
+        for (const item of wrappedList) {
+          for (const p of item.pairs) {
+            if (item.bucket[p.idx] === p.wrapped) item.bucket[p.idx] = p.orig;
+          }
+        }
+        if (Array.isArray(ccBucket)) {
+          const firstIdx = ccBucket.indexOf(firstSentinel);
+          if (firstIdx !== -1) ccBucket.splice(firstIdx, 1);
+          const lastIdx = ccBucket.indexOf(lastSentinel);
+          if (lastIdx !== -1) ccBucket.splice(lastIdx, 1);
+        }
+      };
+    }
+
     function watchChatSwitch() {
       const card = state.card;
       card.observer?.disconnect();
@@ -917,56 +1244,289 @@
         if (!card.active) return;
         if (getChatSignature() === card.signature) return;
         clearTimeout(card.debounce);
-        card.debounce = window.setTimeout(() => finishCardTiming("聊天已切换"), 200);
+        // 只做兜底：若事件钩子正常，CHAT_CHANGED 的尾哨兵会负责首帧结算。
+        // 这里等到起表 6 秒后仍没有捕获到 CHAT_CHANGED，才按 DOM 更新估算。
+        card.debounce = window.setTimeout(() => {
+          if (!card.active || card.tPreEmit !== null) return;
+          if (performance.now() - card.startedAt < 6000) return;
+          const t = performance.now();
+          if (card.tEvent === null) card.tEvent = t;
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+              if (!card.active) return;
+              card.tPaint = performance.now();
+              setTimeout(() => {
+                if (card.active) {
+                  card.tSettle = performance.now();
+                  finishCardTiming("聊天DOM已更新（未捕获CHAT_CHANGED）");
+                }
+              }, 220);
+            });
+          });
+        }, 300);
       });
       card.observer.observe(chat, { childList: true, subtree: true, characterData: true });
     }
+
+    function nameFromTarget(target) {
+      if (!target || typeof target.closest !== "function") return "";
+      const recent = target.closest(".recentChat");
+      if (recent) {
+        const file = (recent.getAttribute("data-file") || "").replace(/\.jsonl$/i, "");
+        const charName = recent.querySelector(".characterName")?.textContent?.trim() || "";
+        return [charName, file].filter(Boolean).join(" · ") || "当前聊天";
+      }
+      const text = target.querySelector?.(".character_name, .ch_name, .name")?.textContent?.trim()
+        || target.closest?.("[data-chid]")?.querySelector?.(".character_name, .ch_name")?.textContent?.trim()
+        || target.getAttribute?.("data-file")
+        || target.getAttribute?.("title")
+        || "";
+      return text.replace(/\.jsonl$/i, "").trim() || "当前聊天";
+    }
+
+    function installChatFetchHook() {
+      const card = state.card;
+      if (typeof card.fetchHook === "function" || typeof window.fetch !== "function") return;
+      const origFetch = window.fetch;
+      const wrapped = function (input) {
+        try {
+          const url = typeof input === "string" ? input : (input && input.url) || "";
+          if (/\/api\/chats\/(get|group\/get)/.test(url) && card.armed && !card.active) {
+            logCardDebug(`fetch begin ${url.slice(0, 60)}`);
+            beginCardTiming(null, performance.now());
+          }
+        } catch (_) { /* 忽略 */ }
+        return origFetch.apply(this, arguments);
+      };
+      window.fetch = wrapped;
+      card.fetchHook = () => { if (window.fetch === wrapped) window.fetch = origFetch; };
+    }
+
     function armCardTiming() {
       const card = state.card;
-      if (card.armed || card.active) { cancelCardTiming(true); return; }
+      if (card.armed || card.active) { logCardDebug("arm toggle -> cancel"); cancelCardTiming(true); return; }
+      card.debug = [];
+      logCardDebug("arm");
       card.armed = true;
       card.active = false;
       card.startedAt = 0;
       card.lastClickAt = 0;
       card.name = "";
       card.signature = getChatSignature();
+      card.tPreEmit = null;
+      card.tEvent = null;
+      card.tPaint = null;
+      card.tSettle = null;
+      card.listenerRuns = [];
+      card.longTasks = [];
       updateCardUI();
       closePanel();
       showTimerDock(true);
       updateTimerDock();
-      card.tick = window.setInterval(updateTimerDock, 100);
-      card.timeout = window.setTimeout(() => cancelCardTiming(true), 45000);
+      // 布防时就挂好事件哨兵、DOM 兜底与聊天请求监听：
+      // 之后无论是点聊天列表、点角色卡，还是用其他方式打开聊天，都能自动起表。
+      hookChatListenersForTiming();
       watchChatSwitch();
+      installChatFetchHook();
+      card.tick = window.setInterval(updateTimerDock, 100);
+      card.timeout = window.setTimeout(() => {
+        if (state.card.active) return;
+        cancelCardTiming(true);
+        toast("等待超时，请重新点「记录下一次打开聊天」");
+      }, 60000);
     }
-    // 任意点击都起表：点角色卡、点聊天记录、点搜索结果都走同一路径
-    function beginCardTiming(target) {
+
+    function beginCardTiming(target, startAt) {
       const card = state.card;
       if (!card.armed || card.active) return;
       card.active = true;
-      card.startedAt = card.lastClickAt || performance.now();
-      card.name = target?.querySelector?.(".character_name, .name, .char-name")?.textContent?.trim()
-        || target?.getAttribute?.("title") || "当前聊天";
-      // 基准保持为布防时的签名：点击前后聊天一旦变化即可捕获
+      card.startedAt = (startAt ?? card.lastClickAt) || performance.now();
+      card.lastClickAt = 0;
+      // 清掉上一次残留的阶段标记，避免旧 tPaint 参与本轮计算
+      card.tPreEmit = null;
+      card.tEvent = null;
+      card.tRaf1 = null;
+      card.tPaint = null;
+      card.tSettle = null;
+      if (target) card.name = nameFromTarget(target);
+      if (!card.name) card.name = "当前聊天";
+      logCardDebug(`begin target=${target ? (target.className || target.tagName) : "none"} name=${card.name} start=${Math.round(card.startedAt)}`);
       clearTimeout(card.timeout);
-      updateCardUI(); updateTimerDock();
-      watchChatSwitch();
-      // 兜底：部分主题切换不走 #chat 子树变化，8 秒后按已加载时长结算
-      card.settle = window.setTimeout(() => finishCardTiming("超时兜底"), 8000);
+      updateCardUI();
+      updateTimerDock();
+
+      // 1. 开启本次切聊的长任务观察器
+      card.longTasks = [];
+      if (typeof PerformanceObserver === "function" && PerformanceObserver.supportedEntryTypes?.includes("longtask")) {
+        try {
+          const ltObs = new PerformanceObserver((list) => {
+            if (!card.active) return;
+            for (const entry of list.getEntries()) {
+              if (card.longTasks.length < 50) {
+                card.longTasks.push({
+                  startTime: Math.round(entry.startTime),
+                  duration: Math.round(entry.duration),
+                });
+              }
+            }
+          });
+          ltObs.observe({ type: "longtask", buffered: false });
+          card.longTaskObserver = ltObs;
+        } catch (_) {}
+      }
+
+      // 2. 布防时已挂钩；若是事件先到，确保监听器包装仍存在
+      if (typeof card.unwrapListeners !== "function") hookChatListenersForTiming();
+      if (!card.observer) watchChatSwitch();
+
+      // 3. 超时兜底：20 秒内连事件都没等到才结束；
+      //    若事件/监听已在跑（大聊天可能阻塞主线程几十秒），交给绘制路径收尾，避免把真实慢聊截断。
+      card.settle = window.setTimeout(() => {
+        if (!card.active) return;
+        if (card.tPreEmit !== null || card.tEvent !== null || card.tPaint !== null) return;
+        finishCardTiming("超时兜底");
+      }, 20000);
+      card.hardStop = window.setTimeout(() => {
+        if (card.active) finishCardTiming("超时兜底");
+      }, 60000);
     }
+
     function finishCardTiming(source) {
       if (!state.card.active) return;
+      const card = state.card;
+      const now = performance.now();
+      const tPaint = card.tPaint || now;
+      const duration = Math.round(tPaint - card.startedAt);
+
+      const phases = {
+        a: card.tPreEmit ? Math.round(card.tPreEmit - card.startedAt) : null,
+        b: (card.tEvent && card.tPreEmit) ? Math.round(card.tEvent - card.tPreEmit) : null,
+        c: (card.tPaint && card.tEvent) ? Math.round(card.tPaint - card.tEvent) : null,
+        d: (card.tSettle && card.tPaint) ? Math.round(card.tSettle - card.tPaint) : null,
+      };
+
+      const slowListeners = (card.listenerRuns || [])
+        .sort((a, b) => b.totalMs - a.totalMs)
+        .slice(0, 10);
+
+      const longTasks = (card.longTasks || [])
+        .sort((a, b) => b.duration - a.duration)
+        .slice(0, 15);
+
       clearCardSamplers();
-      const duration = performance.now() - state.card.startedAt;
-      state.card.active = false;
-      state.card.lastResult = { name: state.card.name || "当前聊天", duration, source, createdAt: new Date().toLocaleString("zh-CN") };
-      showTimerDock(false); updateCardUI();
-      toast(`打开聊天 ${formatDuration(duration)}`);
+      card.active = false;
+      card.armed = false;
+      logCardDebug(`finish ${source} dur=${duration} phases=${JSON.stringify(phases)}`);
+      card.lastResult = {
+        name: card.name || "当前聊天",
+        duration,
+        source,
+        phases,
+        slowListeners,
+        longTasks,
+        createdAt: new Date().toLocaleString("zh-CN"),
+      };
+
+      showTimerDock(false);
+      updateCardUI();
+      const phaseText = [phases.a != null ? `读盘 ${formatDuration(phases.a)}` : "", phases.b != null ? `监听 ${formatDuration(phases.b)}` : "", phases.c != null ? `绘制 ${formatDuration(phases.c)}` : ""].filter(Boolean).join(" · ");
+      const slowText = slowListeners.length ? `；最慢监听：${slowListeners[0].name} ${slowListeners[0].totalMs} ms` : "";
+      addRecord({
+        type: "打开聊天",
+        title: `打开聊天 · ${card.lastResult.name}`,
+        summary: `${formatDuration(duration)}${phaseText ? `（${phaseText}）` : ""}${slowText}${source !== "首帧绘制与DOM稳定" ? `；来源：${source}` : ""}`,
+        data: card.lastResult,
+        userText: createUserReport(),
+        aiText: createReport(),
+      });
+      toast(`打开聊天 ${formatDuration(duration)}（首帧画面已渲染）`);
     }
 
     function updateReportSummary() {
       const performanceText = state.report ? `${state.report.score} 分 · ${state.report.level}` : "流畅度未检测";
       const cardText = state.card.lastResult ? `打开聊天 ${formatDuration(state.card.lastResult.duration)}` : "打开聊天未记录";
       elements.reportSummary.textContent = `${performanceText}；${cardText}。报告包含启动、环境、详细指标和排查建议。`;
+    }
+    // ---------- 检测记录：每次检测单独保存一份报告 ----------
+    function loadRecords() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(RECORDS_KEY) || "[]");
+        state.records = Array.isArray(saved) ? saved.filter((item) => item && item.id && (item.userText || item.aiText)) : [];
+      } catch { state.records = []; }
+    }
+    function persistRecords() {
+      try { localStorage.setItem(RECORDS_KEY, JSON.stringify(state.records.slice(0, 30))); } catch { /* 存储不可用时仅保留内存 */ }
+    }
+    function addRecord(record) {
+      const item = {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        createdAt: new Date().toLocaleString("zh-CN"),
+        ...record,
+      };
+      state.records.unshift(item);
+      state.records = state.records.slice(0, 30);
+      persistRecords();
+      renderRecords();
+    }
+    function recordText(record) {
+      if (!record) return currentReportText();
+      return state.reportTab === "ai" ? (record.aiText || record.userText || "") : (record.userText || record.aiText || "");
+    }
+    function renderRecords() {
+      const list = elements.recordList;
+      if (!list) return;
+      elements.recordCountBadge.textContent = `${state.records.length} 条`;
+      if (!state.records.length) {
+        list.innerHTML = '<div class="mv-record-empty">每次自检、启动检测和打开聊天计时都会单独保存一份报告。</div>';
+        return;
+      }
+      list.replaceChildren(...state.records.map((record) => {
+        const wrap = document.createElement("div");
+        wrap.className = "mv-record";
+
+        const head = document.createElement("div");
+        head.className = "mv-record-head";
+        const title = document.createElement("span");
+        title.className = "mv-record-title";
+        title.textContent = record.title || record.type || "检测记录";
+        const time = document.createElement("span");
+        time.className = "mv-record-time";
+        time.textContent = record.createdAt || "";
+        head.append(title, time);
+
+        const summary = document.createElement("div");
+        summary.className = "mv-record-summary";
+        summary.textContent = record.summary || "";
+
+        const actions = document.createElement("div");
+        actions.className = "mv-record-actions";
+        const view = document.createElement("button");
+        view.type = "button"; view.textContent = "查看";
+        view.addEventListener("click", () => openReport(record));
+        const copy = document.createElement("button");
+        copy.type = "button"; copy.textContent = "复制";
+        copy.addEventListener("click", () => void copyText(recordText(record)));
+        const del = document.createElement("button");
+        del.type = "button"; del.textContent = "删除";
+        del.addEventListener("click", () => {
+          if (!window.confirm("删除这条检测记录？")) return;
+          state.records = state.records.filter((item) => item.id !== record.id);
+          persistRecords();
+          renderRecords();
+          if (state.viewRecord?.id === record.id) closeReport();
+          toast("记录已删除");
+        });
+        actions.append(view, copy, del);
+
+        wrap.append(head, summary, actions);
+        return wrap;
+      }));
+    }
+    function restoreLastResults() {
+      const latestChat = state.records.find((item) => item.type === "打开聊天" && item.data);
+      if (latestChat?.data) state.card.lastResult = latestChat.data;
+      const latestPerf = state.records.find((item) => item.type === "流畅度自检" && item.data);
+      if (latestPerf?.data) state.report = latestPerf.data;
     }
     // 按文件名词根推测功能：仅用于帮助理解，非实测结论（措辞遵循项目规则）
     const FILE_WORD_HINTS = {
@@ -986,6 +1546,7 @@
       fullscreen: "全屏", text: "文本", image: "图片", cropper: "裁剪", version: "版本",
       manager: "管理", batch: "批量", extension: "扩展", style: "样式", index: "入口",
     };
+
     function guessFilePurpose(file) {
       const stem = String(file || "").replace(/\.(js|css|html|json)$/i, "");
       const parts = stem.split(/[-_]/).map((word) => FILE_WORD_HINTS[word.toLowerCase()] || "").filter(Boolean);
@@ -1004,47 +1565,169 @@
       for (const entry of performance.getEntriesByType("resource")) {
         const match = entry.name.match(/\/scripts\/extensions\/(?:third-party\/)?([^/]+)\//);
         if (!match) continue;
-        let name;
-        try { name = decodeURIComponent(match[1]); } catch { name = match[1]; }
-        if (!groups.has(name)) groups.set(name, { name, count: 0, totalMs: 0, resources: [] });
-        const group = groups.get(name);
+        let extName;
+        try { extName = decodeURIComponent(match[1]); } catch { extName = match[1]; }
+        if (!groups.has(extName)) {
+          groups.set(extName, { name: extName, count: 0, fileMap: new Map() });
+        }
+        const group = groups.get(extName);
         group.count += 1;
-        group.totalMs += entry.duration;
-        group.resources.push({ file: entry.name.split("/").pop()?.split("?")[0] || entry.name, url: entry.name, duration: Math.round(entry.duration), size: entry.transferSize || 0 });
+        const rawFileName = entry.name.split("/").pop()?.split("?")[0] || entry.name;
+        if (!group.fileMap.has(rawFileName)) {
+          group.fileMap.set(rawFileName, {
+            file: rawFileName,
+            count: 0,
+            maxDuration: 0,
+            minDuration: Infinity,
+            sumDuration: 0,
+            size: entry.transferSize || 0,
+          });
+        }
+        const fileRec = group.fileMap.get(rawFileName);
+        fileRec.count += 1;
+        fileRec.maxDuration = Math.max(fileRec.maxDuration, Math.round(entry.duration));
+        fileRec.minDuration = Math.min(fileRec.minDuration, Math.round(entry.duration));
+        fileRec.sumDuration += Math.round(entry.duration);
+        if (entry.transferSize) fileRec.size = Math.max(fileRec.size, entry.transferSize);
       }
-      return [...groups.values()].map((g) => ({ ...g, totalMs: Math.round(g.totalMs), resources: g.resources.sort((a, b) => b.duration - a.duration) })).sort((a, b) => b.totalMs - a.totalMs);
+
+      return [...groups.values()].map((g) => {
+        const distinctFiles = [...g.fileMap.values()].map((f) => ({
+          file: f.file,
+          count: f.count,
+          duration: f.maxDuration,
+          avgDuration: Math.round(f.sumDuration / f.count),
+          sumDuration: f.sumDuration,
+          size: f.size,
+        })).sort((a, b) => b.duration - a.duration);
+
+        const distinctTotalMs = distinctFiles.reduce((acc, f) => acc + f.duration, 0);
+        return {
+          name: g.name,
+          count: g.count,
+          distinctCount: distinctFiles.length,
+          totalMs: distinctTotalMs,
+          rawSumMs: distinctFiles.reduce((acc, f) => acc + f.sumDuration, 0),
+          resources: distinctFiles,
+        };
+      }).sort((a, b) => b.totalMs - a.totalMs);
     }
+
+    function buildTimingAdvice() {
+      const advice = [];
+      const startup = state.startup.appReady ?? state.startup.loaded;
+      if (startup > 10000) advice.push(`酒馆启动耗时为 ${formatDuration(startup)}，建议对比安全模式或减少启动时运行的扩展后复测。`);
+      const card = state.card.lastResult;
+      if (card) {
+        if (card.slowListeners?.length) {
+          const top = card.slowListeners[0];
+          if (top.totalMs >= 1000) {
+            advice.push(`💥 发现切聊性能炸弹：监听器「${top.name}」在打开聊天时同步阻塞主线程 ${(top.totalMs / 1000).toFixed(2)} 秒（函数/特征: ${top.fnName || "anonymous"}）。该脚本在切聊时全量遍历消息，建议在对应扩展或酒馆助手设置中单点停用该子脚本或限制扫楼。`);
+          } else if (top.totalMs >= 200) {
+            advice.push(`切聊主要耗时监听：${top.name}（耗时 ${top.totalMs} ms），可尝试临时停用该功能后对比速度。`);
+          }
+        }
+        if (card.phases?.b > 3000 && (!card.slowListeners || !card.slowListeners.length)) {
+          advice.push(`切聊时扩展监听器排队耗时达 ${formatDuration(card.phases.b)}，说明存在较多扩展在切聊事件中执行同步操作。`);
+        }
+        if (card.longTasks?.length) {
+          const totalLt = card.longTasks.reduce((acc, t) => acc + t.duration, 0);
+          if (totalLt > 3000) {
+            advice.push(`切聊过程中主线程被长任务冻结共 ${formatDuration(totalLt)}，界面在冻结期间无法响应任何触摸与点击。`);
+          }
+        }
+        if (card.duration > 3000 && !card.phases) {
+          advice.push(`最近打开聊天耗时为 ${formatDuration(card.duration)}，建议检查该聊天的楼层数、世界书和打开时自动执行的脚本。`);
+        }
+      }
+      const extGroups = collectExtensionResources();
+      const multiMount = extGroups.find((g) => g.resources?.some((r) => r.count > 10));
+      if (multiMount) {
+        advice.push(`「${formatExtensionLabel(multiMount.name)}」存在组件样式/资源重复挂载（如 style.css），大多为 Shadow DOM 组件复用，并非每次都产生实际网络下载。`);
+      }
+      return advice;
+    }
+
     function startStartupTest() {
       try { localStorage.setItem(STARTUP_TEST_KEY, JSON.stringify({ active: true, startedAt: Date.now() })); }
       catch { toast("无法写入本地存储，启动检测不可用"); return; }
       toast("即将刷新酒馆，刷新后自动显示启动结果");
       setTimeout(() => location.reload(), 600);
     }
+
     function createUserReport() {
       const startup = state.startup.appReady ?? state.startup.loaded;
       const card = state.card.lastResult;
       const groups = collectExtensionResources();
+      let startupRes = null;
+      try { startupRes = JSON.parse(localStorage.getItem(STARTUP_RESULT_KEY) || "null"); } catch { startupRes = null; }
       const lines = ["【酒馆体检结果 · 通俗版】", `生成时间：${new Date().toLocaleString("zh-CN")}`, ""];
       lines.push("一、酒馆启动");
       if (startup != null) {
         lines.push(`启动用了 ${formatDuration(startup)}。`);
         lines.push(startup > 10000 ? "评价：偏慢（超过 10 秒）。" : startup > 5000 ? "评价：一般（5~10 秒）。" : "评价：正常。");
       } else lines.push("本次未测到启动耗时，可点“开始启动检测”。");
+      if (startupRes?.startupMs) {
+        lines.push(`启动明细：DOM 就绪 ${formatDuration(startupRes.domReady ?? null)}，页面 load ${formatDuration(startupRes.loaded ?? null)}，APP_READY ${formatDuration(startupRes.startupMs)}。`);
+        const stLt = Array.isArray(startupRes.longTasks) ? startupRes.longTasks : [];
+        if (stLt.length) {
+          const totalLt = stLt.reduce((acc, task) => acc + (task.duration || 0), 0);
+          const maxLt = Math.max(...stLt.map((task) => task.duration || 0));
+          lines.push(`启动期长任务 ${stLt.length} 次，累计 ${formatDuration(totalLt)}，最长单次 ${formatDuration(maxLt)}。`);
+        }
+        const topSlow = (Array.isArray(startupRes.slowListeners) ? [...startupRes.slowListeners] : []).sort((a, b) => b.totalMs - a.totalMs)[0];
+        if (topSlow) {
+          const label = topSlow.sourcePath ? topSlow.sourcePath.split("/").pop() : (topSlow.fnName || "未知监听");
+          lines.push(`启动期最慢监听：${label}（${topSlow.totalMs} ms，事件 ${topSlow.eventName}）。`);
+        }
+      }
       lines.push("", "二、打开聊天");
-      lines.push(card ? `打开「${card.name}」用了 ${formatDuration(card.duration)}。` : "还没记录打开聊天。");
+      if (card) {
+        lines.push(`打开「${card.name}」用了 ${formatDuration(card.duration)}。`);
+        if (card.phases && (card.phases.a || card.phases.b || card.phases.c)) {
+          const parts = [
+            card.phases.a != null ? `读盘与插DOM ${formatDuration(card.phases.a)}` : "",
+            card.phases.b != null ? `扩展监听排队 ${formatDuration(card.phases.b)}` : "",
+            card.phases.c != null ? `画面绘制 ${formatDuration(card.phases.c)}` : "",
+          ].filter(Boolean);
+          if (parts.length) lines.push(`过程拆解：${parts.join("，")}。`);
+        }
+        if (card.slowListeners?.length) {
+          const topSlow = card.slowListeners[0];
+          if (topSlow.totalMs >= 500) {
+            lines.push(`⚠️ 性能瓶颈提示：切聊时「${topSlow.name}」阻塞主线程 ${formatDuration(topSlow.totalMs)}。`);
+          }
+          const notable = card.slowListeners.filter((item) => item.totalMs >= 100).slice(0, 3);
+          if (notable.length > 1) {
+            lines.push(`切聊慢监听 Top：${notable.map((item) => `${item.name} ${item.totalMs} ms`).join("；")}。`);
+          }
+        }
+        if (card.longTasks?.length) {
+          const totalLt = card.longTasks.reduce((acc, t) => acc + t.duration, 0);
+          if (totalLt >= 1000) {
+            lines.push(`⚠️ 界面冻结提示：切聊期间出现 ${card.longTasks.length} 次长任务，累计冻结界面 ${formatDuration(totalLt)}。`);
+          }
+        }
+      } else {
+        lines.push("还没记录打开聊天。");
+      }
       lines.push("", "三、运行流畅度");
       lines.push(state.report ? `评分 ${state.report.score}/100（${state.report.level}）。` : "还没做流畅度自检。");
-      lines.push("", "四、各扩展加载情况（按耗时从高到低）");
+      lines.push("", "四、各扩展加载情况（按独立资源最长耗时排序）");
       if (!groups.length) lines.push("没抓到扩展加载记录，可能走了缓存，建议做一次启动检测。");
-      else groups.slice(0, 12).forEach((g, i) => lines.push(`${i + 1}. ${formatExtensionLabel(g.name)}：${formatDuration(g.totalMs)}，共 ${g.count} 个文件`));
+      else groups.slice(0, 12).forEach((g, i) => {
+        const extraNote = g.count > g.distinctCount ? `（含 ${g.count - g.distinctCount} 次组件重复挂载）` : "";
+        lines.push(`${i + 1}. ${formatExtensionLabel(g.name)}：${formatDuration(g.totalMs)}，共 ${g.distinctCount} 个独立文件${extraNote}`);
+      });
       lines.push("", "五、给你的建议");
       const advice = state.report ? buildAdvice(state.report) : buildTimingAdvice();
       if (advice.length) lines.push(...advice.map((a) => `· ${a}`));
       else lines.push("· 本次未发现明显问题，启动和运行都在正常范围。");
-      if (groups.length && groups[0].totalMs > 1000) lines.push(`· 「${formatExtensionLabel(groups[0].name)}」加载最慢，若不需要可先在扩展页停用它再测一次启动。`);
+      if (groups.length && groups[0].totalMs > 1000) lines.push(`· 「${formatExtensionLabel(groups[0].name)}」独立文件耗时相对较高，若不需要可先在扩展页停用它再测一次启动。`);
       lines.push("", "说明：这里统计的是各扩展“文件加载”耗时；某扩展的代码执行是否卡顿，浏览器无法直接归属，需停用它后对比启动来判断。文件后的功能注释是按文件名推测，仅供参考，不代表实测结论。");
       return lines.join("\n");
     }
+
     function createReport() {
       const report = state.report;
       const startup = state.startup;
@@ -1055,13 +1738,35 @@
         `酒馆 APP_READY：${startup.appReady !== null ? formatDuration(startup.appReady) : "未捕获"}`,
         `页面 DOM 就绪：${formatDuration(startup.domReady)}`,
         `页面 load：${formatDuration(startup.loaded)}`,
-        `最近打开聊天：${card ? `${card.name}，${formatDuration(card.duration)}（${card.source}）` : "未记录"}`, "",
-        "二、运行环境",
+        `最近打开聊天：${card ? `${card.name}，${formatDuration(card.duration)}（${card.source}）` : "未记录"}`
+      ];
+      if (startup.domReady != null && startup.appReady != null) {
+        const afterLoad = Math.max(0, startup.appReady - (startup.loaded ?? startup.domReady));
+        lines.push(`  - 启动阶段：DOM 就绪 ${formatDuration(startup.domReady)} → 页面 load ${formatDuration(startup.loaded)} → APP_READY ${formatDuration(startup.appReady)}（扩展加载与首屏约 ${formatDuration(afterLoad)}，含全部扩展脚本执行与渲染）`);
+      }
+      if (card?.phases) {
+        const p = card.phases;
+        lines.push(
+          `  - 阶段拆解：A.读盘插DOM=${formatDuration(p.a)} | B.CHAT_CHANGED监听排队=${formatDuration(p.b)} | C.布局绘制=${formatDuration(p.c)}${p.d != null ? ` | D.异步稳定=${formatDuration(p.d)}` : ""}`
+        );
+      }
+      if (card?.longTasks?.length) {
+        const totalLt = card.longTasks.reduce((acc, t) => acc + t.duration, 0);
+        const maxLt = Math.max(...card.longTasks.map((t) => t.duration));
+        lines.push(`  - 主线程卡顿 (LongTask >= 50ms)：${card.longTasks.length} 次，累计 ${formatDuration(totalLt)}，最长单次 ${formatDuration(maxLt)}`);
+      }
+      if (card?.slowListeners?.length) {
+        lines.push("  - 切聊监听器逐个归因 Top：");
+        card.slowListeners.forEach((lr, i) => {
+          lines.push(`    #${i + 1} [${lr.name}] 耗时 ${lr.totalMs} ms (同步 ${lr.syncMs} ms) | 回调: ${lr.fnName || "anonymous"}`);
+        });
+      }
+      lines.push("", "二、运行环境",
         `浏览器：${getBrowser()}`,
         `逻辑处理器：${navigator.hardwareConcurrency || "未提供"} 线程`,
         `JS 堆内存：${getMemory() ? `${getMemory().used.toFixed(0)} / ${getMemory().limit.toFixed(0)} MB` : "浏览器未提供"}`, "",
         "三、流畅度自检"
-      ];
+      );
       if (!report) {
         lines.push("尚未运行流畅度自检。");
       } else {
@@ -1074,26 +1779,53 @@
           `DOM 节点：${report.domCount} 个`, `聊天楼层：${report.messageCount} 层`
         );
       }
-      lines.push("", "四、扩展资源加载明细（resource timing，按总耗时排序）");
+      lines.push("", "四、扩展资源加载明细（按独立资源单次最长耗时排序）");
       const extGroups = collectExtensionResources();
+      const extResEntries = performance.getEntriesByType("resource").filter((entry) => /\/scripts\/extensions\//.test(entry.name));
+      const cachedCount = extResEntries.filter((entry) => !entry.transferSize).length;
       if (!extGroups.length) {
         lines.push("未捕获扩展资源记录（可能全部命中缓存）。");
       } else {
         extGroups.forEach((g) => {
-          lines.push(`${formatExtensionLabel(g.name)}: 共 ${g.count} 个文件，总耗时 ${g.totalMs} ms`);
+          const repeatInfo = g.count > g.distinctCount ? `，共请求 ${g.count} 次(含组件重复挂载)` : "";
+          lines.push(`${formatExtensionLabel(g.name)}: ${g.distinctCount} 个独立文件${repeatInfo}，预估独立耗时 ${g.totalMs} ms`);
           g.resources.forEach((r) => {
             const guess = guessFilePurpose(r.file);
-            lines.push(`  - ${r.file}: ${r.duration} ms, ${r.size} B${guess ? ` —— 按文件名推测：${guess}` : ""}`);
+            const repeatTag = r.count > 1 ? ` (共挂载 ${r.count} 次, 平均 ${r.avgDuration} ms)` : "";
+            lines.push(`  - ${r.file}: ${r.duration} ms${repeatTag}, ${r.size} B${guess ? ` —— 按文件名推测：${guess}` : ""}`);
           });
         });
+      }
+      if (extResEntries.length) {
+        lines.push(`缓存说明：${cachedCount} / ${extResEntries.length} 条扩展资源为缓存命中（transferSize=0），缓存命中时耗时会明显低于首次启动。`);
       }
       lines.push("", "五、排查建议");
       const advice = report ? buildAdvice(report) : buildTimingAdvice();
       lines.push(...(advice.length ? advice.map((text, index) => `${index + 1}. ${text}`) : ["暂无异常建议；可完成一次流畅度自检获得更多数据。"]));
 
-      // 六、控件归属：来自“启动检测”那一轮条件挂钩抓到的监听器注册栈
+      // 六、启动期慢监听与耗时事件（仅启动检测轮次采集）
+      let startupRes = null;
+      try { startupRes = JSON.parse(localStorage.getItem(STARTUP_RESULT_KEY) || "null"); } catch { startupRes = null; }
+
+      if (startupRes?.slowListeners?.length) {
+        lines.push("", "六、启动期慢监听与耗时事件（仅启动检测轮次采集）");
+        startupRes.slowListeners.slice(0, 10).forEach((lr, i) => {
+          const label = lr.sourcePath ? lr.sourcePath.split("/").pop() : (lr.fnName || "anonymous");
+          lines.push(`  #${i + 1} [${lr.eventName}] ${label}: 耗时 ${lr.totalMs} ms (同步 ${lr.syncMs} ms)`);
+        });
+      }
+
+      if (startupRes?.longTasks?.length) {
+        const stLtTotal = startupRes.longTasks.reduce((acc, t) => acc + t.duration, 0);
+        lines.push("", `七、启动期长任务阻塞 (共 ${startupRes.longTasks.length} 次，累计 ${formatDuration(stLtTotal)})`);
+        startupRes.longTasks.slice(0, 8).forEach((lt, i) => {
+          lines.push(`  · @+${(lt.startTime / 1000).toFixed(2)}s: 阻塞 ${lt.duration} ms ${lt.attribution ? `(${lt.attribution})` : ""}`);
+        });
+      }
+
+      // 八、控件归属：来自“启动检测”那一轮条件挂钩抓到的监听器注册栈
       let attribution = [];
-      try { attribution = JSON.parse(localStorage.getItem("perfCheck.attributionResult") || "[]"); } catch { attribution = []; }
+      try { attribution = JSON.parse(localStorage.getItem(ATTRIB_RESULT_KEY) || "[]"); } catch { attribution = []; }
       if (Array.isArray(attribution) && attribution.length) {
         const bySource = new Map();
         attribution.forEach((rec) => {
@@ -1101,7 +1833,7 @@
           if (!bySource.has(key)) bySource.set(key, []);
           bySource.get(key).push(rec);
         });
-        lines.push("", "六、交互控件归属（仅启动检测轮次采集）");
+        lines.push("", "八、交互控件归属（仅启动检测轮次采集）");
         [...bySource.entries()]
           .sort((a, b) => b[1].length - a[1].length)
           .slice(0, 15)
@@ -1118,34 +1850,52 @@
           });
       }
 
-      lines.push("", "说明：启动和打开聊天耗时受缓存、设备与扩展影响；DOM 变化计时为估算，建议多次复测对比。资源明细中的功能注释按文件名推测，非实测结论；文件名可反映模块用途，但无法据此判断其是加速还是拖慢加载。第六节控件归属来自监听器注册时的调用栈推断，表示“该控件由该文件绑定”，不代表卡顿由该文件造成。");
+      lines.push("", "说明：启动和打开聊天耗时受缓存、设备与扩展影响；DOM 变化计时为估算，建议多次复测对比。资源明细中的功能注释按文件名推测，非实测结论；文件名可反映模块用途，但无法据此判断其是加速还是拖慢加载。控件归属来自监听器注册时的调用栈推断，表示“该控件由该文件绑定”，不代表卡顿由该文件造成。");
       return lines.join("\n");
     }
-    function currentReportText() { return state.reportTab === "ai" ? createReport() : createUserReport(); }
+    function currentReportText() {
+      if (state.viewRecord) return recordText(state.viewRecord);
+      return state.reportTab === "ai" ? createReport() : createUserReport();
+    }
     function renderReport() {
       elements.reportPreview.textContent = currentReportText();
       elements.reportTabUser.classList.toggle("active", state.reportTab === "user");
       elements.reportTabAi.classList.toggle("active", state.reportTab === "ai");
+      if (elements.reportStamp) {
+        elements.reportStamp.hidden = false;
+        elements.reportStamp.textContent = state.viewRecord
+          ? `${state.viewRecord.type || "检测"} · ${state.viewRecord.createdAt || ""}`
+          : `实时汇总 · 生成于 ${new Date().toLocaleString("zh-CN")}`;
+      }
     }
     function setReportTab(tab) { state.reportTab = tab; renderReport(); }
-    function openReport() { renderReport(); elements.reportLayer.hidden = false; }
-    function closeReport() { elements.reportLayer.hidden = true; }
+    function openReport(record = null) {
+      state.viewRecord = record || null;
+      renderReport();
+      elements.reportLayer.hidden = false;
+    }
+    function closeReport() {
+      elements.reportLayer.hidden = true;
+      state.viewRecord = null;
+    }
     function downloadReport() {
-      const blob = new Blob([currentReportText()], { type: "text/plain;charset=utf-8" });
+      const text = currentReportText();
+      const stamp = state.viewRecord?.createdAt ? state.viewRecord.createdAt.replace(/[\/: ]/g, "-") : new Date().toISOString().slice(0, 10);
+      const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
-      link.href = url; link.download = `性能检测-检测报告-${new Date().toISOString().slice(0, 10)}.txt`; link.click();
+      link.href = url; link.download = `性能检测-检测报告-${stamp}.txt`; link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000); toast("检测报告已生成");
     }
-    async function copyReport() {
-      const report = currentReportText();
-      try { await navigator.clipboard.writeText(report); toast("诊断报告已复制"); }
+    async function copyText(text) {
+      try { await navigator.clipboard.writeText(text); toast("诊断报告已复制"); }
       catch {
-        const textarea = document.createElement("textarea"); textarea.value = report; textarea.style.position = "fixed"; textarea.style.opacity = "0";
+        const textarea = document.createElement("textarea"); textarea.value = text; textarea.style.position = "fixed"; textarea.style.opacity = "0";
         document.body.appendChild(textarea); textarea.select(); const copied = document.execCommand("copy"); textarea.remove();
         toast(copied ? "诊断报告已复制" : "复制失败，请检查浏览器权限");
       }
     }
+    async function copyReport() { await copyText(currentReportText()); }
 
     // ---------- 扩展与加载顺序（原 STCC 纯前端能力） ----------
     const extensionView = document.getElementById("mvExtensions");
@@ -1174,11 +1924,11 @@
     }
     function extensionOrder(item) {
       const value = Number.parseInt(item.manifest?.loading_order);
-      return Number.isFinite(value) ? value : null;
+      return Number.isFinite(value) ? value : 0;
     }
     function compareExtensions(a, b) {
-      return Number.parseInt(a.manifest?.loading_order) - Number.parseInt(b.manifest?.loading_order)
-        || String(a.manifest?.display_name).localeCompare(String(b.manifest?.display_name));
+      return extensionOrder(a) - extensionOrder(b)
+        || String(a.manifest?.display_name || a.key).localeCompare(String(b.manifest?.display_name || b.key));
     }
     function makeExtensionTag(text, className = "") {
       const tag = document.createElement("span");
@@ -1522,13 +2272,17 @@
     });
     extElements.exportButton.addEventListener("click", exportExtensionReport);
 
+    const CHAT_OPEN_SELECTOR = ".recentChat, .character_select, .group_select, .chat_file, .character-card, [data-chid]";
     const onCardPick = (event) => {
       if (!state.card.armed || state.card.active) return;
       // 排除法：忽略自身浮窗、检测面板、扩展设置面板和顶部工具栏，避免误起表
-      if (event.target.closest?.("#pcTimerDock, #perf-check-root, #extensions_settings, #extensions_settings2, #top-bar, .top-bar")) return;
+      if (event.target.closest?.("#pcTimerDock, #perf-check-root, #extensions_settings, #extensions_settings2, #top-settings-holder, #top-bar, .top-bar")) return;
+      // 只在疑似“打开聊天”的元素上起表；点普通按钮或空白不再误触
+      const target = event.target.closest?.(CHAT_OPEN_SELECTOR);
+      if (!target) return;
+      logCardDebug(`pick ${target.className || target.tagName}`);
       state.card.lastClickAt = performance.now();
-      const target = event.target.closest?.(".character_select, .character-card, [data-chid]");
-      beginCardTiming(target || event.target);
+      beginCardTiming(target);
     };
     const onVisibilityChange = () => {
       if (!state.running) return;
@@ -1546,7 +2300,7 @@
     elements.startupTestButton.addEventListener("click", startStartupTest);
     elements.reportTabUser.addEventListener("click", () => setReportTab("user"));
     elements.reportTabAi.addEventListener("click", () => setReportTab("ai"));
-    elements.viewReportButton.addEventListener("click", openReport);
+    elements.viewReportButton.addEventListener("click", () => openReport(null));
     elements.closeReportButton.addEventListener("click", closeReport);
     elements.reportLayer.addEventListener("click", (event) => { if (event.target === elements.reportLayer) closeReport(); });
     elements.copyButton.addEventListener("click", copyReport);
@@ -1558,6 +2312,18 @@
 
     refreshEnvironment();
     readNavigationTiming();
+    loadRecords();
+    restoreLastResults();
+    renderRecords();
+    if (state.report) paintReport(state.report);
+    window.addEventListener("perf-check:startup-updated", onStartupUpdated);
+    // 测试用入口：带 #perf-check-open / #perf-check-arm 访问可直接打开面板或布防计时
+    const runHashAction = () => {
+      if (location.hash === "#perf-check-open") openPanel();
+      else if (location.hash === "#perf-check-arm") armCardTiming();
+    };
+    window.addEventListener("hashchange", runHashAction);
+    if (location.hash === "#perf-check-open" || location.hash === "#perf-check-arm") setTimeout(runHashAction, 600);
     if (document.readyState !== "complete") window.addEventListener("load", onLoad, { once: true });
     updateCardUI();
     updateReportSummary();

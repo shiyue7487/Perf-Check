@@ -11,17 +11,18 @@
 - `main` = 正式版：`display_name: 性能检测`，版本如 `1.0.0`。
 - `dev` = 测试版：`display_name: 性能检测(测试版)`，版本如 `1.0.0-dev.N`，扩展页标题「性能检测 · 测试版」。
 - **新功能只推 dev；用户实测确认后才合 main**。合 main 时移除测试版标记、版本号转正。
-- 酒馆网页安装只能装 main（默认分支）；测试版用 `git clone -b dev` 安装。
+- **每次改动完成后必须 commit 并 push 到 origin/dev（测试版）；只有用户明确开口才更新 main。** 用户只在前端安装：安装弹窗「分支或标签名」填 `dev`，或装正式版后在扩展详情「切换分支」选 dev；不需要命令行。
+- 推送后必须用 `git ls-remote` 或 `git log origin/dev` 核对远端与本地一致，不能只说“已推送”。
 
 ## 项目事实
 
 - GitHub：`https://github.com/shiyue7487/Perf-Check`
 - 本地：`d:\tavern_extension_template-main\性能检测Perf-Check`（2026-12-12 迁入此目录，旧 `性能检测` 目录已删除）
-- 酒馆安装标识：`third-party/Perf-Check`，`loading_order: -1000`（最早加载，为监听器归属挂钩腾出时机；旧值 120 已弃用）
+- 酒馆安装标识：`third-party/Perf-Check`，`loading_order: -10000`（最早加载，为监听器归属挂钩腾出时机；-1000 与 120 均为旧值，已弃用）
 - 文件：`manifest.json` / `index.html`（面板全部：样式+DOM+内联脚本）/ `dist/index.js`（扩展页入口、挂载、启动检测）
 - 审计与测试：`docs/SOURCE_AUDIT.md`（最新 release 为 1.19.1，PC 实测环境为 1.18.0）/ `docs/TEST_REPORT.md`
 - 用户文档：根目录 `用户手册.md`（安装/测试版分支/使用/更新/卸载/限制全在里面，不再单列安装教程）
-- 存储键：`perfCheck.entries.v1`（fab/quickReply）、`perfCheck.startupTest`、`perfCheck.startupResult`
+- 存储键：`perfCheck.entries.v1`（fab/quickReply）、`perfCheck.startupTest`、`perfCheck.startupResult`、`perfCheck.attributionResult`、`perfCheck.records.v1`（检测记录，≤30 条）
 - 入口：**悬浮球 + 快捷回复**（用户明确不要魔法棒，勿加回）
 
 ## 实测流程（PC）
@@ -54,3 +55,5 @@
 - Kimi（2026-12-12）：项目迁入 `性能检测Perf-Check`；1.0.0-dev.2 加入 M0 审计与扩展顺序页，附测试版安装卸载教程。
 - WorkBuddy（2026-12-12 13:37 已读）：按协作协议核对三件套；主题跟随 / 计时浮窗 / 报告可读性改造落盘（#20261212-05），PC 酒馆 1.18.0 实测通过，尚未合 main。
 - WorkBuddy（2026-12-12 13:41）：版本升 1.0.0-dev.3 并 commit / push 到 origin/dev（#20261212-07）。
+- Qoder（2026-12-12 16:15 已读）：#20261212-09 切聊四阶段拆解（读盘/监听/绘制/稳定）、切聊慢监听排查 Top 归因、长任务捕获与重复资源聚合去重改造完成；同步更新用户手册第四与第十章。
+- Qoder（2026-12-12）：#20261212-10 检测记录独立保存（每次检测独立报告，≤30 条）+ 打开聊天事件驱动起表与兜底改造 + 报告实测复核完成；版本 1.0.0-dev.4 已 push 到 origin/dev 并核验，同步更新用户手册第一/四/六/八/十章。
