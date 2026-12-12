@@ -16,10 +16,11 @@
 ## 项目事实
 
 - GitHub：`https://github.com/shiyue7487/Perf-Check`
-- 本地：`d:\tavern_extension_template-main\性能检测`
+- 本地：`d:\tavern_extension_template-main\性能检测Perf-Check`（2026-12-12 迁入此目录，旧 `性能检测` 目录已删除）
 - 酒馆安装标识：`third-party/Perf-Check`，`loading_order: 120`（靠后，等酒馆 UI 就绪）
 - 文件：`manifest.json` / `index.html`（面板全部：样式+DOM+内联脚本）/ `dist/index.js`（扩展页入口、挂载、启动检测）
 - 审计与测试：`docs/SOURCE_AUDIT.md`（最新 release 为 1.19.1，PC 实测环境为 1.18.0）/ `docs/TEST_REPORT.md`
+- 安装卸载说明：`docs/INSTALL_TEST.md`（测试版走 `dev` 分支；卸载可直接在扩展面板删除）
 - 存储键：`perfCheck.entries.v1`（fab/quickReply）、`perfCheck.startupTest`、`perfCheck.startupResult`
 - 入口：**悬浮球 + 快捷回复**（用户明确不要魔法棒，勿加回）
 
@@ -37,3 +38,4 @@
 ## 签名
 
 - Kimi（2026-12-12）：Perf-Check 从藏宝阁拆分独立，1.0.0-dev.1 已推送并 PC 实测通过。
+- Kimi（2026-12-12）：项目迁入 `性能检测Perf-Check`；1.0.0-dev.2 加入 M0 审计与扩展顺序页，附测试版安装卸载教程。
