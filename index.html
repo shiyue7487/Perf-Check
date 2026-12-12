@@ -521,18 +521,16 @@
                 <div class="mv-row"><span>交互延迟(Event Timing)</span><span id="eventTimingInfo">—</span></div>
                 <div class="mv-row"><span>布局抖动(CLS)</span><span id="clsInfo">—</span></div>
                 <div class="mv-row"><span>切聊监听器</span><span id="listenerCountInfo">—</span></div>
-                <div class="mv-row"><span>Android WebView 桥接</span><span id="nativeBridgeInfo">未连接（普通浏览器）</span></div>
               </div>
             </details>
 
             <div class="mv-report-layer" id="reportLayer" hidden>
               <section class="mv-report-sheet" role="dialog" aria-modal="true" aria-labelledby="reportTitle">
-                <header><h2 id="reportTitle">性能检测 · 检测报告</h2><button class="mv-icon-button" id="closeReportButton" type="button" aria-label="关闭报告">×</button></header>
-                <div class="mv-report-tabs"><button class="mv-report-tab active" id="reportTabUser" type="button">给用户看</button><button class="mv-report-tab" id="reportTabAi" type="button">给 AI 看</button></div>
+                <header><h2 id="reportTitle">性能检测 · 完整诊断报告</h2><button class="mv-icon-button" id="closeReportButton" type="button" aria-label="关闭报告">×</button></header>
                 <div class="mv-report-stamp" id="reportStamp" hidden></div>
                 <pre class="mv-report-preview" id="reportPreview"></pre>
                 <div class="pc-report-foot">
-                  <button class="mv-primary" id="copyButton" type="button">复制当前报告</button>
+                  <button class="mv-primary" id="copyButton" type="button">复制完整报告</button>
                   <button class="mv-secondary" id="exportJsonButton" type="button">导出 JSON 诊断包</button>
                 </div>
               </section>
@@ -717,13 +715,13 @@
       reportLayer: byId("reportLayer"), reportPreview: byId("reportPreview"), closeReportButton: byId("closeReportButton"), copyButton: byId("copyButton"),
       exportJsonButton: byId("exportJsonButton"),
       reportStamp: byId("reportStamp"), recordList: byId("recordList"), recordCountBadge: byId("recordCountBadge"),
-      startupTestButton: byId("startupTestButton"), reportTabUser: byId("reportTabUser"), reportTabAi: byId("reportTabAi"),
+      startupTestButton: byId("startupTestButton"),
       p95Detail: byId("p95Detail"), maxFrameDetail: byId("maxFrameDetail"), blockingDetail: byId("blockingDetail"),
       maxTaskDetail: byId("maxTaskDetail"), slowFrameDetail: byId("slowFrameDetail"), durationDetail: byId("durationDetail"), adviceList: byId("adviceList"),
       browserInfo: byId("browserInfo"), cpuInfo: byId("cpuInfo"), messageInfo: byId("messageInfo"), memoryInfo: byId("memoryInfo"),
       longtaskInfo: byId("longtaskInfo"), loafInfo: byId("loafInfo"),
       eventTimingInfo: byId("eventTimingInfo"), clsInfo: byId("clsInfo"), listenerCountInfo: byId("listenerCountInfo"),
-      nativeBridgeInfo: byId("nativeBridgeInfo"), modePresets: byId("pcModePresets"),
+      modePresets: byId("pcModePresets"),
       optTraceEvents: byId("optTraceEvents"), optTraceDom: byId("optTraceDom"),
       optTraceFetch: byId("optTraceFetch"), optTraceTimers: byId("optTraceTimers"),
       optTraceLowLevel: byId("optTraceLowLevel"),
@@ -923,13 +921,15 @@
       const ltTotal = ltList.reduce((acc, task) => acc + (task.duration || 0), 0);
       const slow = Array.isArray(res.slowListeners) ? res.slowListeners[0] : null;
       const slowLabel = slow ? friendlySourceForUser(slow.sourcePath, slow.fnName || "未知监听") : "";
+      const fullStartupText = `${createStartupUserReport(res)}\n\n${createStartupAiReport(res)}`;
       addRecord({
         type: "启动检测",
         title: `启动检测 · ${formatDuration(res.startupMs)}`,
         summary: `APP_READY ${formatDuration(res.startupMs)}${ltList.length ? `；长任务 ${ltList.length} 次，累计 ${formatDuration(ltTotal)}` : ""}${slow ? `；最慢监听 ${slowLabel} ${slow.totalMs} ms` : ""}`,
         data: { ms: res.startupMs },
-        userText: createStartupUserReport(res),
-        aiText: createStartupAiReport(res),
+        text: fullStartupText,
+        userText: fullStartupText,
+        aiText: fullStartupText,
       });
       toast("启动检测完成，已生成独立报告");
     }
@@ -955,49 +955,6 @@
         const ccLen = state.tavernEvents?.eventSource?.events?.['chat_id_changed']?.length ?? null;
         elements.listenerCountInfo.textContent = ccLen !== null ? `${ccLen} 个` : "读取中";
       }
-      if (elements.nativeBridgeInfo) {
-        elements.nativeBridgeInfo.textContent = nativeBridge.connected
-          ? `已连接${nativeBridge.lastMetrics?.webviewVersion ? ` (WebView ${nativeBridge.lastMetrics.webviewVersion})` : ""}`
-          : "未连接（普通浏览器）";
-      }
-    }
-
-    // ---------- Android WebView 原生浏览器消息桥（普通浏览器静默跳过） ----------
-    const nativeBridge = {
-      connected: Boolean(typeof globalThis.PerfCheckNative?.postMessage === "function"),
-      lastMetrics: null,
-      send(payload) {
-        try {
-          if (typeof globalThis.PerfCheckNative?.postMessage === "function") {
-            this.connected = true;
-            globalThis.PerfCheckNative.postMessage(JSON.stringify(payload));
-            return true;
-          }
-        } catch { /* 忽略原生桥发送异常 */ }
-        return false;
-      },
-      receive(msg) {
-        if (!msg || typeof msg !== "object") return;
-        if (msg.type === "NATIVE_METRICS" || msg.type === "PERF_CHECK_NATIVE_HELLO") {
-          this.connected = true;
-          if (msg.data && typeof msg.data === "object") this.lastMetrics = { ...msg.data, receivedAt: Date.now() };
-          if (elements.nativeBridgeInfo) {
-            elements.nativeBridgeInfo.textContent = `已连接${this.lastMetrics?.webviewVersion ? ` (WebView ${this.lastMetrics.webviewVersion})` : ""}`;
-          }
-        }
-      },
-    };
-    window.addEventListener("perf-check:native", (ev) => nativeBridge.receive(ev?.detail));
-    window.addEventListener("message", (ev) => {
-      try {
-        const data = typeof ev?.data === "string" && ev.data.startsWith("{") ? JSON.parse(ev.data) : ev?.data;
-        if (data && (data.type === "NATIVE_METRICS" || data.type === "PERF_CHECK_NATIVE_HELLO")) {
-          nativeBridge.receive(data);
-        }
-      } catch { /* 忽略非 JSON 消息 */ }
-    });
-    if (nativeBridge.connected) {
-      nativeBridge.send({ type: "PERF_CHECK_HELLO", version: "1.0.0-dev.11", at: Date.now() });
     }
 
     // ---------- 本地缓存与存储空间体检（只读、绝不读取聊天正文与敏感值） ----------
@@ -1063,23 +1020,35 @@
       return result;
     }
 
-    // ---------- 采集完整性自检清单 ----------
-    function buildCompletenessChecklist({ caps, hasEvents, hasDom, hasFetch, hasTimers, hasLowLevel, hasStorage, hasPreBuffer, hasTailBuffer }) {
+    // ---------- 采集完整性自检清单与完整度评分 ----------
+    function buildCompletenessChecklist({ caps, hasEvents, hasDom, hasFetch, hasTimers, hasLowLevel, hasStorage, hasPreBuffer, hasTailBuffer, droppedTotal = 0 }) {
       const c = caps || getMonitor()?.capabilities || {};
-      return [
-        { item: "长动画帧 (LoAF)", status: c.loaf ? "已采集" : "不支持（盲区）" },
-        { item: "主线程长任务 (LongTasks)", status: c.longTask ? "已采集" : "不支持（盲区）" },
-        { item: "交互响应延迟 (Event Timing)", status: c.eventTiming ? "已采集" : "不支持（盲区）" },
-        { item: "非输入布局抖动 (Layout Shift)", status: c.layoutShift ? "已采集" : "不支持（盲区）" },
-        { item: "酒馆事件与慢监听", status: hasEvents ? "已采集" : "用户未开启" },
-        { item: "DOM 变化追踪", status: hasDom ? "已采集" : "用户未开启" },
-        { item: "网络请求 (Fetch/XHR)", status: hasFetch ? "已采集" : "用户未开启" },
-        { item: "高频定时器追踪", status: hasTimers ? "已采集" : "用户未开启" },
-        { item: "底层探针 (JSON.parse/IDB/样式)", status: hasLowLevel ? "已采集" : "用户未开启" },
-        { item: "前置15秒+尾部1.2秒缓冲", status: (hasPreBuffer || hasTailBuffer) ? "已采集" : "本次未启用" },
-        { item: "存储与缓存体检", status: hasStorage ? "已采集" : "未采集" },
-        { item: "Android WebView 原生指标", status: nativeBridge.connected ? (nativeBridge.lastMetrics ? "已采集" : "已连接(待回传)") : "未连接（普通浏览器）" },
+      const list = [
+        { item: "长动画帧 (LoAF)", status: c.loaf ? "完整" : "不支持（盲区）", ok: Boolean(c.loaf) },
+        { item: "主线程长任务 (LongTasks)", status: c.longTask ? "完整" : "不支持（盲区）", ok: Boolean(c.longTask) },
+        { item: "交互响应延迟 (Event Timing)", status: c.eventTiming ? "完整" : "不支持（盲区）", ok: Boolean(c.eventTiming) },
+        { item: "非输入布局抖动 (Layout Shift)", status: c.layoutShift ? "完整" : "不支持（盲区）", ok: Boolean(c.layoutShift) },
+        { item: "酒馆事件与慢监听", status: hasEvents ? "完整" : "用户未开启", ok: Boolean(hasEvents) },
+        { item: "DOM 变化追踪", status: hasDom ? "完整" : "用户未开启", ok: Boolean(hasDom) },
+        { item: "网络请求 (Fetch/XHR)", status: hasFetch ? "完整" : "用户未开启", ok: Boolean(hasFetch) },
+        { item: "高频定时器追踪", status: hasTimers ? "完整" : "用户未开启", ok: Boolean(hasTimers) },
+        { item: "底层探针 (JSON.parse/IDB/样式)", status: hasLowLevel ? "完整" : "用户未开启", ok: Boolean(hasLowLevel) },
+        { item: "前置15秒+尾部1.2秒缓冲", status: (hasPreBuffer || hasTailBuffer) ? "完整" : "本次未启用", ok: Boolean(hasPreBuffer || hasTailBuffer) },
+        { item: "本地存储与缓存体检", status: hasStorage ? "完整（注：HTTP磁盘缓存不可直接读取）" : "未采集", ok: Boolean(hasStorage) },
+        { item: "服务端 Node.js / Termux 内部函数", status: "未采集（纯前端盲区，仅可从请求等待间接推断）", ok: false },
       ];
+      if (droppedTotal > 0) {
+        list.push({ item: "明细环形缓冲截断", status: `部分截断（共丢弃 ${droppedTotal} 条旧明细，全程累计计数器不受影响）`, ok: true });
+      }
+      return list;
+    }
+
+    function computeCompletenessScore(checklist) {
+      if (!Array.isArray(checklist) || !checklist.length) return 0;
+      const measurable = checklist.filter((c) => !c.item.includes("服务端") && !c.item.includes("截断"));
+      if (!measurable.length) return 0;
+      const done = measurable.filter((c) => c.ok).length;
+      return Math.round((done / measurable.length) * 100);
     }
 
     function applyModePreset(mode) {
@@ -1362,7 +1331,6 @@
         timers: Boolean(elements.optTraceTimers?.checked),
         lowLevel: Boolean(elements.optTraceLowLevel?.checked),
       };
-      nativeBridge.send({ type: "START_RECORDING", sessionId: state.sessionId, mode: state.modePreset, at: Date.now() });
       refreshEnvironment();
       elements.duration.disabled = true;
       setDeepInputsDisabled(true);
@@ -1489,14 +1457,58 @@
     }
 
     function buildAiPromptHeader(reportType) {
+      const commonRules = [
+        "============================================================",
+        "【给 AI 的分析指令（复制整份即发，无需额外说明）】",
+        `本报告来自 SillyTavern 前端性能检测扩展 Perf-Check（${reportType}）。请严格遵守以下通用规则，结合下方全部原始诊断日志用通俗易懂的简体中文帮用户排障：`,
+        "",
+        "[通用强制分析规则]",
+        "1. 必须交叉分析原始证据：结合统计、统一时间轴、慢监听与源码片段、LoAF/LongTask、网络、DOM、内存存储、聚合报错与采集覆盖率，不得只看 Top 排行榜下结论。",
+        "2. 严格标记结论置信度：【已确认】（日志直接测得）/【高度疑似】（多项独立证据互证）/【可能相关】（仅时间关联）/【无法判断】（缺证据或属盲区）；禁止把推测写成事实。",
+        "3. 还原卡顿证据链时间线：讲清触发前→触发动作→执行脚本/监听→主线程冻结/长帧→DOM/网络→恢复过程；并行任务保留重叠关系，不得将并行累计耗时强行相加编造根因百分比。",
+        "4. 严格沿用原始前端名称：扩展名、酒馆助手菜单路径、文件名、函数名、事件名均原样引用，禁止擅自改名或虚构。",
+        "5. 行为分析必须有证据：仅凭函数名不得编造函数内部逻辑，必须区分「实际观测」「源码片段确认」与「名称推测」。",
+        "6. 不得混淆耗时类型：严格区分同步 CPU 阻塞、Promise 异步等待、请求等待、响应传输、DOM/样式/布局/绘制；无服务端探针时不得把请求响应慢直接归因给 Node.js 某函数，不得把整页内存归因给单一扩展。",
+        "7. 必须核对数据完整度与盲区：检查支持/不支持的 API、缓冲截断丢弃数、检测器自身开销，没有采到数据不等于没有问题。",
+        "8. 优化建议必须可验证且克制：优先给低风险、可逆调整，说明可能影响的功能与复测验证指标；无 A/B 对照测试时不得承诺具体提速百分比，不得随意让用户乱关扩展。",
+        "9. 充分挖掘已有证据：先从本日志给出明确结论；仅当确有关键缺口时，指出缺少哪个具体字段、为何重要，并指导用户下一步在 Perf-Check 4 大功能（启动检测 / 打开聊天 / 日常全天监听 / 主动定向检测）中测哪一项，禁止笼统说“需要更多日志”。",
+        "10. 最终回答必须清晰覆盖：哪里卡、什么时候卡、为什么卡、最可疑的扩展/脚本/浏览器环节、直接证据、确定程度、优先处理步骤与验证方式。",
+      ];
+
+      const specificMap = {
+        "启动深度检测": [
+          "",
+          "[启动检测专属要求]",
+          "· 区分网页导航/DOM 就绪、酒馆核心初始化、扩展加载与首屏可交互阶段；找出串行阻塞与并行重叠任务，无法精确拆分占比时明确说明无法计算。",
+          "· 检查是否存在扩展重复初始化、重复资源挂载、报错或 404/失败请求拖慢启动，以及首屏就绪后是否仍有大量后台尾音任务。",
+          "· 没有源码证据时，不武断判定某动作“完全多余”，需说明优化依据与潜在影响。",
+        ],
+        "打开聊天深度检测": [
+          "",
+          "[打开聊天专属要求]",
+          "· 区分聊天文件读取、服务端响应等待、JSON.parse/IndexedDB 解析、扩展监听排队、DOM/样式翻转与首帧绘制；结合楼层数、字数与文件 MB 体积区分「一次性读盘成本」与「按楼层重复遍历成本」。",
+          "· 结合慢监听源码片段与风险特征，揪出全量扫楼、重复解析、全页样式重算等真正元凶，并排除被主线程卡死顺带拖累的小请求假象。",
+          "· 指出最拖慢切聊的阶段，而不仅是单个最慢函数。",
+        ],
+        "日常全天监听": [
+          "",
+          "[日常全天监听专属要求]",
+          "· 区分「持续后台偷跑（页面空闲时仍高频运行）」与「仅在特定操作（切聊/发消息）时爆发」的卡顿。",
+          "· 区分真实全程累计次数与明细缓冲截断数；结合第一层扩展总账与第二层文件/函数明细、Top 15 最严重卡顿事件、慢交互三段拆解（输入排队/处理/渲染等待）与报错指纹聚合做交叉分析。",
+          "· 结合 JS 堆内存与 DOM 起始→峰值→当前趋势及本地存储/缓存体检，评估是否存在持续上涨或存储膨胀风险。",
+        ],
+        "主动定向深度检测": [
+          "",
+          "[主动定向检测专属要求]",
+          "· 以前置 15 秒缓冲还原触发卡顿前的上下文，以录制期 L3 深度探针追踪执行过程，以尾部 1.2 秒缓冲确认恢复情况。",
+          "· 找出最早出现异常的源头环节，而不是只看最后一个长帧；分析事件、函数、DOM、网络、定时器与 JSON.parse/IndexedDB 是否形成因果链，区分真正阻塞源与被拖累任务。",
+        ],
+      };
+
       return [
-        "【给 AI 的分析指令（复制即发，无需额外说明）】",
-        `这是一份来自 SillyTavern 前端性能检测扩展 Perf-Check 的「${reportType}」实测诊断日志。请你作为资深前端与 SillyTavern 性能排障专家，按以下要求用通俗易懂的简体中文回复用户：`,
-        "1. 结论先行：明确指出「为什么卡」和「头号元凶是谁」（严格区分：第三方扩展 / 酒馆助手脚本 / 酒馆本体 / 聊天体量过大 / 浏览器排版或内存 / 网络请求）。",
-        "2. 精准指路：直接沿用日志里的前端真实名称与菜单路径（如「酒馆助手」→ 预设脚本 → 文件夹 → 脚本名），给出一步一步的停用或优化操作。",
-        "3. 严守归因边界：不得把网络等待时间算成 JS 主线程阻塞；不得把整页 JS 堆内存归因给单一扩展；区分「实测已确认」与「推测/盲区」。",
-        "4. 是否需要追加复测：本插件 Perf-Check 具备 4 大能力——①「日常全天监听」（后台低开销找异常与高频）②「启动检测」（自动刷新测启动全流程）③「打开聊天检测」（四阶段拆解+全套切聊深度探针）④「主动定向检测」（手动起止，可开启事件慢监听/DOM变化/Fetch·XHR/定时器/底层JSON·IDB·样式探针）。若当前日志还不足以彻底定位根因，请直接告诉用户下一步在 Perf-Check 里点哪个按钮、测什么操作再发给你。",
-        "================ 以下为原始实测诊断日志 ================",
+        ...commonRules,
+        ...(specificMap[reportType] || []),
+        "============================================================",
         "",
       ];
     }
@@ -1820,15 +1832,17 @@
         lines.push(`localStorage：${st.localStorageKeys} 个键，约 ${st.localStorageKB} KB${st.localStorageTopKeys?.length ? ` | 最大键: ${st.localStorageTopKeys.map((k) => `${k.key}(${k.kb}KB)`).join(", ")}` : ""}`);
         lines.push(`Cache Storage：${st.cacheStorageCount ?? "不支持"} 个缓存库 (${st.cacheStorageEntries ?? "?"} 条) | IndexedDB 数据库：${st.indexedDbNames ? st.indexedDbNames.join(", ") || "无" : "浏览器未提供列表"}`);
       }
-      if (rep.nativeMetrics) {
-        lines.push("", "五(续)、Android WebView 原生侧指标", JSON.stringify(rep.nativeMetrics));
-      }
       if (rep.completeness?.length) {
-        lines.push("", "六、采集完整性自检清单");
+        const compScore = computeCompletenessScore(rep.completeness);
+        lines.push("", `六、采集完整性自检清单（本次数据完整度评分：${compScore}%）`);
         rep.completeness.forEach((c) => lines.push(`  · ${c.item}：${c.status}`));
       }
       lines.push("", "归因等级说明", "已确认：直接由慢监听/LoAF脚本/定时器测量到明确来源；高度疑似：多项独立证据在同时间窗口重合；可能相关：仅存在时间相关性；无法归因：浏览器未返回脚本来源或处于观测盲区。");
       return lines.join("\n");
+    }
+
+    function buildUnifiedManualReport(rep) {
+      return `${createManualUserReport(rep)}\n\n${createManualAiReport(rep)}`;
     }
 
     async function finishTest(autoOpenReport = false) {
@@ -1837,8 +1851,6 @@
       state.running = false;
       state.finalizing = true;
       stopSamplers(); // 立即卸载全部 L3 重度钩子，零残留
-      nativeBridge.send({ type: "STOP_RECORDING", sessionId: state.sessionId, at: Date.now() });
-      nativeBridge.send({ type: "REQUEST_NATIVE_SNAPSHOT", sessionId: state.sessionId, at: Date.now() });
       const metrics = getMetrics();
       if (!metrics.frameCount && state.elapsed < 300) {
         state.finalizing = false;
@@ -1905,25 +1917,25 @@
         tailBuffer,
         deepSummary,
         storageDiag,
-        nativeMetrics: nativeBridge.lastMetrics ? { ...nativeBridge.lastMetrics } : null,
         completeness,
+        completenessScore: computeCompletenessScore(completeness),
         browser: getBrowser(),
         createdAt: new Date().toLocaleString("zh-CN"),
       };
       paintReport(state.report);
-      const userText = createManualUserReport(state.report);
-      const aiText = createManualAiReport(state.report);
+      const fullText = buildUnifiedManualReport(state.report);
       const rec = addRecord({
         type: "主动定向检测",
         title: `主动检测(${state.modePreset}) · ${state.report.score} 分（${(state.report.elapsed / 1000).toFixed(1)} 秒）`,
-        summary: `${state.report.level}；平均 ${state.report.fps.toFixed(1)} FPS，长任务 ${supportsLongTasks ? `${state.report.taskCount} 次` : "不支持"}，LoAF ${windowSummary?.loafs?.length || 0} 次，慢交互 ${windowSummary?.interactions?.length || 0} 次`,
+        summary: `${state.report.level}；平均 ${state.report.fps.toFixed(1)} FPS，长任务 ${supportsLongTasks ? `${state.report.taskCount} 次` : "不支持"}，数据完整度 ${state.report.completenessScore}%`,
         data: state.report,
-        userText,
-        aiText,
+        text: fullText,
+        userText: fullText,
+        aiText: fullText,
       });
       state.finalizing = false;
       resetControls(); updateReportSummary();
-      toast("主动检测完成，已生成完整报告（可复制或导出 JSON 包）");
+      toast("主动检测完成，已生成完整诊断报告（用户速览+AI指令+原始日志）");
       if (autoOpenReport && rec) {
         openPanel();
         openReport(rec);
@@ -1948,63 +1960,86 @@
       const mon = getMonitor();
       if (!mon || !elements.dailyBadge) return;
       const sum = mon.getSummary();
+      const t = sum.totals || {};
       elements.dailyBadge.textContent = sum.enabled ? "运行中" : "已暂停";
       elements.dailyBadge.className = `mv-badge ${sum.enabled ? "good" : ""}`.trim();
       elements.dailyToggleButton.textContent = sum.enabled ? "暂停监听" : "开启监听";
       elements.dailyUptime.textContent = formatUptime(sum.uptimeMs);
-      elements.dailyAnomalies.textContent = `${sum.loafs.length} 长帧 / ${sum.longTasks.length} 长任务 / ${sum.interactions.length} 慢交互`;
+      elements.dailyAnomalies.textContent = `${t.loafs ?? sum.loafs.length} 长帧 / ${t.longTasks ?? sum.longTasks.length} 长任务 / ${t.interactions ?? sum.interactions.length} 慢交互`;
       const topScript = sum.scriptRank[0];
       const topEv = sum.eventRank[0];
       const hfParts = [];
-      if (topScript) hfParts.push(`${topScript.shortPath.split("/").pop()}(${topScript.count}次)`);
+      if (topScript) hfParts.push(`${friendlySourceForUser(topScript.shortPath, topScript.label)}(${topScript.count}次)`);
       if (topEv) hfParts.push(`${topEv.name}(${topEv.count}次)`);
       elements.dailyHighFreq.textContent = hfParts.length ? hfParts.join(" · ") : "暂无明显高频";
-      elements.dailyErrors.textContent = `${sum.errors.length} 错 · CLS ${sum.clsTotal}`;
+      elements.dailyErrors.textContent = `${t.errors ?? sum.errors.length} 错 (${sum.errorGroupRank?.length || 0} 类) · CLS ${sum.clsTotal}`;
       elements.dailyOverhead.textContent = `累计 ${sum.selfOverhead.totalMs} ms (${sum.selfOverhead.callbacks} 次回调)`;
+    }
+
+    function aggregateDailyByExtension(scriptRank) {
+      const byExt = new Map();
+      (scriptRank || []).forEach((s) => {
+        const extName = friendlySourceForUser(s.shortPath, s.label);
+        let cur = byExt.get(extName);
+        if (!cur) {
+          cur = { name: extName, count: 0, totalMs: 0, maxMs: 0, forcedLayoutMs: 0, files: [] };
+          byExt.set(extName, cur);
+        }
+        cur.count += s.count;
+        cur.totalMs += s.totalMs;
+        if (s.maxMs > cur.maxMs) cur.maxMs = s.maxMs;
+        cur.forcedLayoutMs += s.forcedLayoutMs || 0;
+        cur.files.push(s);
+      });
+      return [...byExt.values()].sort((a, b) => b.totalMs - a.totalMs);
     }
 
     function createDailyUserReport() {
       const mon = getMonitor();
       if (!mon) return "日常监听模块未初始化。";
       const sum = mon.getSummary();
+      const t = sum.totals || {};
+      const extTotals = aggregateDailyByExtension(sum.scriptRank);
+      const errGroups = sum.errorGroupRank || [];
       const lines = [
-        "【性能检测 · 日常全天监听报告（通俗版）】",
+        "【性能检测 · 日常全天监听报告（用户速览）】",
         `生成时间：${new Date().toLocaleString("zh-CN")} | 已持续监听：${formatUptime(sum.uptimeMs)}（状态：${sum.enabled ? "运行中" : "已暂停"}）`,
         "",
-        "一、卡顿与异常总览",
-        `· 画面明显掉帧/卡顿：${sum.loafs.length} 次（其中浏览器未说明来源 ${sum.unattributedLoafCount} 次）`,
-        `· 界面短暂卡住不动：${sum.longTasks.length} 次`,
-        `· 点按钮或打字慢半拍：${sum.interactions.length} 次`,
-        `· 画面突然错位跳动：${sum.layoutShifts.length} 次`,
-        `· 网页报错或图片/文件加载失败：${sum.errors.length} 次`,
+        "一、真实累计卡顿与异常总览（全程真实计数，不受缓冲截断影响）",
+        `· 画面明显掉帧/卡顿：真实累计 ${t.loafs ?? sum.loafs.length} 次（其中浏览器未说明来源 ${sum.unattributedLoafCount} 次；明细保留最近 ${sum.loafs.length} 条）`,
+        `· 界面短暂卡住不动：真实累计 ${t.longTasks ?? sum.longTasks.length} 次（明细保留最近 ${sum.longTasks.length} 条）`,
+        `· 点按钮或打字慢半拍：真实累计 ${t.interactions ?? sum.interactions.length} 次（明细保留最近 ${sum.interactions.length} 条）`,
+        `· 画面突然错位跳动：真实累计 ${t.layoutShifts ?? sum.layoutShifts.length} 次（累计偏移 CLS ${sum.clsTotal}）`,
+        `· 网页报错或资源加载失败：真实累计 ${t.errors ?? sum.errors.length} 次（归并后共 ${errGroups.length} 种不同错误）`,
       ];
-      lines.push("", "二、最常导致卡顿的扩展/来源排行（名称与酒馆扩展页显示一致）");
-      if (!sum.scriptRank.length) lines.push("暂未捕获到明确来源的卡顿。");
-      else sum.scriptRank.slice(0, 10).forEach((s, i) => {
-        const friendly = friendlySourceForUser(s.shortPath, s.label);
-        lines.push(`${i + 1}. ${friendly}：卡顿 ${s.count} 次，累计耗时 ${s.totalMs} ms，最长单次 ${s.maxMs} ms`);
+
+      lines.push("", "二、扩展卡顿总账排行（按前端原样名称合并统计）");
+      if (!extTotals.length) lines.push("暂未捕获到明确来源的卡顿。");
+      else extTotals.slice(0, 10).forEach((ext, i) => {
+        lines.push(`${i + 1}. ${ext.name}：卡顿 ${ext.count} 次，累计耗时 ${formatDuration(ext.totalMs)}，最长单次 ${formatDuration(ext.maxMs)}`);
       });
 
-      lines.push("", "三、高频酒馆事件 Top");
-      if (!sum.eventRank.length) lines.push("暂未记录到酒馆事件。");
-      else sum.eventRank.slice(0, 10).forEach((e, i) => {
-        lines.push(`${i + 1}. ${e.name}：触发 ${e.count} 次，平均 ${e.avgMs} ms，最慢 ${e.maxTotalMs} ms`);
-      });
+      if (errGroups.length) {
+        lines.push("", "三、去重聚合报错 Top（相同错误已合并计数）");
+        errGroups.slice(0, 6).forEach((g, i) => {
+          const srcName = friendlySourceForUser(g.source, g.categoryLabel);
+          lines.push(`${i + 1}. ${srcName} (${g.source}${g.line ? ":" + g.line : ""}) -> ${g.message}【共发生 ${g.count} 次】`);
+        });
+      }
 
-      if (sum.repeatResources.length) {
-        lines.push("", "四、高频重复或异常资源 Top");
-        sum.repeatResources.slice(0, 10).forEach((r, i) => {
-          lines.push(`${i + 1}. [${r.label}] ${r.url}：请求 ${r.count} 次，最慢 ${r.maxMs} ms${r.statusErrorCount ? `，失败 ${r.statusErrorCount} 次` : ""}`);
-        });
+      if (sum.snapshots.length) {
+        const first = sum.snapshots[0];
+        const last = sum.snapshots[sum.snapshots.length - 1];
+        const peakDom = Math.max(...sum.snapshots.map((s) => s.domCount || 0));
+        const memList = sum.snapshots.map((s) => s.memUsedMB).filter((v) => v != null);
+        const peakMem = memList.length ? Math.max(...memList) : null;
+        lines.push("", "四、页面内存与节点趋势");
+        lines.push(`· 页面节点：起始 ${first.domCount} → 峰值 ${peakDom} → 当前 ${last.domCount}`);
+        if (first.memUsedMB != null && last.memUsedMB != null) {
+          lines.push(`· JS 堆内存：起始 ${first.memUsedMB} MB → 峰值 ${peakMem} MB → 当前 ${last.memUsedMB} MB（上限 ${last.memLimitMB} MB）`);
+        }
       }
-      if (sum.errors.length) {
-        lines.push("", "五、报错与资源加载失败（最近 10 条）");
-        sum.errors.slice(-10).forEach((er, i) => {
-          lines.push(`${i + 1}. [${er.kind}] ${er.source} -> ${er.message}`);
-        });
-      }
-      lines.push("", "六、监控器自身开销与盲区", `监控器自身累计耗时 ${sum.selfOverhead.totalMs} ms（${sum.selfOverhead.callbacks} 次回调，单次最长 ${sum.selfOverhead.maxMs} ms）。`);
-      lines.push(...formatCapabilitiesLines(sum.capabilities));
+      lines.push("", `监控器自身开销：累计 ${sum.selfOverhead.totalMs} ms（${sum.selfOverhead.callbacks} 次回调，单次最长 ${sum.selfOverhead.maxMs} ms）。`);
       return lines.join("\n");
     }
 
@@ -2012,113 +2047,158 @@
       const mon = getMonitor();
       if (!mon) return "日常监听模块未初始化。";
       const sum = mon.getSummary();
+      const t = sum.totals || {};
+      const droppedTotal = (t.droppedLoafs || 0) + (t.droppedLongTasks || 0) + (t.droppedInteractions || 0) + (t.droppedErrors || 0);
+      const completeness = buildCompletenessChecklist({
+        caps: sum.capabilities,
+        hasEvents: true,
+        hasDom: false,
+        hasFetch: false,
+        hasTimers: false,
+        hasLowLevel: false,
+        hasStorage: Boolean(state.storageDiag),
+        hasPreBuffer: false,
+        hasTailBuffer: false,
+        droppedTotal,
+      });
+      const compScore = computeCompletenessScore(completeness);
+      const extTotals = aggregateDailyByExtension(sum.scriptRank);
+      const errGroups = sum.errorGroupRank || [];
+
       const lines = [
         ...buildAiPromptHeader("日常全天监听"),
-        "【性能检测 · 日常全天监听报告（AI 详细版）】",
+        "【性能检测 · 日常全天监听完整实测日志】",
         `生成时间：${new Date().toLocaleString("zh-CN")} | 监听起始：${new Date(sum.startedAt).toLocaleString("zh-CN")} | 持续：${formatUptime(sum.uptimeMs)}`,
         `浏览器：${getBrowser()} | 逻辑处理器：${navigator.hardwareConcurrency || "未知"} 线程 | 前后台切换：${sum.visibilityEvents.length} 次`,
         ...formatCapabilitiesLines(sum.capabilities),
         `监控器自身开销：callbacks=${sum.selfOverhead.callbacks}, totalMs=${sum.selfOverhead.totalMs}ms, maxMs=${sum.selfOverhead.maxMs}ms`,
         "",
-        "一、异常汇总",
-        `LoAF=${sum.loafs.length}（无法归因=${sum.unattributedLoafCount}次/${sum.unattributedLoafMs}ms） | LongTasks=${sum.longTasks.length} | EventTiming(>=40ms)=${sum.interactions.length} | LayoutShift=${sum.layoutShifts.length}(CLS=${sum.clsTotal}) | Errors=${sum.errors.length}`,
-        "",
-        "二、高频/高耗时卡顿脚本排行（五分类：酒馆核心/官方扩展/第三方扩展/外部/无法归因）",
+        `一、采集完整度评分（${compScore}%）与真实计数/截断统计`,
+        `真实累计：LoAF=${t.loafs ?? sum.loafs.length}(保留${sum.loafs.length}/丢弃${t.droppedLoafs || 0}, 无法归因=${sum.unattributedLoafCount}次/${sum.unattributedLoafMs}ms) | LongTasks=${t.longTasks ?? sum.longTasks.length}(保留${sum.longTasks.length}/丢弃${t.droppedLongTasks || 0}) | EventTiming=${t.interactions ?? sum.interactions.length}(保留${sum.interactions.length}/丢弃${t.droppedInteractions || 0}) | LayoutShift=${t.layoutShifts ?? sum.layoutShifts.length}(CLS=${sum.clsTotal}) | Errors=${t.errors ?? sum.errors.length}(归并${errGroups.length}类/丢弃${t.droppedErrors || 0})`,
       ];
-      if (!sum.scriptRank.length) lines.push("无归因脚本记录。");
-      else sum.scriptRank.slice(0, 20).forEach((s, i) => {
-        const fns = s.fnSamples.length ? ` fn=[${s.fnSamples.join(",")}]` : "";
-        const fl = s.forcedLayoutMs ? ` forcedLayout=${s.forcedLayoutMs}ms` : "";
-        lines.push(`  #${i + 1} [${s.label}] ${s.shortPath} | count=${s.count}, total=${s.totalMs}ms, avg=${s.avgMs}ms, max=${s.maxMs}ms${fl}${fns}`);
-      });
+      completeness.forEach((c) => lines.push(`  · ${c.item}：${c.status}`));
 
-      lines.push("", "三、高频酒馆事件排行（按触发次数）");
-      if (!sum.eventRank.length) lines.push("无事件记录。");
-      else sum.eventRank.slice(0, 20).forEach((e, i) => {
-        lines.push(`  #${i + 1} ${e.name} | count=${e.count}, avg=${e.avgMs}ms, max=${e.maxTotalMs}ms`);
-      });
-
-      lines.push("", "四、最慢酒馆事件排行（按单次最大分发耗时）");
-      sum.slowEventRank.slice(0, 12).forEach((e, i) => {
-        lines.push(`  #${i + 1} ${e.name} | max=${e.maxTotalMs}ms, avg=${e.avgMs}ms, count=${e.count}`);
-      });
-
-      lines.push("", "五、异常长动画帧明细（最近 25 条，含同期酒馆事件关联与无法归因条目）");
-      if (!sum.loafs.length) lines.push("无 LoAF 记录。");
-      else sum.loafs.slice(-25).forEach((lf, i) => {
-        const nearby = mon.findNearbyEvents(lf.startTime);
-        const scDesc = lf.scripts.length
-          ? lf.scripts.slice(0, 3).map((s) => `[${s.categoryLabel}]${s.shortPath}${s.fn ? "#" + s.fn : ""}(${s.duration}ms${s.invokerType ? "," + s.invokerType : ""})`).join(" | ")
-          : "无法归因（浏览器未暴露脚本）";
-        lines.push(`  #${i + 1} @+${(lf.startTime / 1000).toFixed(2)}s dur=${lf.duration}ms block=${lf.blockingDuration}ms render=${lf.renderMs}ms layout=${lf.styleAndLayoutMs}ms -> ${scDesc}${nearby.length ? ` | 同期事件: ${nearby.join(", ")}` : ""}`);
-      });
-
-      if (sum.interactions.length) {
-        lines.push("", "六、慢交互明细（Event Timing ≥40ms，最近 20 条）");
-        sum.interactions.slice(-20).forEach((it, i) => {
-          const nearby = mon.findNearbyEvents(it.startTime);
-          lines.push(`  #${i + 1} @+${(it.startTime / 1000).toFixed(2)}s [${it.name}] total=${it.duration}ms (delay=${it.inputDelayMs}ms, proc=${it.processingMs}ms) target=${it.target || "(未知)"}${nearby.length ? ` | 同期事件: ${nearby.join(", ")}` : ""}`);
+      lines.push("", "二、两层卡顿来源排行（第一层：扩展总账；第二层：具体文件与函数明细）");
+      if (!extTotals.length) lines.push("无归因脚本记录。");
+      else extTotals.slice(0, 15).forEach((ext, i) => {
+        lines.push(`  #${i + 1} ${ext.name} | 总计 ${ext.count} 次, 累计 ${ext.totalMs}ms, 单次最长 ${ext.maxMs}ms${ext.forcedLayoutMs ? `, LoAF强制布局累计 ${ext.forcedLayoutMs}ms` : ""}`);
+        ext.files.slice(0, 5).forEach((f) => {
+          const fns = f.fnSamples?.length ? ` fn=[${f.fnSamples.join(",")}]` : "";
+          const fl = f.forcedLayoutMs ? ` forcedLayout=${f.forcedLayoutMs}ms` : "";
+          lines.push(`     ├─ ${f.shortPath} | count=${f.count}, total=${f.totalMs}ms, avg=${f.avgMs}ms, max=${f.maxMs}ms${fl}${fns}`);
         });
+      });
+
+      lines.push("", "三、全程 Top 15 最严重卡顿事件（不被环形缓冲挤掉，含同期酒馆事件与内存）");
+      const topLoafs = sum.topLoafs?.length ? sum.topLoafs : sum.loafs.slice().sort((a, b) => b.duration - a.duration).slice(0, 15);
+      if (!topLoafs.length) lines.push("无 LoAF 卡顿记录。");
+      else topLoafs.forEach((lf, i) => {
+        const nearby = lf.nearbyEvents?.length ? lf.nearbyEvents : mon.findNearbyEvents(lf.startTime);
+        const scDesc = lf.scripts?.length
+          ? lf.scripts.slice(0, 3).map((s) => `${detailedSourceForAi(s.url || s.shortPath)}${s.fn ? "#" + s.fn : ""}(${s.duration}ms${s.forcedLayoutMs ? `,强制布局${s.forcedLayoutMs}ms` : ""}${s.invokerType ? "," + s.invokerType : ""})`).join(" | ")
+          : "无法归因（浏览器未暴露脚本）";
+        const timeStr = lf.at ? new Date(lf.at).toLocaleTimeString("zh-CN", { hour12: false }) : `@+${(lf.startTime / 1000).toFixed(2)}s`;
+        lines.push(`  #${i + 1} [${timeStr}] 总${lf.duration}ms (阻塞${lf.blockingDuration}ms, 渲染${lf.renderMs}ms, 布局${lf.styleAndLayoutMs}ms)${lf.memUsedMB ? ` [堆${lf.memUsedMB}MB]` : ""} -> ${scDesc}${nearby.length ? ` | 同期事件: ${nearby.join(", ")}` : ""}`);
+      });
+
+      lines.push("", "四、慢交互明细（Event Timing ≥40ms，三段拆解：输入排队 + 处理 + 渲染等待）");
+      if (!sum.interactions.length) lines.push("无慢交互记录。");
+      else sum.interactions.slice(-20).forEach((it, i) => {
+        const nearby = mon.findNearbyEvents(it.startTime);
+        const timeStr = it.at ? new Date(it.at).toLocaleTimeString("zh-CN", { hour12: false }) : `@+${(it.startTime / 1000).toFixed(2)}s`;
+        lines.push(`  #${i + 1} [${timeStr}] [${it.name}] 总${it.duration}ms (排队${it.inputDelayMs}ms + 处理${it.processingMs}ms + 绘制等待${it.renderWaitMs ?? 0}ms) 目标=${it.target || "(未知)"}${nearby.length ? ` | 同期事件: ${nearby.join(", ")}` : ""}`);
+      });
+
+      lines.push("", "五、酒馆事件排行（高频 Top 15 + 最慢 Top 10）");
+      if (!sum.eventRank.length) lines.push("无事件记录。");
+      else {
+        lines.push("  [高频事件]");
+        sum.eventRank.slice(0, 15).forEach((e, i) => lines.push(`    #${i + 1} ${e.name} | count=${e.count}, avg=${e.avgMs}ms, max=${e.maxTotalMs}ms`));
+        lines.push("  [最慢事件]");
+        sum.slowEventRank.slice(0, 10).forEach((e, i) => lines.push(`    #${i + 1} ${e.name} | max=${e.maxTotalMs}ms, avg=${e.avgMs}ms, count=${e.count}`));
       }
 
       if (sum.repeatResources.length) {
-        lines.push("", "七、高频重复 / 慢速 / 异常资源（Top 20）");
-        sum.repeatResources.slice(0, 20).forEach((r, i) => {
-          lines.push(`  #${i + 1} [${r.label}] ${r.url} | count=${r.count}, max=${r.maxMs}ms, avg=${Math.round(r.totalMs / r.count)}ms${r.statusErrorCount ? `, errStatus=${r.statusErrorCount}` : ""}`);
+        lines.push("", "六、高频重复 / 慢速 / 异常资源 Top 15");
+        sum.repeatResources.slice(0, 15).forEach((r, i) => {
+          lines.push(`  #${i + 1} ${detailedSourceForAi(r.url, r.label)} | count=${r.count}, max=${r.maxMs}ms, avg=${Math.round(r.totalMs / r.count)}ms${r.statusErrorCount ? `, errStatus=${r.statusErrorCount}` : ""}`);
         });
       }
 
-      if (sum.errors.length) {
-        lines.push("", "八、JS 报错 / 未捕获 Promise / 资源加载失败（最近 25 条）");
-        sum.errors.slice(-25).forEach((er, i) => {
-          lines.push(`  #${i + 1} @+${(er.perfAt / 1000).toFixed(2)}s [${er.kind}] (${er.categoryLabel}) ${er.source}${er.line ? ":" + er.line : ""} -> ${er.message}`);
-        });
-      }
+      lines.push("", `七、报错指纹聚合排行（共 ${t.errors ?? sum.errors.length} 次，归并为 ${errGroups.length} 类）`);
+      if (!errGroups.length) lines.push("无 JS 报错或资源加载失败记录。");
+      else errGroups.slice(0, 20).forEach((g, i) => {
+        const fStr = new Date(g.firstAt).toLocaleTimeString("zh-CN", { hour12: false });
+        const lStr = new Date(g.lastAt).toLocaleTimeString("zh-CN", { hour12: false });
+        lines.push(`  #${i + 1} [${g.kind}] ×${g.count}次 (${fStr} ~ ${lStr}) | ${detailedSourceForAi(g.source, g.categoryLabel)}${g.line ? ":" + g.line : ""} -> ${g.message}${g.nearbyEvents?.length ? ` | 同期事件: ${g.nearbyEvents.join(", ")}` : ""}`);
+      });
 
       if (sum.snapshots.length) {
         const first = sum.snapshots[0];
         const last = sum.snapshots[sum.snapshots.length - 1];
-        lines.push("", "九、内存与 DOM 节点趋势");
-        lines.push(`  采样点数：${sum.snapshots.length}（每 30 秒采样一次）`);
-        lines.push(`  DOM 节点：${first.domCount} → ${last.domCount}（聊天楼层 ${first.mesCount} → ${last.mesCount}）`);
+        const peakDom = Math.max(...sum.snapshots.map((s) => s.domCount || 0));
+        const memList = sum.snapshots.map((s) => s.memUsedMB).filter((v) => v != null);
+        const peakMem = memList.length ? Math.max(...memList) : null;
+        lines.push("", "八、内存与 DOM 节点趋势（每 30 秒采样一次）");
+        lines.push(`  采样点数：${sum.snapshots.length} | 起始 ${new Date(first.at).toLocaleTimeString("zh-CN", { hour12: false })} → 结束 ${new Date(last.at).toLocaleTimeString("zh-CN", { hour12: false })}`);
+        lines.push(`  DOM 节点：起始 ${first.domCount} → 峰值 ${peakDom} → 当前 ${last.domCount}（聊天楼层 ${first.mesCount} → ${last.mesCount}）`);
         if (first.memUsedMB != null && last.memUsedMB != null) {
-          lines.push(`  JS 堆内存：${first.memUsedMB} MB → ${last.memUsedMB} MB（上限 ${last.memLimitMB} MB，注：为整页内存，不可直接归因给单一扩展）`);
+          lines.push(`  JS 堆内存：起始 ${first.memUsedMB} MB → 峰值 ${peakMem} MB → 当前 ${last.memUsedMB} MB（上限 ${last.memLimitMB} MB；整页内存不可归因给单一扩展）`);
         } else {
           lines.push("  JS 堆内存：当前浏览器未提供 performance.memory");
         }
       }
 
-      lines.push("", "十、归因置信度原则", "已确认：直接由浏览器归因脚本或事件监听测得；高度疑似：多项独立探针在同时间窗一致；可能相关：仅存在时间重合；无法归因：未获取到脚本来源或位于浏览器盲区。");
+      if (state.storageDiag) {
+        const st = state.storageDiag;
+        lines.push("", "九、本地存储与缓存体检（只读，不含聊天正文；HTTP 磁盘缓存大小网页无法直接读取）");
+        lines.push(`  浏览器存储配额：已用 ${st.usageMB ?? "未知"} MB / 配额 ${st.quotaMB ?? "未知"} MB${st.usagePercent != null ? ` (${st.usagePercent}%)` : ""}`);
+        lines.push(`  localStorage：${st.localStorageKeys} 个键，约 ${st.localStorageKB} KB${st.localStorageTopKeys?.length ? ` | 最大键: ${st.localStorageTopKeys.map((k) => `${k.key}(${k.kb}KB)`).join(", ")}` : ""}`);
+        lines.push(`  Cache Storage：${st.cacheStorageCount ?? "不支持"} 个缓存库 (${st.cacheStorageEntries ?? "?"} 条) | IndexedDB 数据库：${st.indexedDbNames ? st.indexedDbNames.join(", ") || "无" : "浏览器未提供列表"}`);
+      }
+
       return lines.join("\n");
     }
 
-    function openDailyReport() {
+    function buildUnifiedDailyReport() {
+      return `${createDailyUserReport()}\n\n${createDailyAiReport()}`;
+    }
+
+    async function openDailyReport() {
+      await collectStorageDiagnostics();
+      const fullText = buildUnifiedDailyReport();
       const rec = {
         type: "日常全天监听",
         createdAt: new Date().toLocaleString("zh-CN"),
-        userText: createDailyUserReport(),
-        aiText: createDailyAiReport(),
+        text: fullText,
+        userText: fullText,
+        aiText: fullText,
       };
       openReport(rec);
     }
 
     async function copyDailyReport() {
-      const text = state.reportTab === "ai" ? createDailyAiReport() : createDailyUserReport();
-      await copyText(text);
+      await collectStorageDiagnostics();
+      await copyText(buildUnifiedDailyReport());
     }
 
-    function saveDailySnapshot() {
+    async function saveDailySnapshot() {
       const mon = getMonitor();
       if (!mon) { toast("日常监听未就绪"); return; }
+      await collectStorageDiagnostics();
       const sum = mon.getSummary();
+      const t = sum.totals || {};
+      const fullText = buildUnifiedDailyReport();
       addRecord({
         type: "日常监听快照",
         title: `日常监听快照 · ${formatUptime(sum.uptimeMs)}`,
-        summary: `LoAF ${sum.loafs.length} 次，长任务 ${sum.longTasks.length} 次，慢交互 ${sum.interactions.length} 次，报错 ${sum.errors.length} 次`,
-        userText: createDailyUserReport(),
-        aiText: createDailyAiReport(),
+        summary: `真实累计：LoAF ${t.loafs ?? sum.loafs.length} 次，长任务 ${t.longTasks ?? sum.longTasks.length} 次，慢交互 ${t.interactions ?? sum.interactions.length} 次，报错 ${t.errors ?? sum.errors.length} 次 (${sum.errorGroupRank?.length || 0} 类)`,
+        data: { ...sum, storageDiag: state.storageDiag },
+        text: fullText,
+        userText: fullText,
+        aiText: fullText,
       });
-      toast("日常监听快照已保存到检测记录");
+      toast("日常监听完整快照已保存到检测记录");
     }
 
     function toggleDailyMonitor() {
@@ -3224,13 +3304,15 @@
       updateCardUI();
       const phaseText = [phases.a != null ? `读盘 ${formatDuration(phases.a)}` : "", phases.b != null ? `监听 ${formatDuration(phases.b)}` : "", phases.c != null ? `绘制 ${formatDuration(phases.c)}` : ""].filter(Boolean).join(" · ");
       const slowText = slowListeners.length ? `；最慢监听：${slowListeners[0].friendlyName || slowListeners[0].name} ${slowListeners[0].totalMs} ms` : "";
+      const fullCardText = `${createCardUserReport(card.lastResult)}\n\n${createCardAiReport(card.lastResult)}`;
       addRecord({
         type: "打开聊天",
         title: `打开聊天 · ${card.lastResult.name}`,
         summary: `${formatDuration(duration)}${phaseText ? `（${phaseText}）` : ""}${slowText}${source !== "首帧绘制与DOM稳定" ? `；来源：${source}` : ""}`,
         data: card.lastResult,
-        userText: createCardUserReport(card.lastResult),
-        aiText: createCardAiReport(card.lastResult),
+        text: fullCardText,
+        userText: fullCardText,
+        aiText: fullCardText,
       });
       toast(`打开聊天 ${formatDuration(duration)}（首帧画面已渲染）`);
     }
@@ -3264,7 +3346,7 @@
     }
     function recordText(record) {
       if (!record) return currentReportText();
-      return state.reportTab === "ai" ? (record.aiText || record.userText || "") : (record.userText || record.aiText || "");
+      return record.text || record.aiText || record.userText || "";
     }
     function renderRecords() {
       const list = elements.recordList;
@@ -3297,12 +3379,9 @@
         const view = document.createElement("button");
         view.type = "button"; view.textContent = "查看";
         view.addEventListener("click", () => openReport(record));
-        const copyUser = document.createElement("button");
-        copyUser.type = "button"; copyUser.textContent = "复制通俗版";
-        copyUser.addEventListener("click", () => void copyText(record.userText || record.aiText || ""));
-        const copyAi = document.createElement("button");
-        copyAi.type = "button"; copyAi.textContent = "复制AI版";
-        copyAi.addEventListener("click", () => void copyText(record.aiText || record.userText || ""));
+        const copyAll = document.createElement("button");
+        copyAll.type = "button"; copyAll.textContent = "复制";
+        copyAll.addEventListener("click", () => void copyText(recordText(record)));
         const del = document.createElement("button");
         del.type = "button"; del.textContent = "删除";
         del.addEventListener("click", () => {
@@ -3313,7 +3392,7 @@
           if (state.viewRecord?.id === record.id) closeReport();
           toast("记录已删除");
         });
-        actions.append(view, copyUser, copyAi, del);
+        actions.append(view, copyAll, del);
 
         wrap.append(head, summary, actions);
         return wrap;
@@ -3672,20 +3751,17 @@
     }
     function currentReportText() {
       if (state.viewRecord) return recordText(state.viewRecord);
-      return state.reportTab === "ai" ? createReport() : createUserReport();
+      return `${createUserReport()}\n\n${buildAiPromptHeader("综合性能诊断").join("\n")}${createReport()}`;
     }
     function renderReport() {
       elements.reportPreview.textContent = currentReportText();
-      elements.reportTabUser.classList.toggle("active", state.reportTab === "user");
-      elements.reportTabAi.classList.toggle("active", state.reportTab === "ai");
       if (elements.reportStamp) {
         elements.reportStamp.hidden = false;
         elements.reportStamp.textContent = state.viewRecord
-          ? `${state.viewRecord.type || "检测"} · ${state.viewRecord.createdAt || ""}`
+          ? `${state.viewRecord.type || "检测"} · ${state.viewRecord.createdAt || ""}（用户速览 + AI指令 + 完整日志）`
           : `实时汇总 · 生成于 ${new Date().toLocaleString("zh-CN")}`;
       }
     }
-    function setReportTab(tab) { state.reportTab = tab; renderReport(); }
     function openReport(record = null) {
       state.viewRecord = record || null;
       renderReport();
@@ -3718,7 +3794,7 @@
       const packet = {
         manifest: {
           tool: "Perf-Check (SillyTavern Deep Trace Profiler)",
-          version: "1.0.0-dev.11",
+          version: "1.0.0-dev.12",
           exportedAt: new Date().toISOString(),
           reportType: rec?.type || "实时汇总",
         },
@@ -3745,17 +3821,10 @@
           hasTailBuffer: Boolean(rec?.data?.tailBuffer),
         }),
         storage: rec?.data?.storageDiag || state.storageDiag || null,
-        nativeBridge: {
-          connected: nativeBridge.connected,
-          metrics: rec?.data?.nativeMetrics || nativeBridge.lastMetrics || null,
-        },
         selfOverhead: mon?.getSummary?.()?.selfOverhead || null,
         recordSummary: rec ? { id: rec.id, type: rec.type, title: rec.title, createdAt: rec.createdAt, summary: rec.summary } : null,
         data: rec?.data || mon?.getSummary?.() || null,
-        textReports: {
-          user: rec?.userText || createUserReport(),
-          ai: rec?.aiText || createReport(),
-        },
+        fullReportText: currentReportText(),
       };
       const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
       const blob = new Blob([JSON.stringify(packet, null, 2)], { type: "application/json;charset=utf-8" });
@@ -4185,8 +4254,6 @@
     document.getElementById("pcTimerCancel").addEventListener("click", () => cancelCardTiming(true));
     document.getElementById("pcTimerExpand").addEventListener("click", openPanel);
     elements.startupTestButton.addEventListener("click", startStartupTest);
-    elements.reportTabUser.addEventListener("click", () => setReportTab("user"));
-    elements.reportTabAi.addEventListener("click", () => setReportTab("ai"));
     elements.viewReportButton.addEventListener("click", () => openReport(null));
     elements.closeReportButton.addEventListener("click", closeReport);
     elements.reportLayer.addEventListener("click", (event) => { if (event.target === elements.reportLayer) closeReport(); });

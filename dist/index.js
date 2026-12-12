@@ -228,11 +228,24 @@ function createAlwaysOnMonitor() {
     startedAt: Date.now(),
     startedPerf: performance.now(),
     loafs: [],
+    topLoafs: [], // 全程保留 Top 15 最严重卡顿事件，不被环形缓冲挤掉
     longTasks: [],
     interactions: [],
     layoutShifts: [],
     clsTotal: 0,
     errors: [],
+    errorGroups: new Map(), // fingerprint -> { kind, source, line, message, categoryLabel, count, firstAt, lastAt, nearbyEvents: Set }
+    totals: {
+      loafs: 0,
+      longTasks: 0,
+      interactions: 0,
+      layoutShifts: 0,
+      errors: 0,
+      droppedLoafs: 0,
+      droppedLongTasks: 0,
+      droppedInteractions: 0,
+      droppedErrors: 0,
+    },
     visibilityEvents: [],
     snapshots: [],
     eventTimeline: [],
@@ -264,7 +277,22 @@ function createAlwaysOnMonitor() {
   }
 
   function recordLoaf(parsed) {
+    state.totals.loafs += 1;
+    if (state.loafs.length >= 150) state.totals.droppedLoafs += 1;
     pushRing(state.loafs, parsed, 150);
+
+    // 维护全程 Top 15 最严重卡顿（附同期酒馆事件与内存快照）
+    const enriched = {
+      ...parsed,
+      nearbyEvents: findNearbyEvents(parsed.startTime, 600),
+      memUsedMB: performance?.memory ? Number((performance.memory.usedJSHeapSize / 1048576).toFixed(0)) : null,
+    };
+    if (state.topLoafs.length < 15 || enriched.duration > state.topLoafs[state.topLoafs.length - 1].duration) {
+      state.topLoafs.push(enriched);
+      state.topLoafs.sort((a, b) => b.duration - a.duration);
+      if (state.topLoafs.length > 15) state.topLoafs.pop();
+    }
+
     if (!parsed.scripts.length) {
       state.unattributedLoafCount += 1;
       state.unattributedLoafMs += parsed.duration;
@@ -299,17 +327,51 @@ function createAlwaysOnMonitor() {
 
   function recordError(kind, message, source = "", line = 0) {
     const cls = classifyScriptSource(source);
+    const nowAt = Date.now();
+    const perfAt = Math.round(performance.now());
+    const cleanMsg = String(message || "未知错误").slice(0, 180);
     const rec = {
-      at: Date.now(),
-      perfAt: Math.round(performance.now()),
+      at: nowAt,
+      perfAt,
       kind,
-      message: String(message || "未知错误").slice(0, 180),
+      message: cleanMsg,
       source: cls.shortPath,
       category: cls.category,
       categoryLabel: cls.label,
       line: Number(line || 0),
     };
+    state.totals.errors += 1;
+    if (state.errors.length >= 100) state.totals.droppedErrors += 1;
     pushRing(state.errors, rec, 100);
+
+    // 按 (kind + source + line + message) 指纹聚合去重，保留首次/最后发生时间与次数
+    const fp = `${kind}|${cls.shortPath}|${rec.line}|${cleanMsg}`;
+    let grp = state.errorGroups.get(fp);
+    if (!grp) {
+      if (state.errorGroups.size < 120) {
+        grp = {
+          kind,
+          source: cls.shortPath,
+          line: rec.line,
+          message: cleanMsg,
+          category: cls.category,
+          categoryLabel: cls.label,
+          count: 0,
+          firstAt: nowAt,
+          lastAt: nowAt,
+          nearbyEvents: new Set(),
+        };
+        state.errorGroups.set(fp, grp);
+      }
+    }
+    if (grp) {
+      grp.count += 1;
+      grp.lastAt = nowAt;
+      findNearbyEvents(perfAt, 800).forEach((ev) => {
+        if (grp.nearbyEvents.size < 4) grp.nearbyEvents.add(ev);
+      });
+    }
+
     if (STARTUP_ACTIVE && globalThis.__perfCheckStartupErrors.length < 60) {
       globalThis.__perfCheckStartupErrors.push(rec);
     }
@@ -566,6 +628,8 @@ function createAlwaysOnMonitor() {
               const a0 = entry.attribution?.[0];
               if (a0) attr = a0.containerId || a0.containerName || (a0.name && a0.name !== "unknown" ? a0.name : "");
             } catch { /* 忽略 */ }
+            state.totals.longTasks += 1;
+            if (state.longTasks.length >= 200) state.totals.droppedLongTasks += 1;
             pushRing(state.longTasks, {
               at: Date.now(),
               startTime: Math.round(entry.startTime),
@@ -606,6 +670,9 @@ function createAlwaysOnMonitor() {
             const inputDelayMs = entry.processingStart && entry.startTime
               ? Math.max(0, Math.round(entry.processingStart - entry.startTime))
               : 0;
+            const renderWaitMs = Math.max(0, Math.round((entry.duration || 0) - inputDelayMs - processingMs));
+            state.totals.interactions += 1;
+            if (state.interactions.length >= 150) state.totals.droppedInteractions += 1;
             pushRing(state.interactions, {
               at: Date.now(),
               startTime: Math.round(entry.startTime || 0),
@@ -613,6 +680,7 @@ function createAlwaysOnMonitor() {
               duration: Math.round(entry.duration || 0),
               inputDelayMs,
               processingMs,
+              renderWaitMs,
               target: describeElementBrief(entry.target),
             }, 150);
           }
@@ -632,6 +700,7 @@ function createAlwaysOnMonitor() {
             const val = Number(entry.value || 0);
             state.clsTotal += val;
             if (val >= 0.01) {
+              state.totals.layoutShifts += 1;
               const sources = Array.isArray(entry.sources)
                 ? entry.sources.slice(0, 2).map((s) => describeElementBrief(s?.node)).filter(Boolean)
                 : [];
@@ -752,11 +821,17 @@ function createAlwaysOnMonitor() {
     state.startedAt = Date.now();
     state.startedPerf = performance.now();
     state.loafs = [];
+    state.topLoafs = [];
     state.longTasks = [];
     state.interactions = [];
     state.layoutShifts = [];
     state.clsTotal = 0;
     state.errors = [];
+    state.errorGroups.clear();
+    state.totals = {
+      loafs: 0, longTasks: 0, interactions: 0, layoutShifts: 0, errors: 0,
+      droppedLoafs: 0, droppedLongTasks: 0, droppedInteractions: 0, droppedErrors: 0,
+    };
     state.visibilityEvents = [];
     state.snapshots = [];
     state.eventTimeline = [];
@@ -811,7 +886,11 @@ function createAlwaysOnMonitor() {
       .filter((r) => r.count >= 3 || r.maxMs >= 800 || r.statusErrorCount > 0)
       .sort((a, b) => (b.statusErrorCount - a.statusErrorCount) || (b.count - a.count) || (b.maxMs - a.maxMs));
 
-    const anomalyTotal = state.loafs.length + state.longTasks.length + state.interactions.length;
+    const errorGroupRank = [...state.errorGroups.values()]
+      .map((g) => ({ ...g, nearbyEvents: [...g.nearbyEvents] }))
+      .sort((a, b) => b.count - a.count);
+
+    const anomalyTotal = state.totals.loafs + state.totals.longTasks + state.totals.interactions;
 
     return {
       enabled: state.enabled,
@@ -819,12 +898,15 @@ function createAlwaysOnMonitor() {
       uptimeMs: Math.max(0, Math.round(performance.now() - state.startedPerf)),
       capabilities,
       anomalyTotal,
+      totals: { ...state.totals },
       loafs: state.loafs.slice(),
+      topLoafs: state.topLoafs.slice(),
       longTasks: state.longTasks.slice(),
       interactions: state.interactions.slice(),
       layoutShifts: state.layoutShifts.slice(),
       clsTotal: Number(state.clsTotal.toFixed(4)),
       errors: state.errors.slice(),
+      errorGroupRank,
       visibilityEvents: state.visibilityEvents.slice(),
       snapshots: state.snapshots.slice(),
       eventTimeline: state.eventTimeline.slice(),
