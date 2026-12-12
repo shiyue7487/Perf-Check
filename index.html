@@ -483,6 +483,20 @@
             </section>
 
             <section class="mv-card">
+              <div class="mv-card-head"><h2>静态风险扫描（脚本与正则）</h2><span class="mv-badge" id="staticBadge">按需扫描</span></div>
+              <div class="mv-timing-list">
+                <div class="mv-row"><span>已扫描脚本（运行中 / 未开启）</span><span id="staticScriptInfo">尚未扫描</span></div>
+                <div class="mv-row"><span>已扫描正则（高危回溯风险）</span><span id="staticRegexInfo">尚未扫描</span></div>
+                <div class="mv-row"><span>静态 × 运行态双重实锤</span><span id="staticCrossInfo">—</span></div>
+              </div>
+              <div class="pc-daily-actions">
+                <button class="mv-primary" id="staticScanButton" type="button">立即静态扫描</button>
+                <button class="mv-secondary" id="staticViewButton" type="button" disabled>查看扫描报告</button>
+              </div>
+              <p class="mv-button-note">点按钮才扫描，平时零开销；严格区分「运行中」与「未开启·开启前预检」，静态风险不等于实际卡顿，会自动与日常/切聊实测交叉核对。</p>
+            </section>
+
+            <section class="mv-card">
               <div class="mv-card-head"><h2>检测报告</h2></div>
               <div class="mv-report-summary" id="reportSummary">报告会汇总启动、打开聊天和流畅度数据。尚未进行流畅度自检也可以查看。</div>
               <div class="mv-report-actions"><button class="mv-secondary" id="viewReportButton" type="button">查看报告</button><button class="mv-secondary" id="downloadButton" type="button">下载 .txt</button></div>
@@ -729,6 +743,9 @@
       dailyHighFreq: byId("dailyHighFreq"), dailyErrors: byId("dailyErrors"), dailyOverhead: byId("dailyOverhead"),
       dailyViewButton: byId("dailyViewButton"), dailyCopyButton: byId("dailyCopyButton"),
       dailyToggleButton: byId("dailyToggleButton"), dailySaveButton: byId("dailySaveButton"), dailyClearButton: byId("dailyClearButton"),
+      staticBadge: byId("staticBadge"), staticScriptInfo: byId("staticScriptInfo"),
+      staticRegexInfo: byId("staticRegexInfo"), staticCrossInfo: byId("staticCrossInfo"),
+      staticScanButton: byId("staticScanButton"), staticViewButton: byId("staticViewButton"),
     };
 
     const state = {
@@ -750,6 +767,7 @@
         debug: [],
       },
       extNameMap: new Map(),
+      staticScanResult: null,
       tavernEvents: null, reportTab: "user", records: [], viewRecord: null,
       dailyUiTimer: 0,
     };
@@ -922,11 +940,25 @@
       const slow = Array.isArray(res.slowListeners) ? res.slowListeners[0] : null;
       const slowLabel = slow ? friendlySourceForUser(slow.sourcePath, slow.fnName || "未知监听") : "";
       const fullStartupText = `${createStartupUserReport(res)}\n\n${createStartupAiReport(res)}`;
+      const startupData = {
+        startupMs: res.startupMs,
+        domReady: res.domReady ?? state.startup.domReady,
+        loaded: res.loaded ?? state.startup.loaded,
+        startedAt: res.startedAt,
+        finishedAt: res.finishedAt,
+        capabilities: res.capabilities || getMonitor()?.capabilities || null,
+        events: res.events || [],
+        slowListeners: res.slowListeners || [],
+        longTasks: res.longTasks || [],
+        loaf: res.loaf || [],
+        errors: res.errors || [],
+        resources: collectExtensionResources(),
+      };
       addRecord({
         type: "启动检测",
         title: `启动检测 · ${formatDuration(res.startupMs)}`,
         summary: `APP_READY ${formatDuration(res.startupMs)}${ltList.length ? `；长任务 ${ltList.length} 次，累计 ${formatDuration(ltTotal)}` : ""}${slow ? `；最慢监听 ${slowLabel} ${slow.totalMs} ms` : ""}`,
-        data: { ms: res.startupMs },
+        data: startupData,
         text: fullStartupText,
         userText: fullStartupText,
         aiText: fullStartupText,
@@ -1503,6 +1535,13 @@
           "· 以前置 15 秒缓冲还原触发卡顿前的上下文，以录制期 L3 深度探针追踪执行过程，以尾部 1.2 秒缓冲确认恢复情况。",
           "· 找出最早出现异常的源头环节，而不是只看最后一个长帧；分析事件、函数、DOM、网络、定时器与 JSON.parse/IndexedDB 是否形成因果链，区分真正阻塞源与被拖累任务。",
         ],
+        "静态风险扫描": [
+          "",
+          "[静态风险扫描专属要求]",
+          "· 严格牢记：静态风险 ≠ 实际卡顿！未开启脚本仅作「开启前避坑预检」，严禁计入当前环境卡顿责任。",
+          "· 必须分开评估三个独立维度：① 静态代码风险 ② 运行态实际负担 ③ 静态×实测交叉结论；优先处理【静态+实测双重实锤】的对象。",
+          "· 对于 CSS 特效（如 backdrop-filter）和普通短间隔定时器，必须结合运行态帧率与长帧数据判断，不得仅因声明存在就直接定责。",
+        ],
       };
 
       return [
@@ -1955,7 +1994,457 @@
       updateReportSummary();
     }
 
-    // ---------- 日常全天监听（L0 + L1 + 轻量 L2 黑匣子） ----------
+    // ---------- 静态风险扫描引擎（酒馆助手脚本 + 正则回溯 + 与运行态自动交叉验证） ----------
+    function extractCompactStack(stack, maxFrames = 4) {
+      const lines = String(stack || "").split(/\r?\n/);
+      const out = [];
+      for (const raw of lines) {
+        const line = raw.trim();
+        if (!line || line === "Error") continue;
+        if (/Perf-Check|eventemitter\.js|\/scripts\/events\.js|turbo-suite\.js|about:srcdoc/i.test(line)) continue;
+        const m = line.match(/((?:\/scripts\/|https?:\/\/[^/\s]+\/scripts\/)[^)\s:"']+\.(?:js|mjs)):(\d+):(\d+)/);
+        if (m) {
+          const clean = m[1].replace(/^https?:\/\/[^/]+/, "");
+          out.push(`${clean}:${m[2]}`);
+          if (out.length >= maxFrames) break;
+        }
+      }
+      return out;
+    }
+
+    function checkRegexCatastrophicRisk(patternRaw) {
+      const pattern = String(patternRaw || "").trim();
+      if (!pattern) return [];
+      // 剥离 /.../flags 外壳
+      let body = pattern;
+      const slashM = pattern.match(/^\/([\s\S]+)\/[gimsuyd]*$/);
+      if (slashM) body = slashM[1];
+      const reasons = [];
+      if (/\([^)]*[*+][^)]*\)\s*[*+{]/.test(body)) reasons.push("嵌套量词（高危灾难性回溯风险，如 (.+)+ / (.*)*）");
+      if (/\([^)]*\|[^)]*\)\s*[*+{]/.test(body) && /[*+?]/.test(body)) reasons.push("重复分支交替（可能触发指数级回溯）");
+      if (/(?:\.\*|\.\+)[\s\S]{0,12}(?:\.\*|\.\+)[\s\S]{0,12}(?:\.\*|\.\+)/.test(body)) reasons.push("连续多层贪婪通配 .* / .+（长文本下匹配开销急剧放大）");
+      if (body.length > 260 && !body.startsWith("^")) reasons.push(`超长无起始锚点正则（长度 ${body.length} 字符）`);
+      return reasons;
+    }
+
+    function collectAllTavernHelperScripts() {
+      const out = [];
+      const seen = new Set();
+      const walk = (tree, scopeLabel, folderPath, parentEnabled) => {
+        if (!Array.isArray(tree)) return;
+        for (const node of tree) {
+          if (!node || typeof node !== "object") continue;
+          const nodeEnabled = parentEnabled && (node.enabled !== false);
+          if (node.type === "folder" && Array.isArray(node.scripts)) {
+            walk(node.scripts, scopeLabel, [...folderPath, node.name || "文件夹"], nodeEnabled);
+          } else if (node.name || node.id || typeof node.content === "string") {
+            const uid = `${scopeLabel}:${node.id || node.name}`;
+            if (seen.has(uid)) continue;
+            seen.add(uid);
+            const pathParts = ["「酒馆助手」", scopeLabel];
+            if (folderPath.length) pathParts.push(`「${folderPath.join(" / ")}」`);
+            pathParts.push(`「${node.name || "(未命名脚本)"}」`);
+            const content = typeof node.content === "string" ? node.content : "";
+            out.push({
+              id: String(node.id || ""),
+              name: String(node.name || "(未命名脚本)"),
+              scope: scopeLabel,
+              folderPath,
+              fullPath: pathParts.join(" → "),
+              enabled: Boolean(nodeEnabled),
+              readable: typeof node.content === "string" && content.length > 0,
+              sizeKB: Number((content.length / 1024).toFixed(1)),
+              content,
+            });
+          }
+        }
+      };
+      try {
+        const ctx = globalThis.SillyTavern?.getContext?.();
+        const extSettings = ctx?.extensionSettings || globalThis.extension_settings || {};
+        const th = extSettings?.tavern_helper || extSettings?.["JS-Slash-Runner"] || null;
+        walk(th?.script?.scripts || th?.scripts, "全局脚本", [], true);
+        const charScripts = ctx?.characters?.[ctx?.characterId]?.data?.extensions?.tavern_helper?.scripts
+          || ctx?.characters?.[ctx?.characterId]?.data?.extensions?.tavern_helper;
+        walk(Array.isArray(charScripts) ? charScripts : charScripts?.scripts, "角色脚本", [], true);
+        const oai = ctx?.chatCompletionSettings || globalThis.oai_settings || {};
+        const presetScripts = oai?.extensions?.tavern_helper?.scripts || oai?.extensions?.tavern_helper;
+        walk(Array.isArray(presetScripts) ? presetScripts : presetScripts?.scripts, "预设脚本", [], true);
+      } catch { /* 忽略无法读取酒馆助手设置 */ }
+      return out;
+    }
+
+    function analyzeScriptSource(script) {
+      if (!script.readable) {
+        return {
+          ...script,
+          content: undefined,
+          staticLevel: "unknown",
+          findings: [],
+          cssEffects: 0,
+        };
+      }
+      const lines = script.content.split(/\r?\n/);
+      const findings = [];
+      let cssEffects = 0;
+      const getCtx = (idx, span = 10) => lines.slice(Math.max(0, idx - 2), Math.min(lines.length, idx + span)).join("\n");
+      const pushFinding = (level, rule, lineNo, snippet, reason, verifyHint) => {
+        if (findings.length >= 12) return;
+        findings.push({
+          level, rule, line: lineNo,
+          snippet: String(snippet || "").trim().replace(/\s+/g, " ").slice(0, 120),
+          reason, verifyHint,
+        });
+      };
+
+      let hasChatChanged = false;
+      let hasFullScan = false;
+      let hasChatWrite = false;
+      let chatChangedLine = 0;
+
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        const lineNo = i + 1;
+
+        // 1. 高频定时器 + 上下文重活分析
+        if (/\bsetInterval\s*\(/.test(line)) {
+          const ctx = getCtx(i, 12);
+          const delayM = ctx.match(/,\s*(\d{2,5})\s*\)/);
+          const intervalMs = delayM ? Number(delayM[1]) : null;
+          const isShort = intervalMs !== null ? intervalMs <= 2000 : true;
+          const hasHeavy = /querySelectorAll|getElementsBy|fetch\s*\(|JSON\.parse|saveChat|forEach|innerHTML/.test(ctx);
+          const hasHiddenGuard = /document\.hidden|visibilityState/.test(ctx);
+          const hasClear = /clearInterval/.test(script.content);
+          if (isShort && hasHeavy) {
+            pushFinding("high", "高频定时器执行重活", lineNo, line,
+              `检测到 ${intervalMs != null ? intervalMs + "ms" : "短间隔"} setInterval，回调上下文含重型 DOM 查询/解析/请求${!hasHiddenGuard ? "，且未见后台暂停(document.hidden)判断" : ""}${!hasClear ? "，未见 clearInterval 清理" : ""}`,
+              "核对日常监听中该脚本触发次数与累计耗时");
+          } else if (isShort) {
+            pushFinding("low", "短间隔常驻定时器", lineNo, line,
+              `检测到 ${intervalMs != null ? intervalMs + "ms" : "短间隔"} setInterval（上下文未见明显重型 DOM/网络操作，仅作留意）`,
+              "若平时空闲期 CPU/卡顿偏高，可结合主动定向检测的定时器追踪核验");
+          }
+        }
+
+        // 2. 切聊全量扫楼与写盘风暴特征
+        if (/CHAT_CHANGED|chat_id_changed/.test(line)) {
+          hasChatChanged = true;
+          if (!chatChangedLine) chatChangedLine = lineNo;
+          const ctx = getCtx(i, 16);
+          if (/processAllMessages|querySelectorAll\s*\(\s*['"][^'"]*\.mes|chat\.forEach|for\s*\([^)]*chat\.length/.test(ctx)) {
+            hasFullScan = true;
+            pushFinding("high", "切聊事件疑似全量扫楼", lineNo, line,
+              "CHAT_CHANGED 监听上下文出现全量消息遍历特征，长聊天切换耗时可能随楼层线性增长",
+              "用「打开聊天检测」切一次大楼层聊天，核对是否出现在慢监听 Top");
+          }
+          if (/saveChat\s*\(|updateMessageBlock|MESSAGE_UPDATED/.test(ctx)) {
+            hasChatWrite = true;
+            pushFinding("medium", "切聊期写盘或二次广播重绘", lineNo, line,
+              "切聊监听上下文出现 saveChat / updateMessageBlock / MESSAGE_UPDATED，可能引发连锁重绘或写盘",
+              "核对打开聊天报告中的 /api/chats/save 请求与监听排队耗时");
+          }
+        }
+
+        // 3. 大范围 MutationObserver
+        if (/new\s+MutationObserver\s*\(/.test(line)) {
+          const ctx = getCtx(i, 14);
+          const wideScope = /document\.body|document\.documentElement/.test(ctx) && /subtree\s*:\s*true/.test(ctx);
+          const heavyCb = /querySelectorAll|innerHTML|JSON\.parse|getComputedStyle/.test(ctx);
+          if (wideScope && heavyCb) {
+            pushFinding("high", "全页范围高负担 MutationObserver", lineNo, line,
+              "观察 document.body + subtree:true 且回调上下文含重型 DOM 查询/改写，流式输出或切聊时可能高频触发",
+              "开启主动定向检测「聊天区/外部 DOM 变化」验证");
+          } else if (wideScope) {
+            pushFinding("low", "全页范围 MutationObserver", lineNo, line,
+              "观察 document.body + subtree:true（静态线索，具体开销取决于回调逻辑）",
+              "结合日常监听 LoAF 归因核验");
+          }
+        }
+
+        // 4. 循环内 JSON.parse
+        if (/\b(?:for|while)\s*\(|\.forEach\s*\(/.test(line)) {
+          const ctx = getCtx(i, 6);
+          if (/JSON\.parse\s*\(/.test(ctx)) {
+            pushFinding("medium", "循环内执行 JSON.parse", lineNo, line,
+              "循环上下文出现 JSON.parse，大聊天或高频触发时可能放大主线程阻塞",
+              "用主动定向检测「底层探针」核对慢 JSON.parse 来源");
+          }
+        }
+
+        // 5. CSS 高成本候选特效统计（仅提示方向，不定责）
+        const cssM = line.match(/backdrop-filter|filter\s*:\s*blur/gi);
+        if (cssM) cssEffects += cssM.length;
+
+        // 6. 脚本内联高危正则
+        if (/new\s+RegExp\s*\(/.test(line)) {
+          const rm = line.match(/new\s+RegExp\s*\(\s*(['"`])([\s\S]{6,300}?)\1/);
+          if (rm) {
+            const rr = checkRegexCatastrophicRisk(rm[2]);
+            if (rr.length) {
+              pushFinding("medium", "脚本内联高危正则", lineNo, line, rr.join("；"), "在长消息渲染或生成回复时观察是否出现同步冻结");
+            }
+          }
+        }
+      }
+
+      if (hasChatChanged && !hasFullScan && /processAllMessages/.test(script.content)) {
+        pushFinding("medium", "含全量消息处理函数", chatChangedLine || 1, "processAllMessages",
+          "源码同时包含 CHAT_CHANGED 与 processAllMessages，建议结合切聊实测确认调用链",
+          "用「打开聊天检测」实测核验");
+      }
+      if (cssEffects >= 3) {
+        pushFinding("low", `CSS 高成本候选特效声明 (${cssEffects} 处)`, 1, "backdrop-filter / filter:blur",
+          `静态检测到 ${cssEffects} 处毛玻璃/模糊特效声明（仅静态线索，实际是否掉帧取决于元素面积、滚动容器与手机 GPU）`,
+          "结合日常监听与主动检测的帧率/掉帧数据核对");
+      }
+
+      const hasHigh = findings.some((f) => f.level === "high");
+      const hasMed = findings.some((f) => f.level === "medium");
+      const staticLevel = hasHigh ? "high" : (hasMed ? "medium" : (findings.length ? "low" : "none"));
+      return {
+        ...script,
+        content: undefined, // 不保留完整源码在结果对象中，保护隐私与内存
+        staticLevel,
+        findings,
+        cssEffects,
+      };
+    }
+
+    function collectAndAnalyzeTavernRegexes() {
+      const items = [];
+      const inspectList = (arr, scope) => {
+        if (!Array.isArray(arr)) return;
+        for (const r of arr) {
+          if (!r || typeof r !== "object") continue;
+          const enabled = !r.disabled;
+          const reasons = checkRegexCatastrophicRisk(r.findRegex);
+          items.push({
+            name: String(r.scriptName || "(未命名正则)"),
+            scope,
+            enabled,
+            patternPreview: String(r.findRegex || "").slice(0, 100),
+            riskReasons: reasons,
+            riskLevel: reasons.length ? (reasons.some((x) => x.includes("高危")) ? "high" : "medium") : "none",
+          });
+        }
+      };
+      try {
+        const ctx = globalThis.SillyTavern?.getContext?.();
+        const extSettings = ctx?.extensionSettings || globalThis.extension_settings || {};
+        inspectList(extSettings?.regex, "全局正则");
+        const charRegex = ctx?.characters?.[ctx?.characterId]?.data?.extensions?.regex_scripts;
+        inspectList(charRegex, "角色正则");
+      } catch { /* 忽略 */ }
+      return {
+        total: items.length,
+        enabledCount: items.filter((x) => x.enabled).length,
+        riskyEnabled: items.filter((x) => x.enabled && x.riskLevel !== "none"),
+        riskyDisabled: items.filter((x) => !x.enabled && x.riskLevel !== "none"),
+      };
+    }
+
+    function crossVerifyStaticWithRuntime(analyzedScripts) {
+      const mon = getMonitor();
+      const daily = mon?.getSummary?.();
+      const lastCard = state.card.lastResult;
+      const cardSlow = lastCard?.slowListeners || [];
+      const dailyScripts = daily?.scriptRank || [];
+
+      return analyzedScripts.map((sc) => {
+        if (!sc.enabled) {
+          return {
+            ...sc,
+            runtimeEvidence: null,
+            crossVerdict: "未开启·开启前预检（不计入当前环境卡顿）",
+            confirmedBoth: false,
+          };
+        }
+        // 在切聊慢监听中查找匹配
+        const cardHit = cardSlow.find((lr) =>
+          (sc.id && String(lr.source || "").includes(sc.id))
+          || (sc.name && String(lr.friendlyName || lr.name || "").includes(sc.name))
+        );
+        // 在日常监控脚本统计中查找匹配
+        const dailyHit = dailyScripts.find((ds) =>
+          (sc.id && String(ds.shortPath || "").includes(sc.id))
+          || (sc.name && String(ds.shortPath || "").includes(sc.name))
+        );
+        const hasRuntime = Boolean(cardHit || dailyHit);
+        const runtimeEvidence = hasRuntime ? {
+          cardMs: cardHit ? cardHit.totalMs : null,
+          cardSyncMs: cardHit ? cardHit.syncMs : null,
+          dailyCount: dailyHit ? dailyHit.count : null,
+          dailyTotalMs: dailyHit ? dailyHit.totalMs : null,
+        } : null;
+
+        let crossVerdict = "静态与实测均暂未发现明显异常";
+        let confirmedBoth = false;
+        if (sc.staticLevel !== "none" && hasRuntime && ((cardHit && cardHit.syncMs >= 100) || (dailyHit && dailyHit.totalMs >= 500))) {
+          crossVerdict = "【静态+实测双重实锤】高优先级排查对象";
+          confirmedBoth = true;
+        } else if (sc.staticLevel !== "none" && hasRuntime) {
+          crossVerdict = "【存在静态风险线索】当前样本实测耗时轻微，建议在大楼层或高频操作下复测";
+        } else if (sc.staticLevel !== "none" && !hasRuntime) {
+          crossVerdict = "【仅静态风险线索】当前运行态实测暂无卡顿证据";
+        } else if (sc.staticLevel === "none" && hasRuntime) {
+          crossVerdict = "【运行态有实测耗时】静态规则未命中明显高危写法";
+        }
+        return { ...sc, runtimeEvidence, crossVerdict, confirmedBoth };
+      });
+    }
+
+    function buildUnifiedStaticScanReport(scan) {
+      const enabledScripts = scan.scripts.filter((s) => s.enabled);
+      const disabledScripts = scan.scripts.filter((s) => !s.enabled);
+      const runningHigh = enabledScripts.filter((s) => s.staticLevel === "high");
+      const runningMedLow = enabledScripts.filter((s) => s.staticLevel === "medium" || s.staticLevel === "low");
+      const disabledRisky = disabledScripts.filter((s) => s.staticLevel !== "none");
+      const confirmed = enabledScripts.filter((s) => s.confirmedBoth);
+
+      const userLines = [
+        "【性能检测 · 静态风险扫描报告（用户速览）】",
+        `扫描时间：${scan.createdAt}`,
+        "",
+        "一、扫描总览（静态风险 ≠ 实际卡顿，严格区分已开启与未开启）",
+        `· 酒馆助手脚本：共 ${scan.scripts.length} 个（运行中 ${enabledScripts.length} 个 / 未开启 ${disabledScripts.length} 个）`,
+        `· 运行中静态风险：高风险 ${runningHigh.length} 个，中/轻度留意 ${runningMedLow.length} 个`,
+        `· 静态 × 运行态双重实锤：${confirmed.length} 个`,
+        `· 自定义正则：共 ${scan.regex.total} 条（已启用 ${scan.regex.enabledCount} 条，其中存在高危回溯写法 ${scan.regex.riskyEnabled.length} 条）`,
+      ];
+
+      if (confirmed.length) {
+        userLines.push("", "二、🚨 静态 + 实测双重实锤（最优先排查）");
+        confirmed.forEach((s, i) => {
+          const ev = s.runtimeEvidence;
+          const rtDesc = [
+            ev?.cardSyncMs != null ? `切聊实测同步卡死 ${formatDuration(ev.cardSyncMs)}` : "",
+            ev?.dailyCount != null ? `日常实测卡顿 ${ev.dailyCount} 次 / 累计 ${formatDuration(ev.dailyTotalMs)}` : "",
+          ].filter(Boolean).join("，");
+          userLines.push(`${i + 1}. ${s.fullPath}（${s.sizeKB} KB）`);
+          userLines.push(`   静态发现：${s.findings.slice(0, 2).map((f) => `${f.rule}(L${f.line})`).join("、")}`);
+          userLines.push(`   实测印证：${rtDesc}`);
+        });
+      }
+
+      if (runningHigh.length) {
+        userLines.push("", "三、运行中高风险静态线索（需结合实测确认）");
+        runningHigh.forEach((s, i) => {
+          userLines.push(`${i + 1}. ${s.fullPath}（${s.sizeKB} KB）—— ${s.crossVerdict}`);
+          s.findings.filter((f) => f.level === "high").slice(0, 3).forEach((f) => {
+            userLines.push(`   · [L${f.line}] ${f.rule}：${f.reason}`);
+          });
+        });
+      }
+
+      if (runningMedLow.length) {
+        userLines.push("", "四、运行中中/轻度留意（静态线索，不一定真卡）");
+        runningMedLow.slice(0, 8).forEach((s, i) => {
+          const ruleCounts = new Map();
+          s.findings.forEach((f) => ruleCounts.set(f.rule, (ruleCounts.get(f.rule) || 0) + 1));
+          const ruleSummary = [...ruleCounts.entries()].map(([r, c]) => (c > 1 ? `${r} ×${c}` : r)).join("、");
+          userLines.push(`${i + 1}. ${s.fullPath}：${ruleSummary}（${s.crossVerdict}）`);
+        });
+      }
+
+      if (scan.regex.riskyEnabled.length) {
+        userLines.push("", "五、已启用正则高危回溯提醒");
+        scan.regex.riskyEnabled.slice(0, 8).forEach((r, i) => {
+          userLines.push(`${i + 1}. [${r.scope}] 「${r.name}」：${r.riskReasons.join("；")}`);
+        });
+      }
+
+      if (disabledRisky.length) {
+        userLines.push("", "六、未开启脚本「开启前避坑预检」（当前未运行，不影响现在速度）");
+        disabledRisky.slice(0, 8).forEach((s, i) => {
+          userLines.push(`${i + 1}. ${s.fullPath}（未开启 · ${s.sizeKB} KB）：${s.findings.slice(0, 2).map((f) => f.rule).join("、")}`);
+        });
+      }
+
+      const aiLines = [
+        ...buildAiPromptHeader("静态风险扫描"),
+        "【性能检测 · 静态源码扫描与运行态交叉验证完整日志】",
+        `扫描时间：${scan.createdAt} | 脚本总数=${scan.scripts.length} (运行中=${enabledScripts.length}, 未开启=${disabledScripts.length}) | 正则总数=${scan.regex.total} (启用=${scan.regex.enabledCount})`,
+        "",
+        "一、已开启脚本静态证据与运行态交叉表（三个维度独立展示：静态风险 / 实际负担 / 交叉结论）",
+      ];
+      enabledScripts.filter((s) => s.staticLevel !== "none" || s.runtimeEvidence).forEach((s, i) => {
+        const ev = s.runtimeEvidence;
+        const rtStr = ev
+          ? `切聊=${ev.cardMs != null ? `${ev.cardMs}ms(同步${ev.cardSyncMs}ms)` : "无"}, 日常=${ev.dailyCount != null ? `${ev.dailyCount}次/${ev.dailyTotalMs}ms` : "无"}`
+          : "暂无运行态卡顿实证";
+        aiLines.push(`  #${i + 1} ${s.fullPath} (${s.sizeKB}KB) | 静态风险=${s.staticLevel} | 实际负担=[${rtStr}] | 结论=${s.crossVerdict}`);
+        s.findings.forEach((f) => {
+          aiLines.push(`     · [${f.level.toUpperCase()} L${f.line}] ${f.rule} | 证据: ${f.snippet}`);
+          aiLines.push(`       原因: ${f.reason} | 验证方式: ${f.verifyHint}`);
+        });
+      });
+
+      if (disabledRisky.length) {
+        aiLines.push("", "二、未开启脚本开启前预检明细（严禁计入当前卡顿责任）");
+        disabledRisky.forEach((s, i) => {
+          aiLines.push(`  #${i + 1} [未开启] ${s.fullPath} (${s.sizeKB}KB) | 静态风险=${s.staticLevel}`);
+          s.findings.slice(0, 4).forEach((f) => {
+            aiLines.push(`     · [${f.level.toUpperCase()} L${f.line}] ${f.rule} | 证据: ${f.snippet} | 原因: ${f.reason}`);
+          });
+        });
+      }
+
+      if (scan.regex.riskyEnabled.length || scan.regex.riskyDisabled.length) {
+        aiLines.push("", "三、自定义正则静态回溯风险明细");
+        [...scan.regex.riskyEnabled, ...scan.regex.riskyDisabled].slice(0, 15).forEach((r, i) => {
+          aiLines.push(`  #${i + 1} [${r.enabled ? "已启用" : "未启用"}·${r.scope}] ${r.name} | 风险=${r.riskLevel} | 原因: ${r.riskReasons.join("；")} | 原文: ${r.patternPreview}`);
+        });
+      }
+
+      aiLines.push("", "说明：本静态扫描在本地纯只读执行，不上传完整源码，不修改任何脚本或正则设置；未读取到源码的脚本不会视为无风险。");
+      return `${userLines.join("\n")}\n\n${aiLines.join("\n")}`;
+    }
+
+    function runStaticRiskScan() {
+      const rawScripts = collectAllTavernHelperScripts();
+      const analyzed = rawScripts.map(analyzeScriptSource);
+      const verified = crossVerifyStaticWithRuntime(analyzed);
+      const regex = collectAndAnalyzeTavernRegexes();
+      const scan = {
+        createdAt: new Date().toLocaleString("zh-CN"),
+        scripts: verified,
+        regex,
+      };
+      state.staticScanResult = scan;
+
+      const enabledCount = verified.filter((s) => s.enabled).length;
+      const disabledCount = verified.length - enabledCount;
+      const confirmedCount = verified.filter((s) => s.confirmedBoth).length;
+      const highRunning = verified.filter((s) => s.enabled && s.staticLevel === "high").length;
+
+      if (elements.staticBadge) {
+        elements.staticBadge.textContent = confirmedCount ? `实锤 ${confirmedCount}` : (highRunning ? `高风险 ${highRunning}` : "扫描完成");
+        elements.staticBadge.className = `mv-badge ${confirmedCount || highRunning ? "warn" : "good"}`.trim();
+      }
+      if (elements.staticScriptInfo) {
+        elements.staticScriptInfo.textContent = `${verified.length} 个（运行 ${enabledCount} / 未开 ${disabledCount}）`;
+      }
+      if (elements.staticRegexInfo) {
+        elements.staticRegexInfo.textContent = `${regex.enabledCount}/${regex.total} 启用（高危 ${regex.riskyEnabled.length} 条）`;
+      }
+      if (elements.staticCrossInfo) {
+        elements.staticCrossInfo.textContent = confirmedCount ? `${confirmedCount} 个双重实锤` : "暂无双重实锤";
+      }
+      if (elements.staticViewButton) elements.staticViewButton.disabled = false;
+
+      const fullText = buildUnifiedStaticScanReport(scan);
+      const rec = addRecord({
+        type: "静态风险扫描",
+        title: `静态扫描 · ${verified.length} 脚本 / ${regex.enabledCount} 正则`,
+        summary: `运行中高风险 ${highRunning} 个，双重实锤 ${confirmedCount} 个，高危正则 ${regex.riskyEnabled.length} 条`,
+        data: scan,
+        text: fullText,
+        userText: fullText,
+        aiText: fullText,
+      });
+      toast(`静态扫描完成：共扫描 ${verified.length} 个脚本与 ${regex.total} 条正则`);
+      openReport(rec);
+    }
     function updateDailyUI() {
       const mon = getMonitor();
       if (!mon || !elements.dailyBadge) return;
@@ -2699,10 +3188,12 @@
           const tNow = Math.round(t0);
           const dup = card.requests.some((r) => r.method === method && r.url === cleanUrl && Math.abs(r.startTime - tNow) <= 8);
           if (!dup) {
+            const rawStack = new Error().stack;
             const mon = getMonitor();
-            const hit = mon?.parseSourceFromStack?.(new Error().stack);
+            const hit = mon?.parseSourceFromStack?.(rawStack);
             const srcLabel = hit?.url ? detailedSourceForAi(hit.url) : "";
-            const rec = { method, url: cleanUrl, startTime: tNow, durationMs: 0, status: 0, bytes: 0, failed: false, source: srcLabel };
+            const compactStack = extractCompactStack(rawStack, 4);
+            const rec = { method, url: cleanUrl, startTime: tNow, durationMs: 0, status: 0, bytes: 0, failed: false, source: srcLabel, stack: compactStack };
             card.requests.push(rec);
             if (p && typeof p.then === "function") {
               p.then(
@@ -3194,7 +3685,8 @@
       if (card.requests?.length) {
         lines.push("", `四、切聊期网络请求 Top（共 ${card.requests.length} 条；网络等待不等于主线程阻塞）`);
         card.requests.slice().sort((a, b) => b.durationMs - a.durationMs).slice(0, 12).forEach((r, i) => {
-          lines.push(`  #${i + 1} [${r.method}] ${r.url} | ${r.durationMs}ms | HTTP ${r.status || "?"} | 体积 ${formatBytes(r.bytes)}${r.source ? ` | 发起方: ${r.source}` : ""}${r.failed ? " [失败]" : ""}`);
+          const stackNote = ((r.durationMs >= 300 || r.failed) && r.stack?.length) ? ` | 栈: ${r.stack.join(" ← ")}` : "";
+          lines.push(`  #${i + 1} [${r.method}] ${r.url} | ${r.durationMs}ms | HTTP ${r.status || "?"} | 体积 ${formatBytes(r.bytes)}${r.source ? ` | 发起方: ${r.source}` : ""}${stackNote}${r.failed ? " [失败]" : ""}`);
         });
       }
 
@@ -3794,7 +4286,7 @@
       const packet = {
         manifest: {
           tool: "Perf-Check (SillyTavern Deep Trace Profiler)",
-          version: "1.0.0-dev.12",
+          version: "1.0.0-dev.13",
           exportedAt: new Date().toISOString(),
           reportType: rec?.type || "实时汇总",
         },
@@ -4254,6 +4746,12 @@
     document.getElementById("pcTimerCancel").addEventListener("click", () => cancelCardTiming(true));
     document.getElementById("pcTimerExpand").addEventListener("click", openPanel);
     elements.startupTestButton.addEventListener("click", startStartupTest);
+    elements.staticScanButton?.addEventListener("click", runStaticRiskScan);
+    elements.staticViewButton?.addEventListener("click", () => {
+      if (!state.staticScanResult) { toast("请先点「立即静态扫描」"); return; }
+      const fullText = buildUnifiedStaticScanReport(state.staticScanResult);
+      openReport({ type: "静态风险扫描", createdAt: state.staticScanResult.createdAt, data: state.staticScanResult, text: fullText });
+    });
     elements.viewReportButton.addEventListener("click", () => openReport(null));
     elements.closeReportButton.addEventListener("click", closeReport);
     elements.reportLayer.addEventListener("click", (event) => { if (event.target === elements.reportLayer) closeReport(); });
