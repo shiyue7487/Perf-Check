@@ -7,7 +7,8 @@
 ## 当前状态（2026-12-12）
 
 - 本地项目路径 = `d:\tavern_extension_template-main\性能检测Perf-Check`（2026-12-12 迁入；旧 `性能检测` 目录已删，仓库历史与远端不变）。
-- main = c3c85ee（1.0.0 正式版，未动）；dev = 1.0.0-dev.10（#20261212-16，已推送 origin/dev）。
+- main = c3c85ee（1.0.0 正式版，未动）；dev = 1.0.0-dev.11（#20261212-17，已推送 origin/dev）。
+- 1.0.0-dev.11 内容（#20261212-17）：新增前置 15 秒+尾部 1.2 秒缓冲、本地存储与缓存体检（配额/localStorage/Cache Storage/IndexedDB 数据库列表）、12 项采集完整性自检清单、「标准/深度/极限」三档一键切换、完整 `.json` 诊断包导出，以及 Android WebView 原生消息桥与对接协议文档 `docs/WEBVIEW_BRIDGE_SPEC.md`。PC 实测通过并还原酒馆目录。
 - 1.0.0-dev.10 内容（#20261212-16）：全部 4 类 AI 版报告顶部自带【给 AI 的分析指令 + 本插件 4 大能力与复测引导】；切聊与主动检测补齐底层极客探针（`JSON.parse` / `IndexedDB` / `<style>` 注入 / 外部 DOM 变动排行，测完即卸载零日常负担）+ `ResourceTiming` 回填真实 MB 体积 + 请求发起方穿透代理栈；主动检测 5 项默认全选；通俗版合并同名扩展任务。PC 实测通过并还原酒馆目录。
 - 1.0.0-dev.8 内容（#20261212-14）：清零 `identifyListener` 中所有硬编码（含 `MoM-COT`），改为跨 iframe `fn instanceof iframe.contentWindow.Function` 100% 动态识别所有酒馆助手脚本，并自动反查其在前端「全局脚本 / 角色脚本 / 预设脚本及文件夹」中的完整路径。
 - 1.0.0-dev.7 内容（#20261212-13）：彻底删除自编别名/类目表，所有扩展名 100% 原样采用酒馆前端扩展页显示的真实 `display_name`（前端显示什么就写什么），酒馆自身代码统一称「酒馆本体」；通俗版报告去掉 LoAF/LongTasks/CLS/APP_READY/DOM 等技术黑话，AI 版保留全部底层日志与 Trace。

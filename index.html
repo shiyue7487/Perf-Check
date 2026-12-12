@@ -340,6 +340,11 @@
     .pc-deep-opts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; }
     .pc-deep-opt { display: inline-flex; align-items: center; gap: 6px; font-size: 10px; color: var(--mv-text); cursor: pointer; user-select: none; }
     .pc-deep-opt input { width: 14px; height: 14px; margin: 0; accent-color: var(--mv-accent); }
+    .pc-preset-row { display: flex; gap: 6px; margin-bottom: 8px; }
+    .pc-preset-btn { flex: 1; min-height: 26px; border: 1px solid var(--mv-line); border-radius: 8px; background: transparent; color: var(--mv-muted); font-size: 10px; cursor: pointer; }
+    .pc-preset-btn.active { color: var(--mv-accent); border-color: var(--mv-accent); background: var(--mv-accent-dark); font-weight: 600; }
+    .pc-report-foot { display: flex; gap: 8px; margin-top: 10px; }
+    .pc-report-foot > button { flex: 1; }
     .pc-daily-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
     .pc-daily-actions button { min-height: 36px; font-size: 11px; }
     .pc-daily-sub { display: flex; gap: 8px; margin-top: 8px; }
@@ -423,7 +428,12 @@
                 <button class="mv-primary" id="startButton" type="button"><span id="buttonText">开始检测</span></button>
               </div>
               <div class="pc-deep-box">
-                <div class="pc-deep-title"><span>定向深度追踪（按需勾选，停止即卸载）</span><span style="opacity:0.75;">基础卡顿始终开启</span></div>
+                <div class="pc-deep-title"><span>监听档位与深度探针（含前置15秒+尾部1.2秒缓冲，停止即卸载）</span></div>
+                <div class="pc-preset-row" id="pcModePresets">
+                  <button class="pc-preset-btn" type="button" data-mode="standard">标准（低开销）</button>
+                  <button class="pc-preset-btn" type="button" data-mode="deep">深度</button>
+                  <button class="pc-preset-btn active" type="button" data-mode="extreme">极限（全开）</button>
+                </div>
                 <div class="pc-deep-opts">
                   <label class="pc-deep-opt"><input type="checkbox" id="optTraceEvents" checked /><span>酒馆事件与慢监听</span></label>
                   <label class="pc-deep-opt"><input type="checkbox" id="optTraceDom" checked /><span>聊天区/外部 DOM 变化</span></label>
@@ -511,6 +521,7 @@
                 <div class="mv-row"><span>交互延迟(Event Timing)</span><span id="eventTimingInfo">—</span></div>
                 <div class="mv-row"><span>布局抖动(CLS)</span><span id="clsInfo">—</span></div>
                 <div class="mv-row"><span>切聊监听器</span><span id="listenerCountInfo">—</span></div>
+                <div class="mv-row"><span>Android WebView 桥接</span><span id="nativeBridgeInfo">未连接（普通浏览器）</span></div>
               </div>
             </details>
 
@@ -520,7 +531,10 @@
                 <div class="mv-report-tabs"><button class="mv-report-tab active" id="reportTabUser" type="button">给用户看</button><button class="mv-report-tab" id="reportTabAi" type="button">给 AI 看</button></div>
                 <div class="mv-report-stamp" id="reportStamp" hidden></div>
                 <pre class="mv-report-preview" id="reportPreview"></pre>
-                <button class="mv-primary mv-full" id="copyButton" type="button">复制当前报告</button>
+                <div class="pc-report-foot">
+                  <button class="mv-primary" id="copyButton" type="button">复制当前报告</button>
+                  <button class="mv-secondary" id="exportJsonButton" type="button">导出 JSON 诊断包</button>
+                </div>
               </section>
             </div>
           </div>
@@ -701,6 +715,7 @@
       cardBadge: byId("cardBadge"), cardTimingButton: byId("cardTimingButton"),
       reportSummary: byId("reportSummary"), viewReportButton: byId("viewReportButton"), downloadButton: byId("downloadButton"),
       reportLayer: byId("reportLayer"), reportPreview: byId("reportPreview"), closeReportButton: byId("closeReportButton"), copyButton: byId("copyButton"),
+      exportJsonButton: byId("exportJsonButton"),
       reportStamp: byId("reportStamp"), recordList: byId("recordList"), recordCountBadge: byId("recordCountBadge"),
       startupTestButton: byId("startupTestButton"), reportTabUser: byId("reportTabUser"), reportTabAi: byId("reportTabAi"),
       p95Detail: byId("p95Detail"), maxFrameDetail: byId("maxFrameDetail"), blockingDetail: byId("blockingDetail"),
@@ -708,6 +723,7 @@
       browserInfo: byId("browserInfo"), cpuInfo: byId("cpuInfo"), messageInfo: byId("messageInfo"), memoryInfo: byId("memoryInfo"),
       longtaskInfo: byId("longtaskInfo"), loafInfo: byId("loafInfo"),
       eventTimingInfo: byId("eventTimingInfo"), clsInfo: byId("clsInfo"), listenerCountInfo: byId("listenerCountInfo"),
+      nativeBridgeInfo: byId("nativeBridgeInfo"), modePresets: byId("pcModePresets"),
       optTraceEvents: byId("optTraceEvents"), optTraceDom: byId("optTraceDom"),
       optTraceFetch: byId("optTraceFetch"), optTraceTimers: byId("optTraceTimers"),
       optTraceLowLevel: byId("optTraceLowLevel"),
@@ -718,7 +734,9 @@
     };
 
     const state = {
-      running: false, manualMode: true, duration: 0, elapsed: 0, testStartPerf: 0,
+      running: false, finalizing: false, manualMode: true, modePreset: "extreme",
+      duration: 0, elapsed: 0, testStartPerf: 0, sessionId: "",
+      preBuffer: null, storageDiag: null,
       lastFrame: null, lastPaint: 0, lastLagTick: 0,
       frames: [], longTasks: [], delays: [], rafId: 0, lagTimer: 0, observer: null, report: null,
       deepOptions: { events: true, dom: true, fetch: true, timers: true, lowLevel: true },
@@ -937,6 +955,149 @@
         const ccLen = state.tavernEvents?.eventSource?.events?.['chat_id_changed']?.length ?? null;
         elements.listenerCountInfo.textContent = ccLen !== null ? `${ccLen} 个` : "读取中";
       }
+      if (elements.nativeBridgeInfo) {
+        elements.nativeBridgeInfo.textContent = nativeBridge.connected
+          ? `已连接${nativeBridge.lastMetrics?.webviewVersion ? ` (WebView ${nativeBridge.lastMetrics.webviewVersion})` : ""}`
+          : "未连接（普通浏览器）";
+      }
+    }
+
+    // ---------- Android WebView 原生浏览器消息桥（普通浏览器静默跳过） ----------
+    const nativeBridge = {
+      connected: Boolean(typeof globalThis.PerfCheckNative?.postMessage === "function"),
+      lastMetrics: null,
+      send(payload) {
+        try {
+          if (typeof globalThis.PerfCheckNative?.postMessage === "function") {
+            this.connected = true;
+            globalThis.PerfCheckNative.postMessage(JSON.stringify(payload));
+            return true;
+          }
+        } catch { /* 忽略原生桥发送异常 */ }
+        return false;
+      },
+      receive(msg) {
+        if (!msg || typeof msg !== "object") return;
+        if (msg.type === "NATIVE_METRICS" || msg.type === "PERF_CHECK_NATIVE_HELLO") {
+          this.connected = true;
+          if (msg.data && typeof msg.data === "object") this.lastMetrics = { ...msg.data, receivedAt: Date.now() };
+          if (elements.nativeBridgeInfo) {
+            elements.nativeBridgeInfo.textContent = `已连接${this.lastMetrics?.webviewVersion ? ` (WebView ${this.lastMetrics.webviewVersion})` : ""}`;
+          }
+        }
+      },
+    };
+    window.addEventListener("perf-check:native", (ev) => nativeBridge.receive(ev?.detail));
+    window.addEventListener("message", (ev) => {
+      try {
+        const data = typeof ev?.data === "string" && ev.data.startsWith("{") ? JSON.parse(ev.data) : ev?.data;
+        if (data && (data.type === "NATIVE_METRICS" || data.type === "PERF_CHECK_NATIVE_HELLO")) {
+          nativeBridge.receive(data);
+        }
+      } catch { /* 忽略非 JSON 消息 */ }
+    });
+    if (nativeBridge.connected) {
+      nativeBridge.send({ type: "PERF_CHECK_HELLO", version: "1.0.0-dev.11", at: Date.now() });
+    }
+
+    // ---------- 本地缓存与存储空间体检（只读、绝不读取聊天正文与敏感值） ----------
+    async function collectStorageDiagnostics() {
+      const result = {
+        quotaMB: null,
+        usageMB: null,
+        usagePercent: null,
+        usageDetails: null,
+        localStorageKeys: 0,
+        localStorageKB: 0,
+        localStorageTopKeys: [],
+        cacheStorageCount: null,
+        cacheStorageEntries: null,
+        indexedDbNames: null,
+      };
+      try {
+        if (navigator.storage?.estimate) {
+          const est = await navigator.storage.estimate();
+          if (typeof est.quota === "number") result.quotaMB = Number((est.quota / 1048576).toFixed(1));
+          if (typeof est.usage === "number") result.usageMB = Number((est.usage / 1048576).toFixed(2));
+          if (est.quota > 0 && typeof est.usage === "number") {
+            result.usagePercent = Number(((est.usage / est.quota) * 100).toFixed(2));
+          }
+          if (est.usageDetails && typeof est.usageDetails === "object") result.usageDetails = est.usageDetails;
+        }
+      } catch { /* 忽略 */ }
+      try {
+        const keySizes = [];
+        let totalChars = 0;
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (!k) continue;
+          const v = localStorage.getItem(k);
+          const len = k.length + (v ? v.length : 0);
+          totalChars += len;
+          keySizes.push({ key: k.slice(0, 60), kb: Number(((len * 2) / 1024).toFixed(1)) });
+        }
+        result.localStorageKeys = localStorage.length;
+        result.localStorageKB = Number(((totalChars * 2) / 1024).toFixed(1));
+        result.localStorageTopKeys = keySizes.sort((a, b) => b.kb - a.kb).slice(0, 5);
+      } catch { /* 忽略 */ }
+      try {
+        if (typeof caches !== "undefined" && typeof caches.keys === "function") {
+          const names = await caches.keys();
+          result.cacheStorageCount = names.length;
+          let totalEntries = 0;
+          for (const n of names.slice(0, 12)) {
+            const c = await caches.open(n);
+            const keys = await c.keys();
+            totalEntries += keys.length;
+          }
+          result.cacheStorageEntries = totalEntries;
+        }
+      } catch { /* 忽略 */ }
+      try {
+        if (typeof indexedDB !== "undefined" && typeof indexedDB.databases === "function") {
+          const dbs = await indexedDB.databases();
+          result.indexedDbNames = dbs.map((d) => d.name).filter(Boolean).slice(0, 20);
+        }
+      } catch { /* 忽略 */ }
+      state.storageDiag = result;
+      return result;
+    }
+
+    // ---------- 采集完整性自检清单 ----------
+    function buildCompletenessChecklist({ caps, hasEvents, hasDom, hasFetch, hasTimers, hasLowLevel, hasStorage, hasPreBuffer, hasTailBuffer }) {
+      const c = caps || getMonitor()?.capabilities || {};
+      return [
+        { item: "长动画帧 (LoAF)", status: c.loaf ? "已采集" : "不支持（盲区）" },
+        { item: "主线程长任务 (LongTasks)", status: c.longTask ? "已采集" : "不支持（盲区）" },
+        { item: "交互响应延迟 (Event Timing)", status: c.eventTiming ? "已采集" : "不支持（盲区）" },
+        { item: "非输入布局抖动 (Layout Shift)", status: c.layoutShift ? "已采集" : "不支持（盲区）" },
+        { item: "酒馆事件与慢监听", status: hasEvents ? "已采集" : "用户未开启" },
+        { item: "DOM 变化追踪", status: hasDom ? "已采集" : "用户未开启" },
+        { item: "网络请求 (Fetch/XHR)", status: hasFetch ? "已采集" : "用户未开启" },
+        { item: "高频定时器追踪", status: hasTimers ? "已采集" : "用户未开启" },
+        { item: "底层探针 (JSON.parse/IDB/样式)", status: hasLowLevel ? "已采集" : "用户未开启" },
+        { item: "前置15秒+尾部1.2秒缓冲", status: (hasPreBuffer || hasTailBuffer) ? "已采集" : "本次未启用" },
+        { item: "存储与缓存体检", status: hasStorage ? "已采集" : "未采集" },
+        { item: "Android WebView 原生指标", status: nativeBridge.connected ? (nativeBridge.lastMetrics ? "已采集" : "已连接(待回传)") : "未连接（普通浏览器）" },
+      ];
+    }
+
+    function applyModePreset(mode) {
+      state.modePreset = mode;
+      const presets = {
+        standard: { events: true, dom: false, fetch: false, timers: false, lowLevel: false },
+        deep: { events: true, dom: true, fetch: true, timers: true, lowLevel: false },
+        extreme: { events: true, dom: true, fetch: true, timers: true, lowLevel: true },
+      };
+      const cfg = presets[mode] || presets.extreme;
+      if (elements.optTraceEvents) elements.optTraceEvents.checked = cfg.events;
+      if (elements.optTraceDom) elements.optTraceDom.checked = cfg.dom;
+      if (elements.optTraceFetch) elements.optTraceFetch.checked = cfg.fetch;
+      if (elements.optTraceTimers) elements.optTraceTimers.checked = cfg.timers;
+      if (elements.optTraceLowLevel) elements.optTraceLowLevel.checked = cfg.lowLevel;
+      elements.modePresets?.querySelectorAll("[data-mode]").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.mode === mode);
+      });
     }
 
     function getMetrics() {
@@ -1182,11 +1343,16 @@
     }
 
     function startTest() {
+      if (state.finalizing) return;
       const durVal = Number(elements.duration.value || 0);
       state.running = true;
       state.manualMode = durVal === 0;
       state.duration = durVal;
       state.elapsed = 0; state.testStartPerf = performance.now();
+      state.sessionId = `pc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const mon = getMonitor();
+      // 保存开始前 15 秒的前置缓冲证据，防止“卡了才点开始”错过起因
+      state.preBuffer = mon ? mon.getWindowSummary(Math.max(0, state.testStartPerf - 15000), state.testStartPerf) : null;
       state.lastFrame = null; state.lastPaint = 0; state.lastLagTick = performance.now();
       state.frames = []; state.longTasks = []; state.delays = []; state.report = null;
       state.deepOptions = {
@@ -1196,6 +1362,7 @@
         timers: Boolean(elements.optTraceTimers?.checked),
         lowLevel: Boolean(elements.optTraceLowLevel?.checked),
       };
+      nativeBridge.send({ type: "START_RECORDING", sessionId: state.sessionId, mode: state.modePreset, at: Date.now() });
       refreshEnvironment();
       elements.duration.disabled = true;
       setDeepInputsDisabled(true);
@@ -1633,17 +1800,56 @@
           }
         }
       }
-      lines.push("", "四、归因等级说明", "已确认：直接由慢监听/LoAF脚本/定时器测量到明确来源；高度疑似：多项独立证据在同时间窗口重合；可能相关：仅存在时间相关性；无法归因：浏览器未返回脚本来源或处于观测盲区。");
+      if (rep.preBuffer) {
+        const pb = rep.preBuffer;
+        lines.push("", `四、前后置缓冲证据（开始前 15 秒 + 停止后 1.2 秒）`);
+        lines.push(`前置 15 秒：LoAF ${pb.loafs?.length || 0} 次 | 长任务 ${pb.longTasks?.length || 0} 次 | 慢交互 ${pb.interactions?.length || 0} 次 | 报错 ${pb.errors?.length || 0} 次`);
+        (pb.loafs || []).slice(-5).forEach((lf, i) => {
+          const sc = (lf.scripts || []).slice(0, 2).map((s) => `${detailedSourceForAi(s.url || s.shortPath)}(${s.duration}ms)`).join(" | ") || "无法归因";
+          lines.push(`  · 前置 LoAF #${i + 1}: 总${lf.duration}ms -> ${sc}`);
+        });
+      }
+      if (rep.tailBuffer) {
+        const tb = rep.tailBuffer;
+        lines.push(`尾部 1.2 秒：LoAF ${tb.loafs?.length || 0} 次 | 长任务 ${tb.longTasks?.length || 0} 次 | 报错 ${tb.errors?.length || 0} 次`);
+      }
+      if (rep.storageDiag) {
+        const st = rep.storageDiag;
+        lines.push("", "五、本地存储与缓存体检（只读，不含聊天正文）");
+        lines.push(`浏览器存储配额：已用 ${st.usageMB ?? "未知"} MB / 配额 ${st.quotaMB ?? "未知"} MB${st.usagePercent != null ? ` (${st.usagePercent}%)` : ""}`);
+        lines.push(`localStorage：${st.localStorageKeys} 个键，约 ${st.localStorageKB} KB${st.localStorageTopKeys?.length ? ` | 最大键: ${st.localStorageTopKeys.map((k) => `${k.key}(${k.kb}KB)`).join(", ")}` : ""}`);
+        lines.push(`Cache Storage：${st.cacheStorageCount ?? "不支持"} 个缓存库 (${st.cacheStorageEntries ?? "?"} 条) | IndexedDB 数据库：${st.indexedDbNames ? st.indexedDbNames.join(", ") || "无" : "浏览器未提供列表"}`);
+      }
+      if (rep.nativeMetrics) {
+        lines.push("", "五(续)、Android WebView 原生侧指标", JSON.stringify(rep.nativeMetrics));
+      }
+      if (rep.completeness?.length) {
+        lines.push("", "六、采集完整性自检清单");
+        rep.completeness.forEach((c) => lines.push(`  · ${c.item}：${c.status}`));
+      }
+      lines.push("", "归因等级说明", "已确认：直接由慢监听/LoAF脚本/定时器测量到明确来源；高度疑似：多项独立证据在同时间窗口重合；可能相关：仅存在时间相关性；无法归因：浏览器未返回脚本来源或处于观测盲区。");
       return lines.join("\n");
     }
 
-    function finishTest(autoOpenReport = false) {
-      if (!state.running) return;
+    async function finishTest(autoOpenReport = false) {
+      if (!state.running || state.finalizing) return;
       const endPerf = performance.now();
-      state.running = false; stopSamplers(); refreshEnvironment();
+      state.running = false;
+      state.finalizing = true;
+      stopSamplers(); // 立即卸载全部 L3 重度钩子，零残留
+      nativeBridge.send({ type: "STOP_RECORDING", sessionId: state.sessionId, at: Date.now() });
+      nativeBridge.send({ type: "REQUEST_NATIVE_SNAPSHOT", sessionId: state.sessionId, at: Date.now() });
       const metrics = getMetrics();
-      if (!metrics.frameCount && state.elapsed < 300) { cancelTest("检测时间过短，未采集到有效样本"); return; }
-      const score = calculateScore(metrics);
+      if (!metrics.frameCount && state.elapsed < 300) {
+        state.finalizing = false;
+        cancelTest("检测时间过短，未采集到有效样本");
+        return;
+      }
+
+      elements.buttonText.textContent = "收尾整理中…";
+      setBadge("收尾采集 1.2s", "running");
+      toast("已卸载深度钩子，正在采集 1.2 秒尾部恢复数据与存储体检…");
+
       const mon = getMonitor();
       const windowSummary = mon ? mon.getWindowSummary(state.testStartPerf, endPerf) : null;
       const rawDeep = state.deepData;
@@ -1664,14 +1870,43 @@
         lowLevel: rawDeep.lowLevelProbe ? rawDeep.lowLevelProbe.snapshot() : null,
       } : null;
 
+      // 尾部 1.2 秒低开销恢复采集 + 并行本地存储/缓存体检
+      const [storageDiag] = await Promise.all([
+        collectStorageDiagnostics(),
+        new Promise((resolve) => window.setTimeout(resolve, 1200)),
+      ]);
+      const tailEndPerf = performance.now();
+      const tailBuffer = mon ? mon.getWindowSummary(endPerf, tailEndPerf) : null;
+      refreshEnvironment();
+
+      const score = calculateScore(metrics);
+      const completeness = buildCompletenessChecklist({
+        caps: mon?.capabilities,
+        hasEvents: Boolean(deepSummary?.options?.events),
+        hasDom: Boolean(deepSummary?.options?.dom),
+        hasFetch: Boolean(deepSummary?.options?.fetch),
+        hasTimers: Boolean(deepSummary?.options?.timers),
+        hasLowLevel: Boolean(deepSummary?.options?.lowLevel),
+        hasStorage: Boolean(storageDiag),
+        hasPreBuffer: Boolean(state.preBuffer),
+        hasTailBuffer: Boolean(tailBuffer),
+      });
+
       state.report = {
         ...metrics,
+        sessionId: state.sessionId,
+        modePreset: state.modePreset,
         score,
         level: levelOf(score).text,
         manualMode: state.manualMode,
         duration: state.duration,
+        preBuffer: state.preBuffer,
         windowSummary,
+        tailBuffer,
         deepSummary,
+        storageDiag,
+        nativeMetrics: nativeBridge.lastMetrics ? { ...nativeBridge.lastMetrics } : null,
+        completeness,
         browser: getBrowser(),
         createdAt: new Date().toLocaleString("zh-CN"),
       };
@@ -1680,14 +1915,15 @@
       const aiText = createManualAiReport(state.report);
       const rec = addRecord({
         type: "主动定向检测",
-        title: `主动检测 · ${state.report.score} 分（${(state.report.elapsed / 1000).toFixed(1)} 秒）`,
+        title: `主动检测(${state.modePreset}) · ${state.report.score} 分（${(state.report.elapsed / 1000).toFixed(1)} 秒）`,
         summary: `${state.report.level}；平均 ${state.report.fps.toFixed(1)} FPS，长任务 ${supportsLongTasks ? `${state.report.taskCount} 次` : "不支持"}，LoAF ${windowSummary?.loafs?.length || 0} 次，慢交互 ${windowSummary?.interactions?.length || 0} 次`,
         data: state.report,
         userText,
         aiText,
       });
+      state.finalizing = false;
       resetControls(); updateReportSummary();
-      toast("主动检测已停止，深度钩子已卸载，独立报告已生成");
+      toast("主动检测完成，已生成完整报告（可复制或导出 JSON 包）");
       if (autoOpenReport && rec) {
         openPanel();
         openReport(rec);
@@ -3476,6 +3712,60 @@
         toast(copied ? "诊断报告已复制" : "复制失败，请检查浏览器权限");
       }
     }
+    function downloadJsonPacket() {
+      const mon = getMonitor();
+      const rec = state.viewRecord;
+      const packet = {
+        manifest: {
+          tool: "Perf-Check (SillyTavern Deep Trace Profiler)",
+          version: "1.0.0-dev.11",
+          exportedAt: new Date().toISOString(),
+          reportType: rec?.type || "实时汇总",
+        },
+        aiPrompt: buildAiPromptHeader(rec?.type || "综合性能诊断").join("\n"),
+        environment: {
+          browser: getBrowser(),
+          userAgent: navigator.userAgent,
+          cores: navigator.hardwareConcurrency || null,
+          memory: getMemory(),
+          domCount: document.getElementsByTagName("*").length,
+          messageCount: document.querySelectorAll("#chat .mes").length,
+          screen: { width: screen.width, height: screen.height, dpr: window.devicePixelRatio || 1 },
+          visibilityState: document.visibilityState,
+        },
+        capabilities: mon?.capabilities || null,
+        completeness: rec?.data?.completeness || buildCompletenessChecklist({
+          caps: mon?.capabilities,
+          hasEvents: true, hasDom: Boolean(rec?.data?.deepSummary?.options?.dom || rec?.data?.bodyMutations),
+          hasFetch: Boolean(rec?.data?.requests || rec?.data?.deepSummary?.options?.fetch),
+          hasTimers: Boolean(rec?.data?.deepSummary?.options?.timers),
+          hasLowLevel: Boolean(rec?.data?.lowLevel || rec?.data?.deepSummary?.options?.lowLevel),
+          hasStorage: Boolean(rec?.data?.storageDiag || state.storageDiag),
+          hasPreBuffer: Boolean(rec?.data?.preBuffer),
+          hasTailBuffer: Boolean(rec?.data?.tailBuffer),
+        }),
+        storage: rec?.data?.storageDiag || state.storageDiag || null,
+        nativeBridge: {
+          connected: nativeBridge.connected,
+          metrics: rec?.data?.nativeMetrics || nativeBridge.lastMetrics || null,
+        },
+        selfOverhead: mon?.getSummary?.()?.selfOverhead || null,
+        recordSummary: rec ? { id: rec.id, type: rec.type, title: rec.title, createdAt: rec.createdAt, summary: rec.summary } : null,
+        data: rec?.data || mon?.getSummary?.() || null,
+        textReports: {
+          user: rec?.userText || createUserReport(),
+          ai: rec?.aiText || createReport(),
+        },
+      };
+      const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+      const blob = new Blob([JSON.stringify(packet, null, 2)], { type: "application/json;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url; link.download = `Perf-Check-诊断包-${stamp}.json`; link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast("完整 JSON 诊断包已导出");
+    }
+
     async function copyReport() { await copyText(currentReportText()); }
 
     // ---------- 扩展与加载顺序（原 STCC 纯前端能力） ----------
@@ -3874,9 +4164,14 @@
     const onKeydown = (event) => { if (event.key === "Escape" && !elements.reportLayer.hidden) closeReport(); };
     const onLoad = () => readNavigationTiming();
 
-    elements.startButton.addEventListener("click", () => state.running ? finishTest(false) : startTest());
-    document.getElementById("pcManualDockStop").addEventListener("click", () => finishTest(true));
+    elements.startButton.addEventListener("click", () => state.running ? void finishTest(false) : startTest());
+    document.getElementById("pcManualDockStop").addEventListener("click", () => void finishTest(true));
     document.getElementById("pcManualDockExpand").addEventListener("click", openPanel);
+    elements.modePresets?.addEventListener("click", (ev) => {
+      const btn = ev.target.closest?.("[data-mode]");
+      if (btn && !state.running) applyModePreset(btn.dataset.mode);
+    });
+    elements.exportJsonButton?.addEventListener("click", downloadJsonPacket);
     elements.dailyViewButton?.addEventListener("click", openDailyReport);
     elements.dailyCopyButton?.addEventListener("click", copyDailyReport);
     elements.dailyToggleButton?.addEventListener("click", toggleDailyMonitor);
@@ -3921,6 +4216,7 @@
     updateReportSummary();
     void connectTavernEvents();
     void preloadExtensionDisplayNames();
+    void collectStorageDiagnostics();
     stage.hidden = true;
   })();
   </script>

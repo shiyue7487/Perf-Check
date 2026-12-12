@@ -62,3 +62,4 @@
 - Antigravity（2026-12-12）：#20261212-13 通俗版报告“所见即所得”改造：彻底删除自编类目/翻译表，所有扩展名 100% 原样显示酒馆前端真实 `display_name`，去掉通俗版技术黑话；版本 1.0.0-dev.7 已 push 到 origin/dev 并核验。
 - Antigravity（2026-12-12）：#20261212-14 清零监听器所有硬编码，新增跨 iframe 动态识别所有酒馆助手脚本并自动标出「全局/角色/预设脚本及文件夹」前端路径；版本 1.0.0-dev.8 已 push 到 origin/dev 并核验。
 - Antigravity（2026-12-12）：#20261212-15~16 修复 TH-script UUID 切分，落地 4 类 AI 版顶部自带分析指令与复测引导、切聊/主动检测底层 JSON.parse/IDB/样式注入/外部DOM 探针、ResourceTiming 真实 MB 体积回填与通俗版同名合并；PC 实测通过并还原目录；版本 1.0.0-dev.10 已 push 到 origin/dev 并核验，同步更新用户手册第四章。
+- Antigravity（2026-12-13）：#20261212-17 落地前置 15 秒+尾部 1.2 秒缓冲、存储与缓存体检、12 项采集完整性自检清单、三档模式切换、完整 JSON 诊断包导出与 Android WebView 原生消息桥（附 `docs/WEBVIEW_BRIDGE_SPEC.md`）；PC 实测通过并还原目录；版本 1.0.0-dev.11 已 push 到 origin/dev 并核验，同步更新用户手册第四章。
