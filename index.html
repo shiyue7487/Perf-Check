@@ -1859,9 +1859,10 @@
           if (!cw || !cw.Function) continue;
           if (fn instanceof cw.Function) {
             const id = String(frame.id || "");
-            const m = id.match(/^TH-script--(.+)--([^-]+)$/);
-            const scriptName = m ? m[1] : id.replace(/^TH-script--/, "");
-            const scriptId = m ? m[2] : "";
+            const body = id.replace(/^TH-script--/, "");
+            const splitIdx = body.lastIndexOf("--");
+            const scriptName = splitIdx > 0 ? body.slice(0, splitIdx) : body;
+            const scriptId = splitIdx > 0 ? body.slice(splitIdx + 2) : "";
             const loc = locateTavernHelperScript(scriptId, scriptName);
             const pathParts = ["「酒馆助手」"];
             if (loc) {
