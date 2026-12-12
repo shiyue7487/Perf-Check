@@ -128,7 +128,10 @@ function parseSourceFromStack(stack, skipPatterns = []) {
     if (coreMatch) return { url: coreMatch[1], line: Number(coreMatch[2]), col: Number(coreMatch[3]) };
 
     const srcdocMatch = line.match(/(about:srcdoc|blob:[^)\s]+):(\d+):(\d+)/);
-    if (srcdocMatch) return { url: srcdocMatch[1], line: Number(srcdocMatch[2]), col: Number(srcdocMatch[3]) };
+    if (srcdocMatch) {
+      if (!proxyFallback) proxyFallback = { url: srcdocMatch[1], line: Number(srcdocMatch[2]), col: Number(srcdocMatch[3]) };
+      continue;
+    }
 
     const fallbackExt = line.match(/\/scripts\/extensions\/[^)\s:"']+\.(?:js|mjs)/);
     if (fallbackExt) return { url: fallbackExt[0], line: 0, col: 0 };

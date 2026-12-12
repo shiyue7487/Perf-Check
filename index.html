@@ -426,9 +426,10 @@
                 <div class="pc-deep-title"><span>定向深度追踪（按需勾选，停止即卸载）</span><span style="opacity:0.75;">基础卡顿始终开启</span></div>
                 <div class="pc-deep-opts">
                   <label class="pc-deep-opt"><input type="checkbox" id="optTraceEvents" checked /><span>酒馆事件与慢监听</span></label>
-                  <label class="pc-deep-opt"><input type="checkbox" id="optTraceDom" /><span>聊天区 DOM 变化</span></label>
-                  <label class="pc-deep-opt"><input type="checkbox" id="optTraceFetch" /><span>网络请求 Fetch/XHR</span></label>
-                  <label class="pc-deep-opt"><input type="checkbox" id="optTraceTimers" /><span>高频定时器追踪</span></label>
+                  <label class="pc-deep-opt"><input type="checkbox" id="optTraceDom" checked /><span>聊天区/外部 DOM 变化</span></label>
+                  <label class="pc-deep-opt"><input type="checkbox" id="optTraceFetch" checked /><span>网络请求 Fetch/XHR</span></label>
+                  <label class="pc-deep-opt"><input type="checkbox" id="optTraceTimers" checked /><span>高频定时器追踪</span></label>
+                  <label class="pc-deep-opt" style="grid-column: span 2;"><input type="checkbox" id="optTraceLowLevel" checked /><span>底层探针（JSON.parse / IndexedDB / 样式注入）</span></label>
                 </div>
               </div>
               <div class="mv-metrics">
@@ -709,6 +710,7 @@
       eventTimingInfo: byId("eventTimingInfo"), clsInfo: byId("clsInfo"), listenerCountInfo: byId("listenerCountInfo"),
       optTraceEvents: byId("optTraceEvents"), optTraceDom: byId("optTraceDom"),
       optTraceFetch: byId("optTraceFetch"), optTraceTimers: byId("optTraceTimers"),
+      optTraceLowLevel: byId("optTraceLowLevel"),
       dailyBadge: byId("dailyBadge"), dailyUptime: byId("dailyUptime"), dailyAnomalies: byId("dailyAnomalies"),
       dailyHighFreq: byId("dailyHighFreq"), dailyErrors: byId("dailyErrors"), dailyOverhead: byId("dailyOverhead"),
       dailyViewButton: byId("dailyViewButton"), dailyCopyButton: byId("dailyCopyButton"),
@@ -719,7 +721,7 @@
       running: false, manualMode: true, duration: 0, elapsed: 0, testStartPerf: 0,
       lastFrame: null, lastPaint: 0, lastLagTick: 0,
       frames: [], longTasks: [], delays: [], rafId: 0, lagTimer: 0, observer: null, report: null,
-      deepOptions: { events: true, dom: false, fetch: false, timers: false },
+      deepOptions: { events: true, dom: true, fetch: true, timers: true, lowLevel: true },
       deepData: null, deepCleanups: [],
       domCount: 0, messageCount: 0,
       startup: { domReady: null, loaded: null, appReady: globalThis.__perfCheckAppReady ?? null },
@@ -727,8 +729,8 @@
         armed: false, active: false, startedAt: 0, name: "", signature: "", timeout: 0, debounce: 0,
         observer: null, bodyObserver: null, lastResult: null, tick: 0, lastClickAt: 0, settle: 0,
         tPreEmit: null, tEvent: null, tRaf1: null, tPaint: null, tSettle: null,
-        listenerRuns: [], longTasks: [], requests: [], bodyMutations: [],
-        longTaskObserver: null, unwrapListeners: null, fetchHook: null,
+        listenerRuns: [], longTasks: [], requests: [], bodyMutations: [], lowLevel: null,
+        longTaskObserver: null, unwrapListeners: null, fetchHook: null, lowLevelCleanup: null,
         debug: [],
       },
       extNameMap: new Map(),
@@ -1164,10 +1166,17 @@
           if (window.setTimeout === wTimeout) window.setTimeout = origSetTimeout;
         });
       }
+
+      // L3-5: 底层探针（JSON.parse / IndexedDB / 样式注入 / 外部 DOM 节点）
+      if (opts.lowLevel) {
+        const ll = installDeepRuntimeProbes(() => state.running);
+        deep.lowLevelProbe = ll;
+        state.deepCleanups.push(() => ll.cleanup());
+      }
     }
 
     function setDeepInputsDisabled(disabled) {
-      [elements.optTraceEvents, elements.optTraceDom, elements.optTraceFetch, elements.optTraceTimers].forEach((el) => {
+      [elements.optTraceEvents, elements.optTraceDom, elements.optTraceFetch, elements.optTraceTimers, elements.optTraceLowLevel].forEach((el) => {
         if (el) el.disabled = disabled;
       });
     }
@@ -1185,6 +1194,7 @@
         dom: Boolean(elements.optTraceDom?.checked),
         fetch: Boolean(elements.optTraceFetch?.checked),
         timers: Boolean(elements.optTraceTimers?.checked),
+        lowLevel: Boolean(elements.optTraceLowLevel?.checked),
       };
       refreshEnvironment();
       elements.duration.disabled = true;
@@ -1311,6 +1321,166 @@
       ];
     }
 
+    function buildAiPromptHeader(reportType) {
+      return [
+        "【给 AI 的分析指令（复制即发，无需额外说明）】",
+        `这是一份来自 SillyTavern 前端性能检测扩展 Perf-Check 的「${reportType}」实测诊断日志。请你作为资深前端与 SillyTavern 性能排障专家，按以下要求用通俗易懂的简体中文回复用户：`,
+        "1. 结论先行：明确指出「为什么卡」和「头号元凶是谁」（严格区分：第三方扩展 / 酒馆助手脚本 / 酒馆本体 / 聊天体量过大 / 浏览器排版或内存 / 网络请求）。",
+        "2. 精准指路：直接沿用日志里的前端真实名称与菜单路径（如「酒馆助手」→ 预设脚本 → 文件夹 → 脚本名），给出一步一步的停用或优化操作。",
+        "3. 严守归因边界：不得把网络等待时间算成 JS 主线程阻塞；不得把整页 JS 堆内存归因给单一扩展；区分「实测已确认」与「推测/盲区」。",
+        "4. 是否需要追加复测：本插件 Perf-Check 具备 4 大能力——①「日常全天监听」（后台低开销找异常与高频）②「启动检测」（自动刷新测启动全流程）③「打开聊天检测」（四阶段拆解+全套切聊深度探针）④「主动定向检测」（手动起止，可开启事件慢监听/DOM变化/Fetch·XHR/定时器/底层JSON·IDB·样式探针）。若当前日志还不足以彻底定位根因，请直接告诉用户下一步在 Perf-Check 里点哪个按钮、测什么操作再发给你。",
+        "================ 以下为原始实测诊断日志 ================",
+        "",
+      ];
+    }
+
+    function installDeepRuntimeProbes(isActiveFn) {
+      const mon = getMonitor();
+      const data = {
+        jsonParseCount: 0,
+        jsonParseChars: 0,
+        jsonParseMs: 0,
+        jsonParseSlow: [],
+        idbCount: 0,
+        idbTotalMs: 0,
+        idbMaxMs: 0,
+        styleInjects: 0,
+        extDomMap: new Map(), // nodeDesc -> { add, remove, count }
+      };
+      const cleanups = [];
+
+      // 1. JSON.parse 深度探针
+      if (typeof JSON?.parse === "function") {
+        const origParse = JSON.parse;
+        const wrappedParse = function (text) {
+          if (!isActiveFn()) return origParse.apply(this, arguments);
+          const t0 = performance.now();
+          try {
+            return origParse.apply(this, arguments);
+          } finally {
+            const dt = performance.now() - t0;
+            const len = typeof text === "string" ? text.length : 0;
+            data.jsonParseCount += 1;
+            data.jsonParseChars += len;
+            data.jsonParseMs += dt;
+            if (dt >= 8 && data.jsonParseSlow.length < 15) {
+              const hit = mon?.parseSourceFromStack?.(new Error().stack);
+              data.jsonParseSlow.push({
+                ms: Number(dt.toFixed(1)),
+                chars: len,
+                source: hit?.url ? detailedSourceForAi(hit.url) : "未知来源",
+              });
+            }
+          }
+        };
+        JSON.parse = wrappedParse;
+        cleanups.push(() => { if (JSON.parse === wrappedParse) JSON.parse = origParse; });
+      }
+
+      // 2. IndexedDB 深度探针
+      if (typeof IDBObjectStore === "function" && IDBObjectStore.prototype) {
+        ["get", "getAll", "put"].forEach((method) => {
+          const orig = IDBObjectStore.prototype[method];
+          if (typeof orig !== "function") return;
+          const wrapped = function () {
+            const t0 = performance.now();
+            const req = orig.apply(this, arguments);
+            if (isActiveFn() && req && typeof req.addEventListener === "function") {
+              data.idbCount += 1;
+              const onDone = () => {
+                const dt = performance.now() - t0;
+                data.idbTotalMs += dt;
+                if (dt > data.idbMaxMs) data.idbMaxMs = dt;
+              };
+              req.addEventListener("success", onDone, { once: true });
+              req.addEventListener("error", onDone, { once: true });
+            }
+            return req;
+          };
+          IDBObjectStore.prototype[method] = wrapped;
+          cleanups.push(() => { if (IDBObjectStore.prototype[method] === wrapped) IDBObjectStore.prototype[method] = orig; });
+        });
+      }
+
+      // 3. <style> 注入 & 非 #chat 外部 DOM 节点变动定位
+      try {
+        const headObs = new MutationObserver((muts) => {
+          if (!isActiveFn()) return;
+          for (const m of muts) {
+            for (const n of m.addedNodes) {
+              if (n.nodeType === 1 && (n.tagName === "STYLE" || (n.tagName === "LINK" && n.rel === "stylesheet"))) {
+                data.styleInjects += 1;
+              }
+            }
+          }
+        });
+        if (document.head) {
+          headObs.observe(document.head, { childList: true });
+          cleanups.push(() => headObs.disconnect());
+        }
+        const bodyChildObs = new MutationObserver((muts) => {
+          if (!isActiveFn()) return;
+          for (const m of muts) {
+            const recordNode = (n, kind) => {
+              if (!n || n.nodeType !== 1) return;
+              if (n.id === "perf-check-root" || n.closest?.("#perf-check-root")) return;
+              const desc = (mon?.describeElementBrief?.(n) || n.tagName.toLowerCase()).slice(0, 60);
+              const cur = data.extDomMap.get(desc) || { desc, add: 0, remove: 0, count: 0 };
+              if (kind === "add") cur.add += 1; else cur.remove += 1;
+              cur.count += 1;
+              if (!data.extDomMap.has(desc) && data.extDomMap.size < 40) data.extDomMap.set(desc, cur);
+            };
+            m.addedNodes.forEach((n) => recordNode(n, "add"));
+            m.removedNodes.forEach((n) => recordNode(n, "remove"));
+          }
+        });
+        if (document.body) {
+          bodyChildObs.observe(document.body, { childList: true });
+          cleanups.push(() => bodyChildObs.disconnect());
+        }
+      } catch { /* 忽略 */ }
+
+      return {
+        data,
+        snapshot() {
+          return {
+            jsonParseCount: data.jsonParseCount,
+            jsonParseChars: data.jsonParseChars,
+            jsonParseMs: Number(data.jsonParseMs.toFixed(1)),
+            jsonParseSlow: data.jsonParseSlow.slice().sort((a, b) => b.ms - a.ms),
+            idbCount: data.idbCount,
+            idbTotalMs: Number(data.idbTotalMs.toFixed(1)),
+            idbMaxMs: Number(data.idbMaxMs.toFixed(1)),
+            styleInjects: data.styleInjects,
+            extDomTop: [...data.extDomMap.values()].sort((a, b) => b.count - a.count).slice(0, 8),
+          };
+        },
+        cleanup() {
+          while (cleanups.length) {
+            const fn = cleanups.pop();
+            try { fn(); } catch { /* 忽略 */ }
+          }
+        },
+      };
+    }
+
+    function backfillRequestBytesFromResourceTiming(requests, fromPerf, toPerf) {
+      if (!Array.isArray(requests) || !requests.length) return;
+      try {
+        const resEntries = performance.getEntriesByType("resource") || [];
+        for (const r of requests) {
+          if (r.bytes > 0) continue;
+          const hit = resEntries.find((e) => {
+            if (!e.name) return false;
+            const matchUrl = e.name.includes(r.url);
+            const matchTime = e.startTime >= (fromPerf - 200) && e.startTime <= (toPerf + 500);
+            return matchUrl && matchTime && (e.decodedBodySize > 0 || e.encodedBodySize > 0);
+          });
+          if (hit) r.bytes = hit.decodedBodySize || hit.encodedBodySize || 0;
+        }
+      } catch { /* 忽略 */ }
+    }
+
     function createManualUserReport(rep) {
       const lines = [
         "【性能检测 · 主动定向检测报告（通俗版）】",
@@ -1379,6 +1549,7 @@
     function createManualAiReport(rep) {
       const mon = getMonitor();
       const lines = [
+        ...buildAiPromptHeader("主动定向深度检测"),
         "【性能检测 · 主动定向检测报告（AI 详细版）】",
         `检测时间：${rep.createdAt} | 模式：${rep.manualMode ? "手动起止" : `定时 ${(rep.duration / 1000).toFixed(0)}s`}`,
         `浏览器：${rep.browser} | DOM：${rep.domCount} 个 | 聊天楼层：${rep.messageCount} 层`,
@@ -1451,6 +1622,16 @@
             lines.push(`    - ${t.src}: ${t.count} 次，累计 ${t.totalMs.toFixed(1)}ms，最长 ${t.maxMs.toFixed(1)}ms`);
           });
         }
+        if (deep.options.lowLevel && deep.lowLevel) {
+          const ll = deep.lowLevel;
+          lines.push(`  [底层探针] JSON.parse: ${ll.jsonParseCount} 次 (${formatBytes(ll.jsonParseChars)} / ${ll.jsonParseMs}ms) | IndexedDB: ${ll.idbCount} 次 (累计 ${ll.idbTotalMs}ms, 最长 ${ll.idbMaxMs}ms) | <style>注入: ${ll.styleInjects} 次`);
+          ll.jsonParseSlow.slice(0, 5).forEach((jp, i) => {
+            lines.push(`    · 慢 JSON.parse #${i + 1}: ${jp.ms}ms (${formatBytes(jp.chars)}) 来源: ${jp.source}`);
+          });
+          if (ll.extDomTop.length) {
+            lines.push(`    · 外部 DOM 变动 Top: ${ll.extDomTop.slice(0, 5).map((d) => `${d.desc}(+${d.add}/-${d.remove})`).join(" | ")}`);
+          }
+        }
       }
       lines.push("", "四、归因等级说明", "已确认：直接由慢监听/LoAF脚本/定时器测量到明确来源；高度疑似：多项独立证据在同时间窗口重合；可能相关：仅存在时间相关性；无法归因：浏览器未返回脚本来源或处于观测盲区。");
       return lines.join("\n");
@@ -1480,6 +1661,7 @@
         timerCalls: rawDeep.timerCalls,
         timerSlow: rawDeep.timerSlow.slice().sort((a, b) => b.durationMs - a.durationMs),
         timerTop: [...rawDeep.timerSources.values()].sort((a, b) => b.count - a.count),
+        lowLevel: rawDeep.lowLevelProbe ? rawDeep.lowLevelProbe.snapshot() : null,
       } : null;
 
       state.report = {
@@ -1595,6 +1777,7 @@
       if (!mon) return "日常监听模块未初始化。";
       const sum = mon.getSummary();
       const lines = [
+        ...buildAiPromptHeader("日常全天监听"),
         "【性能检测 · 日常全天监听报告（AI 详细版）】",
         `生成时间：${new Date().toLocaleString("zh-CN")} | 监听起始：${new Date(sum.startedAt).toLocaleString("zh-CN")} | 持续：${formatUptime(sum.uptimeMs)}`,
         `浏览器：${getBrowser()} | 逻辑处理器：${navigator.hardwareConcurrency || "未知"} 线程 | 前后台切换：${sum.visibilityEvents.length} 次`,
@@ -1785,6 +1968,10 @@
       if (typeof card.fetchHook === "function") {
         try { card.fetchHook(); } catch (_) {}
         card.fetchHook = null;
+      }
+      if (typeof card.lowLevelCleanup === "function") {
+        try { card.lowLevelCleanup(); } catch (_) {}
+        card.lowLevelCleanup = null;
       }
     }
 
@@ -2196,7 +2383,10 @@
           const tNow = Math.round(t0);
           const dup = card.requests.some((r) => r.method === method && r.url === cleanUrl && Math.abs(r.startTime - tNow) <= 8);
           if (!dup) {
-            const rec = { method, url: cleanUrl, startTime: tNow, durationMs: 0, status: 0, bytes: 0, failed: false };
+            const mon = getMonitor();
+            const hit = mon?.parseSourceFromStack?.(new Error().stack);
+            const srcLabel = hit?.url ? detailedSourceForAi(hit.url) : "";
+            const rec = { method, url: cleanUrl, startTime: tNow, durationMs: 0, status: 0, bytes: 0, failed: false, source: srcLabel };
             card.requests.push(rec);
             if (p && typeof p.then === "function") {
               p.then(
@@ -2276,10 +2466,13 @@
       updateCardUI();
       updateTimerDock();
 
-      // 1. 开启本次切聊的长任务观察器与 html/body 样式重算翻转监测
+      // 1. 开启本次切聊的长任务观察器、html/body 样式重算翻转与底层深度探针（JSON.parse / IDB / 样式注入 / 外部 DOM）
       card.longTasks = [];
       card.requests = card.requests || [];
       card.bodyMutations = [];
+      const llProbe = installDeepRuntimeProbes(() => card.active);
+      card.lowLevel = llProbe;
+      card.lowLevelCleanup = () => llProbe.cleanup();
       try {
         const bObs = new MutationObserver((muts) => {
           if (!card.active) return;
@@ -2490,6 +2683,7 @@
       const afterLoad = (startup != null && (loaded != null || domReady != null)) ? Math.max(0, startup - (loaded ?? domReady)) : null;
 
       const lines = [
+        ...buildAiPromptHeader("启动深度检测"),
         "【性能检测 · 酒馆启动专项报告（AI 详细日志版）】",
         `报告时间：${new Date().toLocaleString("zh-CN")}`,
         `浏览器：${getBrowser()} | 逻辑处理器：${navigator.hardwareConcurrency || "未知"} 线程 | JS 堆内存：${getMemory() ? `${getMemory().used.toFixed(0)} / ${getMemory().limit.toFixed(0)} MB` : "浏览器未提供"}`,
@@ -2598,10 +2792,22 @@
       if (p.d != null) lines.push(`· 画面稳定收尾：${formatDuration(p.d)}`);
 
       if (card.slowListeners?.length) {
+        // 通俗版合并同名扩展的多条切聊任务，让排行榜更清爽
+        const merged = new Map();
+        card.slowListeners.forEach((lr) => {
+          const key = lr.friendlyName || lr.name;
+          const cur = merged.get(key) || { name: key, totalMs: 0, syncMs: 0, count: 0, riskTags: new Set() };
+          cur.totalMs += lr.totalMs;
+          cur.syncMs += lr.syncMs;
+          cur.count += 1;
+          (lr.riskTags || []).forEach((t) => cur.riskTags.add(t));
+          merged.set(key, cur);
+        });
         lines.push("", "三、拖慢打开聊天的扩展排行（名称与酒馆扩展页显示一致）");
-        card.slowListeners.slice(0, 8).forEach((lr, i) => {
-          const risk = lr.riskTags?.length ? ` —— ${lr.riskTags.join("，")}` : "";
-          lines.push(`${i + 1}. ${lr.friendlyName || lr.name}：耗时 ${formatDuration(lr.totalMs)}（直接卡死界面 ${lr.syncMs} ms）${risk}`);
+        [...merged.values()].sort((a, b) => b.totalMs - a.totalMs).slice(0, 8).forEach((item, i) => {
+          const countTag = item.count > 1 ? `（共 ${item.count} 项任务）` : "";
+          const risk = item.riskTags.size ? ` —— ${[...item.riskTags].join("，")}` : "";
+          lines.push(`${i + 1}. ${item.name}${countTag}：耗时 ${formatDuration(item.totalMs)}（直接卡死界面 ${item.syncMs.toFixed(1)} ms）${risk}`);
         });
       }
 
@@ -2609,7 +2815,10 @@
       if (slowReqs.length) {
         lines.push("", "四、切聊期间耗时较长或失败的网络请求（注：网络等待不等于 JS 卡死）");
         slowReqs.slice(0, 6).forEach((r, i) => {
-          lines.push(`${i + 1}. [${r.method}] ${r.url}：${formatDuration(r.durationMs)}${r.bytes ? `，体积 ${formatBytes(r.bytes)}` : ""}${r.failed ? ` [失败 HTTP ${r.status}]` : ""}`);
+          const blockedHint = (topSlow && topSlow.syncMs >= 2000 && r.durationMs >= topSlow.syncMs * 0.7 && (r.bytes || 0) < 1024)
+            ? "（大概率受主线程卡死顺带拖累，并非网络故障）"
+            : "";
+          lines.push(`${i + 1}. [${r.method}] ${r.url}：${formatDuration(r.durationMs)}${r.bytes ? `，体积 ${formatBytes(r.bytes)}` : ""}${r.failed ? ` [失败 HTTP ${r.status}]` : ""}${blockedHint}`);
         });
       }
 
@@ -2642,6 +2851,7 @@
       const win = card.windowSummary;
 
       const lines = [
+        ...buildAiPromptHeader("打开聊天深度检测"),
         "【性能检测 · 打开聊天专项报告（AI 详细日志版）】",
         `检测时间：${card.createdAt || new Date().toLocaleString("zh-CN")} | 聊天：${card.name} | 结算方式：${card.source}`,
         `浏览器：${getBrowser()} | 逻辑处理器：${navigator.hardwareConcurrency || "未知"} 线程 | JS 堆内存：${ctx.memory ? `${ctx.memory.used.toFixed(0)} / ${ctx.memory.limit.toFixed(0)} MB` : "浏览器未提供"}`,
@@ -2668,8 +2878,21 @@
       if (card.requests?.length) {
         lines.push("", `四、切聊期网络请求 Top（共 ${card.requests.length} 条；网络等待不等于主线程阻塞）`);
         card.requests.slice().sort((a, b) => b.durationMs - a.durationMs).slice(0, 12).forEach((r, i) => {
-          lines.push(`  #${i + 1} [${r.method}] ${r.url} | ${r.durationMs}ms | HTTP ${r.status || "?"} | 体积 ${formatBytes(r.bytes)}${r.failed ? " [失败]" : ""}`);
+          lines.push(`  #${i + 1} [${r.method}] ${r.url} | ${r.durationMs}ms | HTTP ${r.status || "?"} | 体积 ${formatBytes(r.bytes)}${r.source ? ` | 发起方: ${r.source}` : ""}${r.failed ? " [失败]" : ""}`);
         });
+      }
+
+      if (card.lowLevel) {
+        const ll = card.lowLevel;
+        lines.push("", "四(续)、切聊底层深度探针（JSON.parse / IndexedDB / 样式注入 / 外部 DOM 节点）");
+        lines.push(`  JSON.parse：${ll.jsonParseCount} 次，解析 ${formatBytes(ll.jsonParseChars)}，耗时 ${ll.jsonParseMs} ms`);
+        ll.jsonParseSlow.slice(0, 5).forEach((jp, i) => {
+          lines.push(`    · 慢解析 #${i + 1}: ${jp.ms} ms (${formatBytes(jp.chars)}) 来源: ${jp.source}`);
+        });
+        lines.push(`  IndexedDB：${ll.idbCount} 次，累计 ${ll.idbTotalMs} ms，单次最长 ${ll.idbMaxMs} ms | <style> 注入：${ll.styleInjects} 次`);
+        if (ll.extDomTop.length) {
+          lines.push(`  外部 DOM 变动排行：${ll.extDomTop.map((d) => `${d.desc}(+${d.add}/-${d.remove})`).join(" | ")}`);
+        }
       }
 
       if (win) {
@@ -2720,7 +2943,9 @@
         .slice(0, 20);
 
       const requests = (card.requests || []).slice(0, 40);
+      backfillRequestBytesFromResourceTiming(requests, card.startedAt, now);
       const bodyMutations = (card.bodyMutations || []).slice(0, 80);
+      const lowLevelSnap = card.lowLevel ? card.lowLevel.snapshot() : null;
       const startedAt = card.startedAt;
       const tPreEmit = card.tPreEmit;
       const tEvent = card.tEvent;
@@ -2729,6 +2954,7 @@
       clearCardSamplers();
       card.active = false;
       card.armed = false;
+      card.lowLevel = null;
       const mon = getMonitor();
       const windowSummary = mon ? mon.getWindowSummary(startedAt, now) : null;
       logCardDebug(`finish ${source} dur=${duration} phases=${JSON.stringify(phases)}`);
@@ -2752,6 +2978,7 @@
         longTasks,
         requests,
         bodyMutations,
+        lowLevel: lowLevelSnap,
         context,
         windowSummary,
         createdAt: new Date().toLocaleString("zh-CN"),
@@ -3626,7 +3853,7 @@
     });
     extElements.exportButton.addEventListener("click", exportExtensionReport);
 
-    const CHAT_OPEN_SELECTOR = ".recentChat, .character_select, .group_select, .chat_file, .character-card, [data-chid]";
+    const CHAT_OPEN_SELECTOR = ".recentChat, .character_select, .group_select, .chat_file, .character-card, [data-chid], [data-chat-file], .yantai-chat-item, .yb-chat-item";
     const onCardPick = (event) => {
       if (!state.card.armed || state.card.active) return;
       // 排除法：忽略自身浮窗、检测面板、扩展设置面板和顶部工具栏，避免误起表
