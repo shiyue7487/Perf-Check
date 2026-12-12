@@ -497,9 +497,10 @@
             </section>
 
             <section class="mv-card">
-              <div class="mv-card-head"><h2>检测报告</h2></div>
-              <div class="mv-report-summary" id="reportSummary">报告会汇总启动、打开聊天和流畅度数据。尚未进行流畅度自检也可以查看。</div>
-              <div class="mv-report-actions"><button class="mv-secondary" id="viewReportButton" type="button">查看报告</button><button class="mv-secondary" id="downloadButton" type="button">下载 .txt</button></div>
+              <div class="mv-card-head"><h2>检测报告与打包分享</h2></div>
+              <div class="mv-report-summary" id="reportSummary">报告会汇总启动、打开聊天、日常监听与静态扫描数据。</div>
+              <div class="mv-report-actions"><button class="mv-secondary" id="viewReportButton" type="button">查看汇总</button><button class="mv-primary" id="shareBundleButton" type="button">打包分享 (ZIP)</button></div>
+              <p class="mv-button-note">手机端优先调用系统分享发送完整 ZIP 诊断包（发微信/电脑）；不支持直接分享文件的浏览器会自动下载 ZIP。</p>
             </section>
 
             <section class="mv-card">
@@ -544,8 +545,9 @@
                 <div class="mv-report-stamp" id="reportStamp" hidden></div>
                 <pre class="mv-report-preview" id="reportPreview"></pre>
                 <div class="pc-report-foot">
-                  <button class="mv-primary" id="copyButton" type="button">复制完整报告</button>
-                  <button class="mv-secondary" id="exportJsonButton" type="button">导出 JSON 诊断包</button>
+                  <button class="mv-primary" id="copyButton" type="button">复制报告</button>
+                  <button class="mv-secondary" id="shareReportButton" type="button">分享</button>
+                  <button class="mv-secondary" id="exportJsonButton" type="button">导出 JSON</button>
                 </div>
               </section>
             </div>
@@ -605,6 +607,7 @@
     const STARTUP_RESULT_KEY = "perfCheck.startupResult";
     const ATTRIB_RESULT_KEY = "perfCheck.attributionResult";
     const RECORDS_KEY = "perfCheck.records.v1";
+    const STATIC_HISTORY_KEY = "perfCheck.staticHistory.v1";
     const ENTRIES_KEY = "perfCheck.entries.v1";
     const DEFAULT_ENTRIES = { fab: true, quickReply: false };
 
@@ -725,9 +728,9 @@
       startupInfo: byId("startupInfo"), domReadyInfo: byId("domReadyInfo"), cardOpenInfo: byId("cardOpenInfo"),
       cardBreakdownRow: byId("cardBreakdownRow"), cardBreakdownInfo: byId("cardBreakdownInfo"),
       cardBadge: byId("cardBadge"), cardTimingButton: byId("cardTimingButton"),
-      reportSummary: byId("reportSummary"), viewReportButton: byId("viewReportButton"), downloadButton: byId("downloadButton"),
+      reportSummary: byId("reportSummary"), viewReportButton: byId("viewReportButton"), shareBundleButton: byId("shareBundleButton"),
       reportLayer: byId("reportLayer"), reportPreview: byId("reportPreview"), closeReportButton: byId("closeReportButton"), copyButton: byId("copyButton"),
-      exportJsonButton: byId("exportJsonButton"),
+      shareReportButton: byId("shareReportButton"), exportJsonButton: byId("exportJsonButton"),
       reportStamp: byId("reportStamp"), recordList: byId("recordList"), recordCountBadge: byId("recordCountBadge"),
       startupTestButton: byId("startupTestButton"),
       p95Detail: byId("p95Detail"), maxFrameDetail: byId("maxFrameDetail"), blockingDetail: byId("blockingDetail"),
@@ -2171,6 +2174,42 @@
           }
         }
 
+        // 4b. 布局读写交替（先写样式/DOM，紧接着读取布局属性，可能触发强制同步布局）
+        if (/\.(?:style\.[a-zA-Z]+|classList\.(?:add|remove|toggle)|innerHTML|appendChild|insertBefore)\b/.test(line)) {
+          const ctx = getCtx(i, 8);
+          const layoutRead = ctx.match(/\b(offsetHeight|offsetWidth|getBoundingClientRect|getComputedStyle|scrollHeight|scrollWidth|clientHeight|clientWidth)\b/);
+          if (layoutRead) {
+            const inLoop = /\b(?:for|while)\s*\(|\.forEach\s*\(/.test(lines.slice(Math.max(0, i - 6), i + 1).join("\n"));
+            pushFinding(inLoop ? "high" : "medium", "布局读写交替候选（强制重排风险）", lineNo, line,
+              `修改样式/DOM 后紧邻读取 ${layoutRead[1]}${inLoop ? "（且位于循环上下文中）" : ""}，可能触发强制同步布局（需结合 LoAF forcedLayout 实测确认）`,
+              "核对运行态报告中的 LoAF 强制布局耗时");
+          }
+        }
+
+        // 4c. 高频回调或循环内同步 localStorage + JSON 序列化
+        if (/localStorage\.(?:setItem|getItem)\s*\(/.test(line)) {
+          const ctxAround = lines.slice(Math.max(0, i - 8), Math.min(lines.length, i + 4)).join("\n");
+          const hasJson = /JSON\.(?:stringify|parse)\s*\(/.test(ctxAround);
+          const inHotPath = /setInterval|\b(?:for|while)\s*\(|\.forEach\s*\(|scroll|mousemove|input/.test(ctxAround);
+          if (hasJson && inHotPath) {
+            pushFinding("high", "高频路径同步存储与 JSON 序列化", lineNo, line,
+              "定时器/循环/高频回调中出现 localStorage 读写 + JSON.stringify/parse，大对象时可能阻塞主线程（实际开销取决于触发频率与数据体积）",
+              "核对本地存储体检中的 localStorage 最大键与主动检测 JSON.parse 耗时");
+          }
+        }
+
+        // 4d. 高频 DOM 事件重活与资源清理提示（不武断断言泄漏）
+        if (/addEventListener\s*\(\s*['"](?:scroll|mousemove|resize|input)['"]/.test(line)) {
+          const ctx = getCtx(i, 10);
+          const hasHeavy = /querySelectorAll|innerHTML|getBoundingClientRect|JSON\.parse/.test(ctx);
+          const hasRemove = /removeEventListener/.test(script.content);
+          if (hasHeavy) {
+            pushFinding("medium", "高频交互事件回调含重活", lineNo, line,
+              `监听高频事件且回调上下文含重型 DOM/解析操作${!hasRemove ? "（本脚本内未见 removeEventListener，清理情况无法确认）" : ""}`,
+              "用主动定向检测在滚动/输入时观察掉帧与慢交互");
+          }
+        }
+
         // 5. CSS 高成本候选特效统计（仅提示方向，不定责）
         const cssM = line.match(/backdrop-filter|filter\s*:\s*blur/gi);
         if (cssM) cssEffects += cssM.length;
@@ -2198,16 +2237,141 @@
           "结合日常监听与主动检测的帧率/掉帧数据核对");
       }
 
+      // 计算轻量内容指纹（FNV-1a 32位双段，零开销，用于版本差异比对）
+      let h1 = 0x811c9dc5;
+      let h2 = 0x01000193;
+      for (let i = 0; i < script.content.length; i++) {
+        const c = script.content.charCodeAt(i);
+        h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0;
+        h2 = Math.imul(h2 ^ (c + i), 0x85ebca6b) >>> 0;
+      }
+      const fingerprint = `${h1.toString(16).padStart(8, "0")}${h2.toString(16).padStart(8, "0")}`;
+
+      // 资源清理情况检查（无法跨文件确认时只标「清理情况无法确认」，不武断断言泄漏）
+      const cleanupNotes = [];
+      if (/\bsetInterval\s*\(/.test(script.content) && !/\bclearInterval\s*\(/.test(script.content)) {
+        cleanupNotes.push("创建了 setInterval，本脚本内未见 clearInterval（清理情况无法确认）");
+      }
+      if (/new\s+MutationObserver\s*\(/.test(script.content) && !/\.disconnect\s*\(/.test(script.content)) {
+        cleanupNotes.push("创建了 MutationObserver，本脚本内未见 disconnect()（清理情况无法确认）");
+      }
+
       const hasHigh = findings.some((f) => f.level === "high");
       const hasMed = findings.some((f) => f.level === "medium");
       const staticLevel = hasHigh ? "high" : (hasMed ? "medium" : (findings.length ? "low" : "none"));
       return {
         ...script,
         content: undefined, // 不保留完整源码在结果对象中，保护隐私与内存
+        fingerprint,
+        cleanupNotes,
         staticLevel,
         findings,
         cssEffects,
       };
+    }
+
+    // ---------- 静态扫描版本差异对比（保留最近 8 次快照） ----------
+    function loadStaticHistory() {
+      try {
+        const arr = JSON.parse(localStorage.getItem(STATIC_HISTORY_KEY) || "[]");
+        return Array.isArray(arr) ? arr : [];
+      } catch { return []; }
+    }
+
+    function computeStaticDiffAndSave(verifiedScripts) {
+      const history = loadStaticHistory();
+      const prev = history[0] || null;
+      const curSnap = {
+        at: new Date().toLocaleString("zh-CN"),
+        ts: Date.now(),
+        scripts: verifiedScripts.map((s) => ({
+          id: s.id || s.fullPath,
+          fullPath: s.fullPath,
+          name: s.name,
+          enabled: s.enabled,
+          sizeKB: s.sizeKB,
+          fingerprint: s.fingerprint || "",
+          staticLevel: s.staticLevel,
+          ruleKeys: s.findings.map((f) => `${f.rule}::${f.snippet.slice(0, 48)}`),
+        })),
+      };
+
+      let diff = null;
+      if (prev && Array.isArray(prev.scripts)) {
+        const prevMap = new Map(prev.scripts.map((s) => [s.id || s.fullPath, s]));
+        const curMap = new Map(curSnap.scripts.map((s) => [s.id || s.fullPath, s]));
+        const added = [];
+        const removed = [];
+        const changed = [];
+
+        for (const [k, cur] of curMap.entries()) {
+          const old = prevMap.get(k);
+          if (!old) {
+            added.push({ fullPath: cur.fullPath, sizeKB: cur.sizeKB, staticLevel: cur.staticLevel });
+            continue;
+          }
+          const fpChanged = old.fingerprint && cur.fingerprint && old.fingerprint !== cur.fingerprint;
+          const oldRules = new Set(old.ruleKeys || []);
+          const curRules = new Set(cur.ruleKeys || []);
+          const newRisks = [...curRules].filter((r) => !oldRules.has(r)).map((r) => r.split("::")[0]);
+          const goneRisks = [...oldRules].filter((r) => !curRules.has(r)).map((r) => r.split("::")[0]);
+          if (fpChanged || old.enabled !== cur.enabled || newRisks.length || goneRisks.length) {
+            changed.push({
+              fullPath: cur.fullPath,
+              sizeBefore: old.sizeKB,
+              sizeAfter: cur.sizeKB,
+              enabledChanged: old.enabled !== cur.enabled ? `${old.enabled ? "开" : "关"}→${cur.enabled ? "开" : "关"}` : "",
+              fpChanged,
+              newRisks,
+              goneRisks,
+            });
+          }
+        }
+        for (const [k, old] of prevMap.entries()) {
+          if (!curMap.has(k)) removed.push({ fullPath: old.fullPath, sizeKB: old.sizeKB });
+        }
+        diff = { prevAt: prev.at, historyCount: history.length, added, removed, changed };
+      }
+
+      history.unshift(curSnap);
+      try { localStorage.setItem(STATIC_HISTORY_KEY, JSON.stringify(history.slice(0, 8))); } catch { /* 忽略 */ }
+      return diff;
+    }
+
+    // ---------- 酒馆事件监听三层分布统计（总账 / 扩展分布 / 运行态关联） ----------
+    function collectEventListenerAudit() {
+      const es = state.tavernEvents?.eventSource;
+      const eventsObj = es?.events;
+      if (!eventsObj || typeof eventsObj !== "object") return { available: false, totalListeners: 0, events: [] };
+      const monSum = getMonitor()?.getSummary?.();
+      const rtMap = new Map((monSum?.eventRank || []).map((e) => [e.name, e]));
+      const rows = [];
+      let totalListeners = 0;
+
+      for (const [evName, bucket] of Object.entries(eventsObj)) {
+        if (!Array.isArray(bucket) || !bucket.length) continue;
+        const realBucket = bucket.filter((fn) => typeof fn === "function" && !fn.__perfCheckOwn && !fn.__perfCheckSentinel);
+        if (!realBucket.length) continue;
+        totalListeners += realBucket.length;
+        const byExt = new Map();
+        for (const fn of realBucket) {
+          const info = identifyListener(fn);
+          const label = info.friendlyName || info.name || "匿名/未知来源";
+          byExt.set(label, (byExt.get(label) || 0) + 1);
+        }
+        const distribution = [...byExt.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
+        const rt = rtMap.get(evName);
+        rows.push({
+          eventName: evName,
+          listenerCount: realBucket.length,
+          distribution,
+          runtimeCount: rt ? rt.count : 0,
+          runtimeAvgMs: rt ? rt.avgMs : null,
+          runtimeMaxMs: rt ? rt.maxTotalMs : null,
+        });
+      }
+      rows.sort((a, b) => b.listenerCount - a.listenerCount);
+      return { available: true, totalEvents: rows.length, totalListeners, events: rows.slice(0, 20) };
     }
 
     function collectAndAnalyzeTavernRegexes() {
@@ -2360,6 +2524,33 @@
         });
       }
 
+      if (scan.diff) {
+        userLines.push("", `七、版本差异对比（对比上次扫描 ${scan.diff.prevAt}）`);
+        if (!scan.diff.added.length && !scan.diff.removed.length && !scan.diff.changed.length) {
+          userLines.push("· 与上次扫描相比，脚本内容、开关与风险项均无变化。");
+        } else {
+          scan.diff.added.forEach((a) => userLines.push(`· [新增脚本] ${a.fullPath}（${a.sizeKB} KB，静态风险：${a.staticLevel}）`));
+          scan.diff.removed.forEach((r) => userLines.push(`· [已删除] ${r.fullPath}`));
+          scan.diff.changed.forEach((c) => {
+            const parts = [];
+            if (c.enabledChanged) parts.push(`开关 ${c.enabledChanged}`);
+            if (c.fpChanged) parts.push(`代码已更新 (${c.sizeBefore}KB→${c.sizeAfter}KB)`);
+            if (c.newRisks.length) parts.push(`新增风险: ${c.newRisks.slice(0, 3).join("、")}`);
+            if (c.goneRisks.length) parts.push(`已消除风险: ${c.goneRisks.slice(0, 3).join("、")}`);
+            userLines.push(`· [变更] ${c.fullPath}：${parts.join("；")}`);
+          });
+        }
+      }
+
+      if (scan.eventAudit?.available && scan.eventAudit.events.length) {
+        userLines.push("", `八、酒馆事件监听分布总账（共 ${scan.eventAudit.totalEvents} 个事件 / ${scan.eventAudit.totalListeners} 个监听器；注：注册数不等于实际耗时）`);
+        scan.eventAudit.events.slice(0, 6).forEach((ev, i) => {
+          const topExt = ev.distribution.slice(0, 3).map((d) => `${d.name}×${d.count}`).join("、");
+          const rtText = ev.runtimeCount ? ` | 实测触发 ${ev.runtimeCount} 次，最慢 ${ev.runtimeMaxMs} ms` : " | 期间未触发";
+          userLines.push(`${i + 1}. ${ev.eventName}：共 ${ev.listenerCount} 个监听（主要来源：${topExt}）${rtText}`);
+        });
+      }
+
       const aiLines = [
         ...buildAiPromptHeader("静态风险扫描"),
         "【性能检测 · 静态源码扫描与运行态交叉验证完整日志】",
@@ -2396,7 +2587,24 @@
         });
       }
 
-      aiLines.push("", "说明：本静态扫描在本地纯只读执行，不上传完整源码，不修改任何脚本或正则设置；未读取到源码的脚本不会视为无风险。");
+      if (scan.eventAudit?.available && scan.eventAudit.events.length) {
+        aiLines.push("", `四、酒馆事件监听三层分布审计（总账 / 扩展分布 / 运行态验证；静态数量不等于实际耗时）`);
+        scan.eventAudit.events.slice(0, 12).forEach((ev, i) => {
+          const distStr = ev.distribution.slice(0, 6).map((d) => `${d.name}×${d.count}`).join(" | ");
+          const rtStr = ev.runtimeCount ? `触发=${ev.runtimeCount}次, avg=${ev.runtimeAvgMs}ms, max=${ev.runtimeMaxMs}ms` : "运行态暂未触发";
+          aiLines.push(`  #${i + 1} ${ev.eventName} (共 ${ev.listenerCount} 监听) [${rtStr}] -> ${distStr}`);
+        });
+      }
+
+      if (scan.diff) {
+        aiLines.push("", `五、静态扫描版本差异（对比 ${scan.diff.prevAt}，历史快照数=${scan.diff.historyCount}）`);
+        aiLines.push(`  新增=${scan.diff.added.length}, 删除=${scan.diff.removed.length}, 变更=${scan.diff.changed.length}`);
+        scan.diff.changed.forEach((c) => {
+          aiLines.push(`  · ${c.fullPath} | size ${c.sizeBefore}KB→${c.sizeAfter}KB | ${c.enabledChanged || "开关未变"} | 新增风险=[${c.newRisks.join(",")}] | 消除=[${c.goneRisks.join(",")}]`);
+        });
+      }
+
+      aiLines.push("", "说明：本静态扫描在本地纯只读执行，不上传完整源码，不修改任何脚本或正则设置；未读取到源码的脚本不会视为无风险；本脚本内未见清理函数仅标「清理情况无法确认」，不直接断言内存泄漏。");
       return `${userLines.join("\n")}\n\n${aiLines.join("\n")}`;
     }
 
@@ -2405,10 +2613,14 @@
       const analyzed = rawScripts.map(analyzeScriptSource);
       const verified = crossVerifyStaticWithRuntime(analyzed);
       const regex = collectAndAnalyzeTavernRegexes();
+      const diff = computeStaticDiffAndSave(verified);
+      const eventAudit = collectEventListenerAudit();
       const scan = {
         createdAt: new Date().toLocaleString("zh-CN"),
         scripts: verified,
         regex,
+        diff,
+        eventAudit,
       };
       state.staticScanResult = scan;
 
@@ -4286,7 +4498,7 @@
       const packet = {
         manifest: {
           tool: "Perf-Check (SillyTavern Deep Trace Profiler)",
-          version: "1.0.0-dev.13",
+          version: "1.0.0-dev.14",
           exportedAt: new Date().toISOString(),
           reportType: rec?.type || "实时汇总",
         },
@@ -4325,6 +4537,174 @@
       link.href = url; link.download = `Perf-Check-诊断包-${stamp}.json`; link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       toast("完整 JSON 诊断包已导出");
+    }
+
+    // ---------- 零依赖原生 ZIP 打包器（PKZIP STORE + CRC32）与手机一键分享降级链 ----------
+    const CRC32_TABLE = (() => {
+      const tbl = new Uint32Array(256);
+      for (let i = 0; i < 256; i++) {
+        let c = i;
+        for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+        tbl[i] = c >>> 0;
+      }
+      return tbl;
+    })();
+
+    function crc32Bytes(bytes) {
+      let crc = 0xffffffff;
+      for (let i = 0; i < bytes.length; i++) crc = CRC32_TABLE[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8);
+      return (crc ^ 0xffffffff) >>> 0;
+    }
+
+    function createZipBlob(filesMap) {
+      const enc = new TextEncoder();
+      const localParts = [];
+      const centralParts = [];
+      let offset = 0;
+      let count = 0;
+
+      for (const [name, content] of Object.entries(filesMap)) {
+        const nameBytes = enc.encode(name);
+        const dataBytes = content instanceof Uint8Array ? content : enc.encode(typeof content === "string" ? content : JSON.stringify(content, null, 2));
+        const crc = crc32Bytes(dataBytes);
+        const size = dataBytes.length;
+
+        const lh = new ArrayBuffer(30);
+        const lv = new DataView(lh);
+        lv.setUint32(0, 0x04034b50, true);
+        lv.setUint16(4, 20, true);
+        lv.setUint16(6, 0x0800, true); // UTF-8 文件名标记
+        lv.setUint16(8, 0, true);      // STORE 无压缩
+        lv.setUint32(14, crc, true);
+        lv.setUint32(18, size, true);
+        lv.setUint32(22, size, true);
+        lv.setUint16(26, nameBytes.length, true);
+        localParts.push(new Uint8Array(lh), nameBytes, dataBytes);
+
+        const ch = new ArrayBuffer(46);
+        const cv = new DataView(ch);
+        cv.setUint32(0, 0x02014b50, true);
+        cv.setUint16(4, 20, true);
+        cv.setUint16(6, 20, true);
+        cv.setUint16(8, 0x0800, true);
+        cv.setUint16(10, 0, true);
+        cv.setUint32(16, crc, true);
+        cv.setUint32(20, size, true);
+        cv.setUint32(24, size, true);
+        cv.setUint16(28, nameBytes.length, true);
+        cv.setUint32(42, offset, true);
+        centralParts.push(new Uint8Array(ch), nameBytes);
+
+        offset += 30 + nameBytes.length + size;
+        count += 1;
+      }
+
+      const cdSize = centralParts.reduce((a, b) => a + b.length, 0);
+      const eocd = new ArrayBuffer(22);
+      const ev = new DataView(eocd);
+      ev.setUint32(0, 0x06054b50, true);
+      ev.setUint16(8, count, true);
+      ev.setUint16(10, count, true);
+      ev.setUint32(12, cdSize, true);
+      ev.setUint32(16, offset, true);
+
+      return new Blob([...localParts, ...centralParts, new Uint8Array(eocd)], { type: "application/zip" });
+    }
+
+    function triggerBlobDownload(blob, fileName) {
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url; link.download = fileName; link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+    }
+
+    async function shareFileOrFallback(blob, fileName, title, fallbackSummaryText = "") {
+      try {
+        if (typeof File === "function" && typeof navigator.share === "function") {
+          const file = new File([blob], fileName, { type: blob.type || "application/octet-stream" });
+          if (typeof navigator.canShare === "function" && navigator.canShare({ files: [file] })) {
+            await navigator.share({ files: [file], title });
+            toast("已调用系统分享面板");
+            return "shared-file";
+          }
+        }
+      } catch (err) {
+        if (err?.name === "AbortError") { toast("已取消分享"); return "cancelled"; }
+      }
+      // 降级 1：直接下载打包文件
+      triggerBlobDownload(blob, fileName);
+      toast(`当前浏览器不支持直接分享文件，已自动下载 ${fileName}`);
+      return "downloaded";
+    }
+
+    async function shareBundleZip() {
+      const mon = getMonitor();
+      await collectStorageDiagnostics();
+      const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+      const eventAudit = collectEventListenerAudit();
+      const files = {};
+
+      files["AI-分析说明.txt"] = [
+        ...buildAiPromptHeader("综合全量诊断包 (ZIP)"),
+        "本 ZIP 包内各文件相互独立，保留各自原始时间戳与来源，请勿把不同时间点的检测误合并为同一次事件。",
+        "文件清单：overview.json（环境/能力/存储/自身开销）、daily-monitor.json（日常全天监听）、extension-events.json（事件监听三层分布），以及按实际存在写入的 startup.json / chat.json / targeted-trace.json / static-scan.json / all-records-text.txt。",
+      ].join("\n");
+
+      files["overview.json"] = {
+        tool: "Perf-Check",
+        version: "1.0.0-dev.14",
+        exportedAt: new Date().toISOString(),
+        environment: {
+          browser: getBrowser(),
+          userAgent: navigator.userAgent,
+          cores: navigator.hardwareConcurrency || null,
+          memory: getMemory(),
+          domCount: document.getElementsByTagName("*").length,
+          messageCount: document.querySelectorAll("#chat .mes").length,
+          screen: { width: screen.width, height: screen.height, dpr: window.devicePixelRatio || 1 },
+        },
+        capabilities: mon?.capabilities || null,
+        selfOverhead: mon?.getSummary?.()?.selfOverhead || null,
+        storage: state.storageDiag || null,
+      };
+
+      if (mon) files["daily-monitor.json"] = mon.getSummary();
+      if (eventAudit?.available) files["extension-events.json"] = eventAudit;
+
+      const latestStartup = state.records.find((r) => r.type === "启动检测");
+      if (latestStartup) files["startup.json"] = { createdAt: latestStartup.createdAt, summary: latestStartup.summary, data: latestStartup.data };
+
+      const latestChat = state.records.find((r) => r.type === "打开聊天");
+      if (latestChat) files["chat.json"] = { createdAt: latestChat.createdAt, summary: latestChat.summary, data: latestChat.data };
+
+      const latestManual = state.records.find((r) => r.type === "主动定向检测");
+      if (latestManual) files["targeted-trace.json"] = { createdAt: latestManual.createdAt, summary: latestManual.summary, data: latestManual.data };
+
+      if (state.staticScanResult) files["static-scan.json"] = state.staticScanResult;
+      if (extensionState.loaded && extensionState.entries.length) {
+        files["extension-dependencies.json"] = {
+          entries: extensionState.entries.map((e) => ({ dir: e.dir, name: e.name, enabled: e.enabled, order: extensionOrder(e), deps: e.dependencies, requires: e.requires })),
+          issues: extensionState.issues,
+        };
+      }
+      if (state.records.length) {
+        files["all-records-text.txt"] = state.records.slice(0, 10).map((r) => `==================== ${r.title} (${r.createdAt}) ====================\n${recordText(r)}`).join("\n\n");
+      }
+
+      const zipBlob = createZipBlob(files);
+      await shareFileOrFallback(zipBlob, `Perf-Check-完整诊断包-${stamp}.zip`, "Perf-Check 完整性能诊断包");
+    }
+
+    async function shareCurrentReport() {
+      const text = currentReportText();
+      const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+      const label = state.viewRecord?.type || "性能诊断报告";
+      const fileName = `Perf-Check-${label}-${stamp}.txt`;
+      const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+      const res = await shareFileOrFallback(blob, fileName, `Perf-Check · ${label}`);
+      if (res === "downloaded" && typeof navigator.share === "function" && text.length <= 8000) {
+        try { await navigator.share({ title: `Perf-Check · ${label}`, text }); } catch { /* 忽略 */ }
+      }
     }
 
     async function copyReport() { await copyText(currentReportText()); }
@@ -4756,7 +5136,8 @@
     elements.closeReportButton.addEventListener("click", closeReport);
     elements.reportLayer.addEventListener("click", (event) => { if (event.target === elements.reportLayer) closeReport(); });
     elements.copyButton.addEventListener("click", copyReport);
-    elements.downloadButton.addEventListener("click", downloadReport);
+    elements.shareReportButton?.addEventListener("click", () => void shareCurrentReport());
+    elements.shareBundleButton?.addEventListener("click", () => void shareBundleZip());
     document.addEventListener("click", onCardPick, true);
     document.addEventListener("visibilitychange", onVisibilityChange);
     window.addEventListener("pagehide", onPageHide);

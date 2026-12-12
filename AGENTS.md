@@ -22,7 +22,7 @@
 - 文件：`manifest.json` / `index.html`（面板全部：样式+DOM+内联脚本）/ `dist/index.js`（扩展页入口、挂载、启动检测）
 - 审计与测试：`docs/SOURCE_AUDIT.md`（最新 release 为 1.19.1，PC 实测环境为 1.18.0）/ `docs/TEST_REPORT.md`
 - 用户文档：根目录 `用户手册.md`（安装/测试版分支/使用/更新/卸载/限制全在里面，不再单列安装教程）
-- 存储键：`perfCheck.entries.v1`（fab/quickReply）、`perfCheck.monitorConfig.v1`（日常监听开关）、`perfCheck.startupTest`、`perfCheck.startupResult`、`perfCheck.attributionResult`、`perfCheck.records.v1`（检测记录，≤30 条）
+- 存储键：`perfCheck.entries.v1`（fab/quickReply）、`perfCheck.monitorConfig.v1`（日常监听开关）、`perfCheck.startupTest`、`perfCheck.startupResult`、`perfCheck.attributionResult`、`perfCheck.records.v1`（检测记录，≤30 条）、`perfCheck.staticHistory.v1`（静态扫描历史快照，≤8 次）
 - 入口：**悬浮球 + 快捷回复**（用户明确不要魔法棒，勿加回）
 
 ## 实测流程（PC）
@@ -65,3 +65,4 @@
 - Antigravity（2026-12-13）：#20261212-17 落地前置 15 秒+尾部 1.2 秒缓冲、存储与缓存体检、12 项采集完整性自检清单、三档模式切换、完整 JSON 诊断包导出与 Android WebView 原生消息桥（附 `docs/WEBVIEW_BRIDGE_SPEC.md`）；PC 实测通过并还原目录；版本 1.0.0-dev.11 已 push 到 origin/dev 并核验，同步更新用户手册第四章。
 - Antigravity（2026-12-13）：#20261213-01 移除不需要的 WebView 桥接与文档，合并为唯一三段式完整报告（用户速览 + 10 条通用 AI 强制规则与场景专属指令 + 完整实测日志），日常监听升级真实计数/截断分离、报错指纹聚合、两层排行、Top 15 卡顿、慢交互三段拆解与采集完整度评分；PC 实测通过并还原目录；版本 1.0.0-dev.12 已 push 到 origin/dev 并核验，同步更新用户手册第一、四章。
 - Antigravity（2026-12-13）：#20261213-02 修复启动 JSON 完整结构，新增「静态风险扫描（脚本与正则）」及静态×运行态自动交叉验证，切聊慢/失败请求附 4 帧去噪调用栈；PC 实测 19 脚本与 16 正则通过并还原目录；版本 1.0.0-dev.13 已 push 到 origin/dev 并核验，同步更新用户手册第一、四章。
+- Antigravity（2026-12-13）：#20261213-03 实现零依赖原生 ZIP 打包与手机一键分享降级链、静态扫描版本差异对比（`perfCheck.staticHistory.v1`）、3 项静态规则补强与酒馆事件监听三层分布总账；PC 实测 100% 通过并还原目录；版本 1.0.0-dev.14 已 push 到 origin/dev 并核验，同步更新用户手册第四/六/八章。
