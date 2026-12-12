@@ -773,7 +773,10 @@
     function friendlySourceForUser(pathOrDir, fallbackLabel = "") {
       const raw = String(pathOrDir || "").trim();
       if (!raw) return fallbackLabel || "未知来源（浏览器未提供）";
-      if (raw.includes("MoM-COT") || raw.includes("TH-script")) return "「酒馆助手脚本：MoM-COT」";
+      if (raw.includes("TH-script--")) {
+        const m = raw.match(/TH-script--(.+?)--[^/\s:)]+/);
+        if (m) return `「酒馆助手」→ 脚本「${m[1]}」`;
+      }
       let pathname = raw;
       try {
         if (/^https?:\/\//i.test(raw)) pathname = new URL(raw).pathname;
@@ -1810,6 +1813,76 @@
       if (!silent) toast("计时已取消");
     }
 
+    function findScriptLocationInTree(tree, scriptId, scriptName, scopeLabel, folderPath = []) {
+      if (!Array.isArray(tree)) return null;
+      for (const node of tree) {
+        if (!node || typeof node !== "object") continue;
+        if (node.type === "folder" && Array.isArray(node.scripts)) {
+          const hit = findScriptLocationInTree(node.scripts, scriptId, scriptName, scopeLabel, [...folderPath, node.name || "文件夹"]);
+          if (hit) return hit;
+        } else if ((scriptId && node.id === scriptId) || (scriptName && node.name === scriptName)) {
+          return { scopeLabel, folderPath, name: node.name || scriptName };
+        }
+      }
+      return null;
+    }
+
+    function locateTavernHelperScript(scriptId, scriptName) {
+      try {
+        const ctx = globalThis.SillyTavern?.getContext?.();
+        const extSettings = ctx?.extensionSettings || globalThis.extension_settings || {};
+        const th = extSettings?.tavern_helper || extSettings?.["JS-Slash-Runner"] || null;
+        // 1. 全局脚本
+        const globalScripts = th?.script?.scripts || th?.scripts;
+        const gHit = findScriptLocationInTree(globalScripts, scriptId, scriptName, "全局脚本");
+        if (gHit) return gHit;
+        // 2. 角色局部脚本
+        const charScripts = ctx?.characters?.[ctx?.characterId]?.data?.extensions?.tavern_helper?.scripts
+          || ctx?.characters?.[ctx?.characterId]?.data?.extensions?.tavern_helper;
+        const cHit = findScriptLocationInTree(Array.isArray(charScripts) ? charScripts : charScripts?.scripts, scriptId, scriptName, "角色脚本");
+        if (cHit) return cHit;
+        // 3. 当前预设脚本
+        const oai = ctx?.chatCompletionSettings || globalThis.oai_settings || {};
+        const presetScripts = oai?.extensions?.tavern_helper?.scripts || oai?.extensions?.tavern_helper;
+        const pHit = findScriptLocationInTree(Array.isArray(presetScripts) ? presetScripts : presetScripts?.scripts, scriptId, scriptName, "预设脚本");
+        if (pHit) return pHit;
+      } catch { /* 忽略无法读取设置树 */ }
+      return null;
+    }
+
+    function identifyTavernHelperScript(fn) {
+      if (typeof fn !== "function") return null;
+      try {
+        const frames = document.querySelectorAll('iframe[id^="TH-script--"]');
+        for (const frame of frames) {
+          const cw = frame.contentWindow;
+          if (!cw || !cw.Function) continue;
+          if (fn instanceof cw.Function) {
+            const id = String(frame.id || "");
+            const m = id.match(/^TH-script--(.+)--([^-]+)$/);
+            const scriptName = m ? m[1] : id.replace(/^TH-script--/, "");
+            const scriptId = m ? m[2] : "";
+            const loc = locateTavernHelperScript(scriptId, scriptName);
+            const pathParts = ["「酒馆助手」"];
+            if (loc) {
+              pathParts.push(loc.scopeLabel);
+              if (loc.folderPath.length) pathParts.push(`「${loc.folderPath.join(" / ")}」`);
+              pathParts.push(`「${loc.name}」`);
+            } else {
+              pathParts.push(`脚本「${scriptName}」`);
+            }
+            const friendlyName = pathParts.join(" → ");
+            return {
+              name: `${friendlyName} (iframe:${id})`,
+              friendlyName,
+              source: `iframe(${id})`,
+            };
+          }
+        }
+      } catch { /* 跨域或已销毁 iframe 忽略 */ }
+      return null;
+    }
+
     function identifyListener(fn) {
       if (typeof fn !== "function") return { name: "未知监听", friendlyName: "未知监听", source: "", line: 0, fnName: "(unknown)", snippet: "" };
       const meta = globalThis.__perfCheckListenerMeta?.get(fn);
@@ -1819,9 +1892,19 @@
       const fnName = fn.name || "";
       const line = meta?.line || 0;
 
-      if (src.includes("processAllMessages") || src.includes("MoM-COT") || src.includes("TH-script")) {
-        return { name: "酒馆助手脚本: MoM-COT", friendlyName: "「酒馆助手脚本：MoM-COT」", source: "tavern-helper/MoM-COT", line, fnName: fnName || "processAllMessages", snippet };
+      // 1. 100% 动态识别酒馆助手脚本（跨 iframe Function 归属 + 动态查找全局/角色/预设脚本路径）
+      const thHit = identifyTavernHelperScript(fn);
+      if (thHit) {
+        return {
+          name: thHit.name,
+          friendlyName: thHit.friendlyName,
+          source: thHit.source,
+          line,
+          fnName: fnName || "(anonymous)",
+          snippet,
+        };
       }
+      // 2. 动态读取注册栈来源 + 酒馆扩展页真实 display_name
       if (meta?.sourcePath) {
         const file = meta.sourcePath.split("/").pop() || meta.sourcePath;
         const dirMatch = meta.sourcePath.match(/\/scripts\/extensions\/(?:third-party\/)?([^/]+)\//);
@@ -1836,22 +1919,6 @@
           fnName: fnName || "(anonymous)",
           snippet,
         };
-      }
-      if (src.includes("captureAiFloorSnapshot") || src.includes("gouhua") || src.includes("ST-SevenDaysCal")) {
-        const dn = lookupExtFriendlyName("ST-SevenDaysCal") || "ST-SevenDaysCal";
-        return { name: `${dn} (ST-SevenDaysCal)`, friendlyName: `「${dn}」`, source: "third-party/ST-SevenDaysCal", line, fnName: fnName || "onChatChanged", snippet };
-      }
-      if (src.includes("evaluateChatChangedPresetSync") || src.includes("st-mate")) {
-        const dn = lookupExtFriendlyName("st-mate") || "st-mate";
-        return { name: `${dn} (st-mate)`, friendlyName: `「${dn}」`, source: "third-party/st-mate", line, fnName: fnName || "presetSync", snippet };
-      }
-      if (src.includes("executeIfReadyElseQueue") || src.includes("quick-reply")) {
-        const dn = lookupExtFriendlyName("quick-reply") || "Quick Replies";
-        return { name: `${dn} (quick-reply)`, friendlyName: `「${dn}」`, source: "extensions/quick-reply", line, fnName: fnName || "quickReply", snippet };
-      }
-      if (src.includes("removeExpression") || src.includes("spriteCache")) {
-        const dn = lookupExtFriendlyName("expressions") || "Expressions";
-        return { name: `${dn} (expressions)`, friendlyName: `「${dn}」`, source: "extensions/expressions", line, fnName: fnName || "removeExpression", snippet };
       }
       const extMatch = src.match(/extension_settings\s*\[\s*['"]([^'"]+)['"]\s*\]/);
       if (extMatch) {
