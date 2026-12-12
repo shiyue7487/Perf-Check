@@ -1,6 +1,6 @@
 # Perf-Check（性能检测）· 协作协议
 
-独立酒馆扩展：酒馆性能体检（流畅度、启动耗时、开卡计时、双报告）+ 扩展与加载顺序检查。纯前端，不依赖 Server Plugin，不改写其他扩展的 manifest。
+独立酒馆扩展：酒馆性能体检（流畅度、启动耗时、打开聊天计时、双报告）+ 扩展与加载顺序检查。纯前端，不依赖 Server Plugin，不改写其他扩展的 manifest。
 
 ## 新会话阅读顺序
 
@@ -17,7 +17,7 @@
 
 - GitHub：`https://github.com/shiyue7487/Perf-Check`
 - 本地：`d:\tavern_extension_template-main\性能检测Perf-Check`（2026-12-12 迁入此目录，旧 `性能检测` 目录已删除）
-- 酒馆安装标识：`third-party/Perf-Check`，`loading_order: 120`（靠后，等酒馆 UI 就绪）
+- 酒馆安装标识：`third-party/Perf-Check`，`loading_order: -1000`（最早加载，为监听器归属挂钩腾出时机；旧值 120 已弃用）
 - 文件：`manifest.json` / `index.html`（面板全部：样式+DOM+内联脚本）/ `dist/index.js`（扩展页入口、挂载、启动检测）
 - 审计与测试：`docs/SOURCE_AUDIT.md`（最新 release 为 1.19.1，PC 实测环境为 1.18.0）/ `docs/TEST_REPORT.md`
 - 用户文档：根目录 `用户手册.md`（安装/测试版分支/使用/更新/卸载/限制全在里面，不再单列安装教程）
@@ -52,3 +52,5 @@
 
 - Kimi（2026-12-12）：Perf-Check 从藏宝阁拆分独立，1.0.0-dev.1 已推送并 PC 实测通过。
 - Kimi（2026-12-12）：项目迁入 `性能检测Perf-Check`；1.0.0-dev.2 加入 M0 审计与扩展顺序页，附测试版安装卸载教程。
+- WorkBuddy（2026-12-12 13:37 已读）：按协作协议核对三件套；主题跟随 / 计时浮窗 / 报告可读性改造落盘（#20261212-05），PC 酒馆 1.18.0 实测通过，尚未合 main。
+- WorkBuddy（2026-12-12 13:41）：版本升 1.0.0-dev.3 并 commit / push 到 origin/dev（#20261212-07）。

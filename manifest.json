@@ -1,11 +1,11 @@
 {
   "display_name": "性能检测(测试版)",
-  "loading_order": 120,
+  "loading_order": -1000,
   "requires": [],
   "optional": [],
   "js": "dist/index.js",
   "author": "shiyue7487",
-  "version": "1.0.0-dev.2",
+  "version": "1.0.0-dev.3",
   "homePage": "https://github.com/shiyue7487/Perf-Check",
   "auto_update": true
 }

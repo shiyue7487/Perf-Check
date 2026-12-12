@@ -9,6 +9,9 @@
 - 手机端：待用户按 `docs/INSTALL_TEST.md` 的 dev 方式安装实测。
 - 卸载方式：网页扩展面板直接删除（调用 `/api/extensions/delete`，删目录即可，无需重启）；localStorage 里 `perfCheck.*` 键会保留，属开关和耗时数据。
 - 用户只会前端安装：测试版在前端安装弹窗的「分支或标签名（可选）」填 `dev`，或装完正式版后用扩展详情的「切换分支」选 dev。文档统一在根目录 `用户手册.md`（`docs/INSTALL_TEST.md` 已删除）。
+- 2026-12-12 主题跟随 + 计时浮窗 + 报告可读性改造（#20261212-05）：`loading_order` 已由 120 改为 **-1000**（最早加载，为归属挂钩腾出时机；AGENTS.md 旧值 120 已同步修正）；面板/悬浮球改跟随酒馆 SmartTheme 变量，去掉独立深紫皮肤；计时改为「任意聊天区点击起表 + DOM 签名/CHAT_CHANGED 结算 + 8 秒兜底」，布防后收成迷你浮窗；全项目措辞「开卡」→「打开聊天」；报告加文件名功能推测注释 + 扩展显示名 + 第六节控件归属（条件挂钩，仅启动检测轮次生效）。
+- PC 实测（酒馆 1.18.0）：主题跟随、浮窗计时、结算写入（8.29s）、文案均通过；签名变化快速结算未单独验证（兜底已验证）；右下角本扩展悬浮球与双马尾插件球位置重叠，自动化点击易误触，走扩展设置页入口更稳。
+- 本改造在 dev 分支，版本已升至 1.0.0-dev.3 并 push 到 origin/dev（2026-12-12 13:41，用户确认推送）；尚未合 main。改动此前只在本地和 PC 酒馆目录 `D:\SillyTavern-1.18.0\public\scripts\extensions\third-party\Perf-Check`（5 文件校验一致），手机端需从 GitHub 更新才可见。
 
 ## 技术要点（踩过的坑）
 
@@ -26,3 +29,9 @@
 
 - **Gadget-Casket 万物匣子**：整理归纳，未开始，独立仓库；不承担 STCC 扩展顺序功能。
 - **Moon-Vault 藏宝阁**：已清空（main 空树 d4a0a2e，dev/stcc-server 远程分支已删）。本地 `d:\tavern_extension_template-main\藏宝阁\.git` 保留全部历史；STCC 等旧代码可用 `git show afc6be9:modules/stcc/index.js` 取回。`stcc-server-wt` worktree 也有文件副本。
+
+## 签名（已读 / 改完）
+
+- Kimi（2026-12-12）：拆分独立 + 迁入目录 + dev.2 审计与扩展顺序页。
+- WorkBuddy（2026-12-12 13:37）：已读 AGENTS.md；主题跟随 / 计时浮窗 / 报告可读性改造（#20261212-05）落盘并 PC 实测，三件套已补签。
+- WorkBuddy（2026-12-12 13:41）：版本升 1.0.0-dev.3 并 commit / push 到 origin/dev（#20261212-07），解决手机端拉取不到改造的问题。

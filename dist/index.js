@@ -1,3 +1,58 @@
+// ---- 条件化交互归属挂钩 ----
+// 仅在“启动检测”触发的刷新轮次启用：包装 addEventListener，在注册
+// click/change/input 监听时抓取调用栈里的扩展脚本路径，建立"控件 -> 来源文件"映射。
+// 平时不安装、零开销；抓栈逻辑全部 try/catch，参数原样透传，不改变原有行为。
+const PC_ATTRIB_RESULT_KEY = "perfCheck.attributionResult";
+(function installInteractionAttribution() {
+  let active = false;
+  try {
+    const flag = JSON.parse(localStorage.getItem("perfCheck.startupTest") || "null");
+    active = Boolean(flag && flag.active);
+  } catch { active = false; }
+  globalThis.__perfCheckAttribution = [];
+  if (!active) return;
+
+  const records = globalThis.__perfCheckAttribution;
+  const LIMIT = 600;
+  const INTERACTION_TYPES = new Set(["click", "change", "input"]);
+  const nativeAdd = EventTarget.prototype.addEventListener;
+
+  function sourceFromStack(stack) {
+    const found = String(stack || "").match(/\/scripts\/extensions\/[^)\s:"']+\.js/g) || [];
+    for (const url of found) {
+      if (url.indexOf("Perf-Check") === -1) return url;
+    }
+    return "";
+  }
+
+  function describeTarget(node) {
+    if (!node || typeof node.tagName !== "string") return "";
+    const tag = node.tagName.toLowerCase();
+    const id = typeof node.id === "string" && node.id ? `#${node.id.slice(0, 60)}` : "";
+    let cls = "";
+    try {
+      cls = typeof node.className === "string" && node.className.trim()
+        ? "." + node.className.trim().split(/\s+/).slice(0, 2).join(".") : "";
+    } catch { /* 忽略无法读取的 className */ }
+    let text = "";
+    try { text = (node.textContent || "").replace(/\s+/g, " ").trim().slice(0, 36); } catch { /* 忽略 */ }
+    return `${tag}${id}${cls}${text ? " “" + text + "”" : ""}`;
+  }
+
+  EventTarget.prototype.addEventListener = function (type, listener, options) {
+    try {
+      if (INTERACTION_TYPES.has(type)) {
+        const source = sourceFromStack(new Error().stack);
+        const el = describeTarget(this);
+        if (source && el && records.length < LIMIT) {
+          records.push({ type, source, el, at: Math.round(performance.now()) });
+        }
+      }
+    } catch { /* 抓栈失败不影响监听注册 */ }
+    return nativeAdd.call(this, type, listener, options);
+  };
+})();
+
 const DISPLAY_NAME = "性能检测 · 测试版";
 const EXTENSION_ID = "third-party/Perf-Check";
 const CONTROLS_ID = "perf-check-extension-entry";
@@ -127,7 +182,7 @@ function ensureExtensionControls() {
   const status = document.createElement("div");
   status.className = "perf-check-update-status";
   status.style.cssText = "margin: 6px 4px; font-size: 0.85em; line-height: 1.5; opacity: 0.75;";
-  status.textContent = "打开后是酒馆卡顿自检面板，可测流畅度、启动和开卡耗时。";
+  status.textContent = "打开后是酒馆卡顿自检面板，可测流畅度、启动和打开聊天耗时。";
 
   const entriesRow = document.createElement("div");
   entriesRow.style.cssText = "margin: 10px 4px 4px; display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 0.9em;";
@@ -197,9 +252,11 @@ async function completeStartupTest() {
     startedAt: flag.startedAt,
     finishedAt: Date.now(),
     userAgent: navigator.userAgent,
+    attribution: globalThis.__perfCheckAttribution || [],
   };
   try {
     localStorage.setItem(STARTUP_RESULT_KEY, JSON.stringify(result));
+    localStorage.setItem(PC_ATTRIB_RESULT_KEY, JSON.stringify(result.attribution));
     localStorage.removeItem(STARTUP_TEST_KEY);
   } catch { /* 存储不可用时仅保留内存结果 */ }
 

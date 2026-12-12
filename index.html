@@ -7,19 +7,19 @@
   <title>性能检测 · 酒馆卡顿自检</title>
   <style>
     :root {
-      --mv-bg: #0c0d13;
-      --mv-panel: #15161f;
-      --mv-card: #1b1c27;
-      --mv-soft: #22232f;
-      --mv-line: rgba(255, 255, 255, 0.085);
-      --mv-text: #f3f1f7;
-      --mv-muted: #9996a8;
-      --mv-faint: #696777;
-      --mv-accent: #c7b2f7;
-      --mv-accent-dark: #292234;
-      --mv-good: #8bd8c2;
-      --mv-warn: #e9bf7a;
-      --mv-bad: #ef949c;
+      --mv-bg: var(--SmartThemeBlurTintColor, #15161f);
+      --mv-panel: var(--SmartThemeChatTintColor, #1b1c27);
+      --mv-card: color-mix(in srgb, var(--SmartThemeBodyColor, #f3f1f7) 6%, var(--SmartThemeBlurTintColor, #1b1c27));
+      --mv-soft: color-mix(in srgb, var(--SmartThemeBodyColor, #f3f1f7) 11%, var(--SmartThemeBlurTintColor, #22232f));
+      --mv-line: color-mix(in srgb, var(--SmartThemeBodyColor, #f3f1f7) 16%, transparent);
+      --mv-text: var(--SmartThemeBodyColor, #f3f1f7);
+      --mv-muted: color-mix(in srgb, var(--SmartThemeBodyColor, #f3f1f7) 72%, transparent);
+      --mv-faint: color-mix(in srgb, var(--SmartThemeBodyColor, #f3f1f7) 48%, transparent);
+      --mv-accent: var(--SmartThemeEmColor, #c7b2f7);
+      --mv-accent-dark: color-mix(in srgb, var(--SmartThemeEmColor, #c7b2f7) 20%, var(--SmartThemeBlurTintColor, #292234));
+      --mv-good: #4fae8c;
+      --mv-warn: #c8913c;
+      --mv-bad: #d46870;
     }
 
     .mv-stage, .mv-stage *, .mv-report-layer, .mv-report-layer *, .mv-fab, .perf-check-external-entry { box-sizing: border-box; }
@@ -69,7 +69,7 @@
       gap: 11px;
       padding: 12px 15px;
       border-bottom: 1px solid var(--mv-line);
-      background: rgba(21, 22, 31, 0.96);
+      background: var(--mv-panel);
     }
 
     .mv-logo {
@@ -78,7 +78,7 @@
       height: 39px;
       flex: none;
       place-items: center;
-      border: 1px solid rgba(199, 178, 247, 0.22);
+      border: 1px solid var(--mv-accent);
       border-radius: 13px;
       color: var(--mv-accent);
       background: var(--mv-accent-dark);
@@ -153,10 +153,10 @@
       font-weight: 600;
       cursor: pointer;
     }
-    .mv-primary { flex: 1; border: 1px solid #d5c4fa; color: #1d1727; background: #cbb5f6; }
+    .mv-primary { flex: 1; border: 1px solid var(--mv-accent); color: var(--mv-accent); background: var(--mv-accent-dark); }
     .mv-primary.testing { color: var(--mv-text); border-color: var(--mv-line); background: var(--mv-soft); }
     .mv-secondary { padding: 0 13px; border: 1px solid var(--mv-line); color: var(--mv-text); background: var(--mv-soft); }
-    .mv-secondary:hover { border-color: rgba(199, 178, 247, 0.35); }
+    .mv-secondary:hover { border-color: var(--mv-accent); }
     .mv-secondary:disabled { opacity: 0.4; cursor: not-allowed; }
     .mv-full { width: 100%; }
     .mv-button-note { margin: 9px 0 0; color: var(--mv-faint); font-size: 10px; line-height: 1.5; }
@@ -247,7 +247,7 @@
     .mv-report-sheet h2 { margin: 0; font-size: 15px; }
     .mv-report-tabs { display: flex; gap: 8px; margin-top: 12px; }
     .mv-report-tab { flex: 1; min-height: 34px; border: 1px solid var(--mv-line); border-radius: 10px; color: var(--mv-muted); background: var(--mv-soft); font-size: 12px; cursor: pointer; }
-    .mv-report-tab.active { color: #1d1727; border-color: #d5c4fa; background: #cbb5f6; }
+    .mv-report-tab.active { color: var(--mv-accent); border-color: var(--mv-accent); background: var(--mv-accent-dark); }
     .mv-report-preview { min-height: 160px; margin: 14px 0; overflow: auto; padding: 13px; border-radius: 12px; color: var(--mv-muted); background: var(--mv-card); font: 11px/1.75 "SFMono-Regular", Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
 
     .mv-fab {
@@ -260,17 +260,24 @@
       width: 52px;
       height: 52px;
       place-items: center;
-      border: 1px solid rgba(199, 178, 247, 0.45);
+      border: 1px solid var(--mv-accent);
       border-radius: 50%;
       color: var(--mv-accent);
-      background: #24202f;
-      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.3);
+      background: var(--mv-accent-dark);
+      box-shadow: 0 8px 28px color-mix(in srgb, var(--SmartThemeBlurTintColor, #000) 60%, transparent);
       cursor: pointer;
     }
-    .mv-fab.testing::after { position: absolute; top: 1px; right: 1px; width: 9px; height: 9px; border: 2px solid #24202f; border-radius: 50%; background: var(--mv-warn); content: ""; }
+    .mv-fab.testing::after { position: absolute; top: 1px; right: 1px; width: 9px; height: 9px; border: 2px solid var(--mv-accent-dark); border-radius: 50%; background: var(--mv-warn); content: ""; }
 
-    .mv-toast { position: fixed; top: calc(100vh - 64px - env(safe-area-inset-bottom)); top: calc(100dvh - 64px - env(safe-area-inset-bottom)); left: 50%; z-index: 10020; max-width: calc(100% - 32px); padding: 10px 14px; border: 1px solid var(--mv-line); border-radius: 11px; color: var(--mv-text); background: #292a36; box-shadow: 0 10px 32px rgba(0, 0, 0, 0.35); font-size: 11px; opacity: 0; transform: translate(-50%, 10px); pointer-events: none; transition: 160ms ease; }
+    .mv-toast { position: fixed; top: calc(100vh - 64px - env(safe-area-inset-bottom)); top: calc(100dvh - 64px - env(safe-area-inset-bottom)); left: 50%; z-index: 10020; max-width: calc(100% - 32px); padding: 10px 14px; border: 1px solid var(--mv-line); border-radius: 11px; color: var(--mv-text); background: var(--mv-panel); box-shadow: 0 10px 32px color-mix(in srgb, var(--SmartThemeBlurTintColor, #000) 50%, transparent); font-size: 11px; opacity: 0; transform: translate(-50%, 10px); pointer-events: none; transition: 160ms ease; }
     .mv-toast.visible { opacity: 1; transform: translate(-50%, 0); }
+
+    .mv-timer-dock { position: fixed; right: max(16px, env(safe-area-inset-right)); bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 9999; display: flex; align-items: center; gap: 9px; padding: 8px 9px 8px 13px; border: 1px solid var(--mv-accent); border-radius: 99px; color: var(--mv-text); background: var(--mv-panel); box-shadow: 0 8px 28px color-mix(in srgb, var(--SmartThemeBlurTintColor, #000) 55%, transparent); font-size: 12px; }
+    .mv-timer-dock[hidden] { display: none !important; }
+    .mv-timer-dot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--mv-accent); animation: mv-pulse 1.2s ease infinite; }
+    .mv-timer-value { min-width: 66px; font-variant-numeric: tabular-nums; }
+    .mv-timer-dock button { display: grid; width: 28px; height: 28px; flex: none; place-items: center; border: 1px solid var(--mv-line); border-radius: 50%; color: var(--mv-muted); background: transparent; font-size: 13px; cursor: pointer; }
+    .mv-timer-dock button:hover { color: var(--mv-text); border-color: var(--mv-accent); }
 
     .perf-check-external-entry { margin: 4px; cursor: pointer; }
     #perf-check-extension-entry { margin: 8px 0; }
@@ -279,14 +286,14 @@
     .mv-page[hidden], .pc-ext-preview[hidden] { display: none !important; }
     .pc-page-tabs { display: flex; flex: none; gap: 7px; padding: 12px 15px 0; }
     .pc-page-tab { flex: 1; min-height: 36px; border: 1px solid var(--mv-line); border-radius: 11px; color: var(--mv-muted); background: var(--mv-soft); font-size: 11px; cursor: pointer; }
-    .pc-page-tab.active { color: #1d1727; border-color: #d5c4fa; background: #cbb5f6; }
+    .pc-page-tab.active { color: var(--mv-accent); border-color: var(--mv-accent); background: var(--mv-accent-dark); }
     .pc-ext-counts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
     .pc-ext-toolbar { display: flex; gap: 8px; margin-bottom: 10px; }
     .pc-ext-search { min-width: 0; flex: 1; height: 42px; padding: 0 12px; border: 1px solid var(--mv-line); border-radius: 12px; color: var(--mv-text); background: var(--mv-soft); }
     .pc-ext-search::placeholder { color: var(--mv-faint); }
     .pc-ext-filters { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
     .pc-ext-chip { min-height: 30px; padding: 0 10px; border: 1px solid var(--mv-line); border-radius: 99px; color: var(--mv-muted); background: transparent; font-size: 10px; cursor: pointer; }
-    .pc-ext-chip.active { color: var(--mv-text); border-color: rgba(199, 178, 247, 0.45); background: var(--mv-accent-dark); }
+    .pc-ext-chip.active { color: var(--mv-accent); border-color: var(--mv-accent); background: var(--mv-accent-dark); }
     .pc-ext-row { padding: 11px 0; border-top: 1px solid var(--mv-line); }
     .pc-ext-row:first-child { border-top: 0; }
     .pc-ext-row-main { display: flex; align-items: center; gap: 9px; }
@@ -334,6 +341,13 @@
       <svg width="25" height="25" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3 12h4l2.5-6 4 12 2.5-6h5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
     </button>
 
+    <div class="mv-timer-dock" id="pcTimerDock" hidden role="status" aria-label="打开聊天计时中">
+      <span class="mv-timer-dot" aria-hidden="true"></span>
+      <span class="mv-timer-value" id="pcTimerValue">0.00 秒</span>
+      <button id="pcTimerCancel" type="button" title="取消计时" aria-label="取消计时">×</button>
+      <button id="pcTimerExpand" type="button" title="展开面板" aria-label="展开面板">↗</button>
+    </div>
+
     <div class="mv-stage" id="pcStage">
       <section class="mv-app" id="pcApp" aria-label="性能检测">
         <header class="mv-appbar">
@@ -351,7 +365,7 @@
             <div class="mv-heading">
               <p class="mv-kicker">PERFORMANCE CHECK</p>
               <h1>酒馆卡顿自检</h1>
-              <p>检查运行流畅度、酒馆启动和角色卡打开耗时，结果只保存在当前浏览器。</p>
+              <p>检查运行流畅度、酒馆启动和打开聊天耗时，结果只保存在当前浏览器。</p>
             </div>
 
             <section class="mv-card" aria-live="polite">
@@ -374,22 +388,19 @@
             </section>
 
             <section class="mv-card">
-              <div class="mv-card-head"><h2>启动与开卡</h2><span class="mv-badge" id="cardBadge">自动读取</span></div>
+              <div class="mv-card-head"><h2>启动与打开聊天</h2><span class="mv-badge" id="cardBadge">自动读取</span></div>
               <div class="mv-timing-list">
                 <div class="mv-row"><span>酒馆启动</span><span id="startupInfo">读取中</span></div>
                 <div class="mv-row"><span>页面 DOM 就绪</span><span id="domReadyInfo">—</span></div>
-                <div class="mv-row"><span>最近一次开卡</span><span id="cardOpenInfo">尚未记录</span></div>
+                <div class="mv-row"><span>最近一次打开聊天</span><span id="cardOpenInfo">尚未记录</span></div>
               </div>
-              <p class="mv-subnote" id="timingNote">启动耗时优先采用酒馆 APP_READY 事件；未捕获时显示页面 load 耗时。</p>
-              <button class="mv-secondary mv-full" id="cardTimingButton" type="button">记录下一次开卡</button>
-              <p class="mv-button-note">点击后会收起面板，再点击一张角色卡。聊天切换完成时自动停止计时。</p>
-              <button class="mv-primary mv-full" id="startupTestButton" type="button" style="margin-top: 10px;">开始启动检测</button>
-              <p class="mv-button-note">点击后酒馆会自动刷新，刷新完成自动弹出启动耗时和各扩展加载明细，无需手动操作。</p>
+              <button class="mv-secondary mv-full" id="cardTimingButton" type="button" style="margin-top: 12px;">记录下一次打开聊天</button>
+              <button class="mv-primary mv-full" id="startupTestButton" type="button" style="margin-top: 8px;">开始启动检测</button>
             </section>
 
             <section class="mv-card">
               <div class="mv-card-head"><h2>检测报告</h2></div>
-              <div class="mv-report-summary" id="reportSummary">报告会汇总启动、开卡和流畅度数据。尚未进行流畅度自检也可以查看。</div>
+              <div class="mv-report-summary" id="reportSummary">报告会汇总启动、打开聊天和流畅度数据。尚未进行流畅度自检也可以查看。</div>
               <div class="mv-report-actions"><button class="mv-secondary" id="viewReportButton" type="button">查看报告</button><button class="mv-secondary" id="downloadButton" type="button">下载 .txt</button></div>
             </section>
 
@@ -404,7 +415,7 @@
                   <div class="mv-detail-item"><span>超过 50 ms 的帧</span><strong id="slowFrameDetail">—</strong></div>
                   <div class="mv-detail-item"><span>实际采样时长</span><strong id="durationDetail">—</strong></div>
                 </div>
-                <ul class="mv-advice" id="adviceList"><li>完成一次流畅度自检后生成建议。</li><li>启动和开卡耗时独立记录，不计入流畅度评分。</li></ul>
+                <ul class="mv-advice" id="adviceList"><li>完成一次流畅度自检后生成建议。</li><li>启动和打开聊天耗时独立记录，不计入流畅度评分。</li></ul>
               </div>
             </details>
 
@@ -487,6 +498,8 @@
     const root = document.getElementById("perf-check-root");
     const stage = document.getElementById("pcStage");
     const fab = document.getElementById("pcFab");
+    const timerDock = document.getElementById("pcTimerDock");
+    const timerValue = document.getElementById("pcTimerValue");
     const toastNode = document.getElementById("pcToast");
     const view = document.getElementById("mvPerformance");
     const byId = (elementId) => view.querySelector(`#${elementId}`);
@@ -593,7 +606,7 @@
       fpsValue: byId("fpsValue"), fpsNote: byId("fpsNote"), taskValue: byId("taskValue"), taskNote: byId("taskNote"),
       delayValue: byId("delayValue"), delayNote: byId("delayNote"), domValue: byId("domValue"), domNote: byId("domNote"),
       startupInfo: byId("startupInfo"), domReadyInfo: byId("domReadyInfo"), cardOpenInfo: byId("cardOpenInfo"),
-      cardBadge: byId("cardBadge"), cardTimingButton: byId("cardTimingButton"), timingNote: byId("timingNote"),
+      cardBadge: byId("cardBadge"), cardTimingButton: byId("cardTimingButton"),
       reportSummary: byId("reportSummary"), viewReportButton: byId("viewReportButton"), downloadButton: byId("downloadButton"),
       reportLayer: byId("reportLayer"), reportPreview: byId("reportPreview"), closeReportButton: byId("closeReportButton"), copyButton: byId("copyButton"),
       startupTestButton: byId("startupTestButton"), reportTabUser: byId("reportTabUser"), reportTabAi: byId("reportTabAi"),
@@ -607,7 +620,7 @@
       frames: [], longTasks: [], delays: [], rafId: 0, lagTimer: 0, observer: null, report: null,
       domCount: 0, messageCount: 0,
       startup: { domReady: null, loaded: null, appReady: globalThis.__perfCheckAppReady ?? null },
-      card: { armed: false, active: false, startedAt: 0, name: "", signature: "", timeout: 0, debounce: 0, observer: null, lastResult: null },
+      card: { armed: false, active: false, startedAt: 0, name: "", signature: "", timeout: 0, debounce: 0, observer: null, lastResult: null, tick: 0, lastClickAt: 0, pendingClick: false, settle: 0 },
       tavernEvents: null, reportTab: "user",
     };
 
@@ -653,10 +666,8 @@
       elements.domReadyInfo.textContent = formatDuration(startup.domReady);
       if (startup.appReady !== null) {
         elements.startupInfo.textContent = formatDuration(startup.appReady);
-        elements.timingNote.textContent = "酒馆启动采用 APP_READY 事件；开卡耗时从点击角色卡计算到 CHAT_CHANGED。";
       } else if (startup.loaded !== null) {
         elements.startupInfo.textContent = `${formatDuration(startup.loaded)}（load）`;
-        elements.timingNote.textContent = "本次未捕获 APP_READY，启动栏暂用页面 load 耗时，不代表所有扩展均已初始化。";
       } else {
         elements.startupInfo.textContent = "等待页面加载";
       }
@@ -664,10 +675,7 @@
     }
 
     async function connectTavernEvents() {
-      if (location.protocol === "file:") {
-        elements.timingNote.textContent = "独立预览只能读取页面启动时间；放入酒馆后可捕获 APP_READY 和开卡耗时。";
-        return;
-      }
+      if (location.protocol === "file:") return;
       try {
         const tavern = await import("/script.js");
         state.tavernEvents = tavern;
@@ -678,12 +686,13 @@
           }
         };
         const onChatChanged = () => {
+          // 事件总线作为 DOM 观察之外的额外结算通道；守卫在 finish 内部，重复触发安全
           if (state.card.active) finishCardTiming("CHAT_CHANGED");
         };
         tavern.eventSource.on(tavern.event_types.APP_READY, onAppReady);
         tavern.eventSource.on(tavern.event_types.CHAT_CHANGED, onChatChanged);
       } catch {
-        elements.timingNote.textContent = "当前页面未连接到酒馆事件；启动栏使用导航计时，开卡将尝试通过聊天 DOM 变化估算。";
+        /* 未连到酒馆事件时，启动栏退回导航计时，聊天计时靠 DOM 变化估算 */
       }
     }
 
@@ -793,7 +802,7 @@
       const advice = [];
       const startup = state.startup.appReady ?? state.startup.loaded;
       if (startup > 10000) advice.push(`酒馆启动耗时为 ${formatDuration(startup)}，建议对比安全模式或减少启动时运行的扩展后复测。`);
-      if (state.card.lastResult?.duration > 3000) advice.push(`最近开卡耗时为 ${formatDuration(state.card.lastResult.duration)}，建议检查该角色卡的聊天楼层、世界书和开卡自动执行脚本。`);
+      if (state.card.lastResult?.duration > 3000) advice.push(`最近打开聊天耗时为 ${formatDuration(state.card.lastResult.duration)}，建议检查该聊天的楼层数、世界书和打开时自动执行的脚本。`);
       return advice;
     }
     function buildAdvice(metrics) {
@@ -867,61 +876,128 @@
       const card = state.card;
       elements.cardOpenInfo.textContent = card.lastResult ? `${formatDuration(card.lastResult.duration)} · ${card.lastResult.name}` : "尚未记录";
       if (card.active) {
-        elements.cardTimingButton.textContent = "取消开卡计时";
+        elements.cardTimingButton.textContent = "取消计时";
         elements.cardBadge.textContent = "正在计时";
         elements.cardBadge.className = "mv-badge running";
       } else if (card.armed) {
-        elements.cardTimingButton.textContent = "取消记录";
-        elements.cardBadge.textContent = "等待选卡";
+        elements.cardTimingButton.textContent = "取消计时";
+        elements.cardBadge.textContent = "等待打开聊天";
         elements.cardBadge.className = "mv-badge warn";
       } else {
-        elements.cardTimingButton.textContent = "记录下一次开卡";
+        elements.cardTimingButton.textContent = "记录下一次打开聊天";
         elements.cardBadge.textContent = "自动读取";
         elements.cardBadge.className = "mv-badge";
       }
       updateReportSummary();
     }
     function clearCardSamplers() {
-      clearTimeout(state.card.timeout); clearTimeout(state.card.debounce); state.card.observer?.disconnect(); state.card.observer = null;
+      const card = state.card;
+      clearTimeout(card.timeout); clearTimeout(card.debounce); clearTimeout(card.settle); clearInterval(card.tick);
+      card.tick = 0; card.observer?.disconnect(); card.observer = null;
+    }
+    function showTimerDock(show) { timerDock.hidden = !show; }
+    function updateTimerDock() {
+      if (!state.card.armed && !state.card.active) return;
+      const elapsed = state.card.active ? performance.now() - state.card.startedAt : 0;
+      timerValue.textContent = state.card.active ? formatDuration(elapsed) : "待点击";
+    }
+    function cancelCardTiming(silent) {
+      clearCardSamplers();
+      state.card.armed = false; state.card.active = false;
+      showTimerDock(false); updateCardUI();
+      if (!silent) toast("计时已取消");
+    }
+    // 聊天 DOM 签名变化即结算：不依赖 CHAT_CHANGED 事件，也不挑具体元素选择器
+    function watchChatSwitch() {
+      const card = state.card;
+      card.observer?.disconnect();
+      const chat = document.getElementById("chat");
+      if (!chat) return;
+      card.observer = new MutationObserver(() => {
+        if (!card.active) return;
+        if (getChatSignature() === card.signature) return;
+        clearTimeout(card.debounce);
+        card.debounce = window.setTimeout(() => finishCardTiming("聊天已切换"), 200);
+      });
+      card.observer.observe(chat, { childList: true, subtree: true, characterData: true });
     }
     function armCardTiming() {
-      if (state.card.armed || state.card.active) {
-        clearCardSamplers(); state.card.armed = false; state.card.active = false; updateCardUI(); return;
-      }
-      state.card.armed = true; updateCardUI(); closePanel(); toast("请点击一张角色卡开始计时");
-    }
-    function beginCardTiming(target) {
-      state.card.armed = false; state.card.active = true; state.card.startedAt = performance.now();
-      state.card.name = target.querySelector(".character_name")?.textContent?.trim() || target.getAttribute("title") || "当前角色卡";
-      state.card.signature = getChatSignature();
-      clearCardSamplers();
-      state.card.timeout = window.setTimeout(() => {
-        clearCardSamplers(); state.card.active = false; updateCardUI(); toast("开卡计时超时，未检测到聊天切换");
-      }, 30000);
-      const chat = document.getElementById("chat");
-      if (chat) {
-        state.card.observer = new MutationObserver(() => {
-          if (!state.card.active || getChatSignature() === state.card.signature) return;
-          clearTimeout(state.card.debounce);
-          state.card.debounce = window.setTimeout(() => finishCardTiming("聊天 DOM 变化"), 350);
-        });
-        state.card.observer.observe(chat, { childList: true, subtree: true, characterData: true });
-      }
+      const card = state.card;
+      if (card.armed || card.active) { cancelCardTiming(true); return; }
+      card.armed = true;
+      card.active = false;
+      card.startedAt = 0;
+      card.lastClickAt = 0;
+      card.name = "";
+      card.signature = getChatSignature();
       updateCardUI();
+      closePanel();
+      showTimerDock(true);
+      updateTimerDock();
+      card.tick = window.setInterval(updateTimerDock, 100);
+      card.timeout = window.setTimeout(() => cancelCardTiming(true), 45000);
+      watchChatSwitch();
+    }
+    // 任意点击都起表：点角色卡、点聊天记录、点搜索结果都走同一路径
+    function beginCardTiming(target) {
+      const card = state.card;
+      if (!card.armed || card.active) return;
+      card.active = true;
+      card.startedAt = card.lastClickAt || performance.now();
+      card.name = target?.querySelector?.(".character_name, .name, .char-name")?.textContent?.trim()
+        || target?.getAttribute?.("title") || "当前聊天";
+      // 基准保持为布防时的签名：点击前后聊天一旦变化即可捕获
+      clearTimeout(card.timeout);
+      updateCardUI(); updateTimerDock();
+      watchChatSwitch();
+      // 兜底：部分主题切换不走 #chat 子树变化，8 秒后按已加载时长结算
+      card.settle = window.setTimeout(() => finishCardTiming("超时兜底"), 8000);
     }
     function finishCardTiming(source) {
       if (!state.card.active) return;
       clearCardSamplers();
       const duration = performance.now() - state.card.startedAt;
       state.card.active = false;
-      state.card.lastResult = { name: state.card.name, duration, source, createdAt: new Date().toLocaleString("zh-CN") };
-      updateCardUI(); openPanel(); toast(`开卡耗时 ${formatDuration(duration)}`);
+      state.card.lastResult = { name: state.card.name || "当前聊天", duration, source, createdAt: new Date().toLocaleString("zh-CN") };
+      showTimerDock(false); updateCardUI();
+      toast(`打开聊天 ${formatDuration(duration)}`);
     }
 
     function updateReportSummary() {
       const performanceText = state.report ? `${state.report.score} 分 · ${state.report.level}` : "流畅度未检测";
-      const cardText = state.card.lastResult ? `开卡 ${formatDuration(state.card.lastResult.duration)}` : "开卡未记录";
+      const cardText = state.card.lastResult ? `打开聊天 ${formatDuration(state.card.lastResult.duration)}` : "打开聊天未记录";
       elements.reportSummary.textContent = `${performanceText}；${cardText}。报告包含启动、环境、详细指标和排查建议。`;
+    }
+    // 按文件名词根推测功能：仅用于帮助理解，非实测结论（措辞遵循项目规则）
+    const FILE_WORD_HINTS = {
+      welcome: "欢迎", guide: "引导", setting: "设置", settings: "设置", dialog: "对话框",
+      companion: "伙伴", kit: "工具包", smart: "智能", importer: "导入", import: "导入",
+      chat: "聊天", archive: "归档", modal: "弹窗", preset: "预设", dock: "停靠栏",
+      char: "角色", world: "世界", library: "资料库", backend: "后端", theme: "主题",
+      binding: "绑定", reader: "阅读", reading: "阅读", tools: "工具", api: "接口",
+      assistant: "助手", core: "核心", atmosphere: "氛围", perf: "性能", engine: "引擎",
+      immersive: "沉浸", tap: "点击", music: "音乐", float: "浮窗", home: "主页",
+      cloak: "隐藏", topbar: "顶栏", icons: "图标", capsule: "胶囊", game: "游戏",
+      games: "游戏", vision: "视觉", composer: "输入框", expand: "扩展", floor: "楼层",
+      actions: "操作", custom: "自定义", store: "商店", compat: "兼容", bridge: "桥接",
+      bridges: "桥接", guard: "守卫", drawer: "抽屉", tidy: "整理", backdrop: "背景",
+      cache: "缓存", local: "本地", font: "字体", host: "宿主", registry: "注册表",
+      suite: "套件", saver: "保存", schema: "结构", env: "环境", stitch: "拼接",
+      fullscreen: "全屏", text: "文本", image: "图片", cropper: "裁剪", version: "版本",
+      manager: "管理", batch: "批量", extension: "扩展", style: "样式", index: "入口",
+    };
+    function guessFilePurpose(file) {
+      const stem = String(file || "").replace(/\.(js|css|html|json)$/i, "");
+      const parts = stem.split(/[-_]/).map((word) => FILE_WORD_HINTS[word.toLowerCase()] || "").filter(Boolean);
+      return [...new Set(parts)].join("·");
+    }
+    function extensionDisplayName(dir) {
+      const entries = (typeof extensionState !== "undefined" && extensionState.entries) || [];
+      return entries.find((item) => item.dir === dir)?.name || "";
+    }
+    function formatExtensionLabel(dir) {
+      const display = extensionDisplayName(dir);
+      return display && display !== dir ? `${dir}（${display}）` : dir;
     }
     function collectExtensionResources() {
       const groups = new Map();
@@ -954,19 +1030,19 @@
         lines.push(`启动用了 ${formatDuration(startup)}。`);
         lines.push(startup > 10000 ? "评价：偏慢（超过 10 秒）。" : startup > 5000 ? "评价：一般（5~10 秒）。" : "评价：正常。");
       } else lines.push("本次未测到启动耗时，可点“开始启动检测”。");
-      lines.push("", "二、打开角色卡");
-      lines.push(card ? `打开「${card.name}」用了 ${formatDuration(card.duration)}。` : "还没记录开卡。");
+      lines.push("", "二、打开聊天");
+      lines.push(card ? `打开「${card.name}」用了 ${formatDuration(card.duration)}。` : "还没记录打开聊天。");
       lines.push("", "三、运行流畅度");
       lines.push(state.report ? `评分 ${state.report.score}/100（${state.report.level}）。` : "还没做流畅度自检。");
       lines.push("", "四、各扩展加载情况（按耗时从高到低）");
       if (!groups.length) lines.push("没抓到扩展加载记录，可能走了缓存，建议做一次启动检测。");
-      else groups.slice(0, 12).forEach((g, i) => lines.push(`${i + 1}. ${g.name}：${formatDuration(g.totalMs)}，共 ${g.count} 个文件`));
+      else groups.slice(0, 12).forEach((g, i) => lines.push(`${i + 1}. ${formatExtensionLabel(g.name)}：${formatDuration(g.totalMs)}，共 ${g.count} 个文件`));
       lines.push("", "五、给你的建议");
       const advice = state.report ? buildAdvice(state.report) : buildTimingAdvice();
       if (advice.length) lines.push(...advice.map((a) => `· ${a}`));
       else lines.push("· 本次未发现明显问题，启动和运行都在正常范围。");
-      if (groups.length && groups[0].totalMs > 1000) lines.push(`· 「${groups[0].name}」加载最慢，若不需要可先在扩展页停用它再测一次启动。`);
-      lines.push("", "说明：这里统计的是各扩展“文件加载”耗时；某扩展的代码执行是否卡顿，浏览器无法直接归属，需停用它后对比启动来判断。");
+      if (groups.length && groups[0].totalMs > 1000) lines.push(`· 「${formatExtensionLabel(groups[0].name)}」加载最慢，若不需要可先在扩展页停用它再测一次启动。`);
+      lines.push("", "说明：这里统计的是各扩展“文件加载”耗时；某扩展的代码执行是否卡顿，浏览器无法直接归属，需停用它后对比启动来判断。文件后的功能注释是按文件名推测，仅供参考，不代表实测结论。");
       return lines.join("\n");
     }
     function createReport() {
@@ -975,11 +1051,11 @@
       const card = state.card.lastResult;
       const lines = [
         "【性能检测 · 酒馆卡顿自检报告】", `报告时间：${new Date().toLocaleString("zh-CN")}`, "",
-        "一、启动与角色卡",
+        "一、启动与打开聊天",
         `酒馆 APP_READY：${startup.appReady !== null ? formatDuration(startup.appReady) : "未捕获"}`,
         `页面 DOM 就绪：${formatDuration(startup.domReady)}`,
         `页面 load：${formatDuration(startup.loaded)}`,
-        `最近开卡：${card ? `${card.name}，${formatDuration(card.duration)}（${card.source}）` : "未记录"}`, "",
+        `最近打开聊天：${card ? `${card.name}，${formatDuration(card.duration)}（${card.source}）` : "未记录"}`, "",
         "二、运行环境",
         `浏览器：${getBrowser()}`,
         `逻辑处理器：${navigator.hardwareConcurrency || "未提供"} 线程`,
@@ -1004,14 +1080,45 @@
         lines.push("未捕获扩展资源记录（可能全部命中缓存）。");
       } else {
         extGroups.forEach((g) => {
-          lines.push(`${g.name}: 共 ${g.count} 个文件，总耗时 ${g.totalMs} ms`);
-          g.resources.forEach((r) => lines.push(`  - ${r.file}: ${r.duration} ms, ${r.size} B`));
+          lines.push(`${formatExtensionLabel(g.name)}: 共 ${g.count} 个文件，总耗时 ${g.totalMs} ms`);
+          g.resources.forEach((r) => {
+            const guess = guessFilePurpose(r.file);
+            lines.push(`  - ${r.file}: ${r.duration} ms, ${r.size} B${guess ? ` —— 按文件名推测：${guess}` : ""}`);
+          });
         });
       }
       lines.push("", "五、排查建议");
       const advice = report ? buildAdvice(report) : buildTimingAdvice();
       lines.push(...(advice.length ? advice.map((text, index) => `${index + 1}. ${text}`) : ["暂无异常建议；可完成一次流畅度自检获得更多数据。"]));
-      lines.push("", "说明：启动和开卡耗时受缓存、设备与扩展影响；DOM 变化计时为估算，建议多次复测对比。");
+
+      // 六、控件归属：来自“启动检测”那一轮条件挂钩抓到的监听器注册栈
+      let attribution = [];
+      try { attribution = JSON.parse(localStorage.getItem("perfCheck.attributionResult") || "[]"); } catch { attribution = []; }
+      if (Array.isArray(attribution) && attribution.length) {
+        const bySource = new Map();
+        attribution.forEach((rec) => {
+          const key = rec.source || "未知来源";
+          if (!bySource.has(key)) bySource.set(key, []);
+          bySource.get(key).push(rec);
+        });
+        lines.push("", "六、交互控件归属（仅启动检测轮次采集）");
+        [...bySource.entries()]
+          .sort((a, b) => b[1].length - a[1].length)
+          .slice(0, 15)
+          .forEach(([source, recs]) => {
+            const file = source.split("/").pop();
+            const guess = guessFilePurpose(file);
+            lines.push(`${file} —— ${recs.length} 个交互控件${guess ? `（按文件名推测：${guess}）` : ""}`);
+            const seen = new Set();
+            recs.forEach((rec) => {
+              if (seen.has(rec.el) || seen.size >= 6) return;
+              seen.add(rec.el);
+              lines.push(`  · [${rec.type}] ${rec.el}`);
+            });
+          });
+      }
+
+      lines.push("", "说明：启动和打开聊天耗时受缓存、设备与扩展影响；DOM 变化计时为估算，建议多次复测对比。资源明细中的功能注释按文件名推测，非实测结论；文件名可反映模块用途，但无法据此判断其是加速还是拖慢加载。第六节控件归属来自监听器注册时的调用栈推断，表示“该控件由该文件绑定”，不代表卡顿由该文件造成。");
       return lines.join("\n");
     }
     function currentReportText() { return state.reportTab === "ai" ? createReport() : createUserReport(); }
@@ -1416,9 +1523,12 @@
     extElements.exportButton.addEventListener("click", exportExtensionReport);
 
     const onCardPick = (event) => {
-      if (!state.card.armed) return;
+      if (!state.card.armed || state.card.active) return;
+      // 排除法：忽略自身浮窗、检测面板、扩展设置面板和顶部工具栏，避免误起表
+      if (event.target.closest?.("#pcTimerDock, #perf-check-root, #extensions_settings, #extensions_settings2, #top-bar, .top-bar")) return;
+      state.card.lastClickAt = performance.now();
       const target = event.target.closest?.(".character_select, .character-card, [data-chid]");
-      if (target) beginCardTiming(target);
+      beginCardTiming(target || event.target);
     };
     const onVisibilityChange = () => {
       if (!state.running) return;
@@ -1431,6 +1541,8 @@
 
     elements.startButton.addEventListener("click", () => state.running ? cancelTest() : startTest());
     elements.cardTimingButton.addEventListener("click", armCardTiming);
+    document.getElementById("pcTimerCancel").addEventListener("click", () => cancelCardTiming(true));
+    document.getElementById("pcTimerExpand").addEventListener("click", openPanel);
     elements.startupTestButton.addEventListener("click", startStartupTest);
     elements.reportTabUser.addEventListener("click", () => setReportTab("user"));
     elements.reportTabAi.addEventListener("click", () => setReportTab("ai"));
