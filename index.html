@@ -725,14 +725,142 @@
       startup: { domReady: null, loaded: null, appReady: globalThis.__perfCheckAppReady ?? null },
       card: {
         armed: false, active: false, startedAt: 0, name: "", signature: "", timeout: 0, debounce: 0,
-        observer: null, lastResult: null, tick: 0, lastClickAt: 0, settle: 0,
+        observer: null, bodyObserver: null, lastResult: null, tick: 0, lastClickAt: 0, settle: 0,
         tPreEmit: null, tEvent: null, tRaf1: null, tPaint: null, tSettle: null,
-        listenerRuns: [], longTasks: [], longTaskObserver: null, unwrapListeners: null, fetchHook: null,
+        listenerRuns: [], longTasks: [], requests: [], bodyMutations: [],
+        longTaskObserver: null, unwrapListeners: null, fetchHook: null,
         debug: [],
       },
+      extNameMap: new Map(),
       tavernEvents: null, reportTab: "user", records: [], viewRecord: null,
       dailyUiTimer: 0,
     };
+
+    // ---------- 酒馆官方内置扩展与核心脚本中文翻译（第三方扩展全部由 manifest.json 自动动态读取，不写死） ----------
+    const BUILTIN_EXT_ALIASES = {
+      tts: "语音朗读 (TTS)",
+      "quick-reply": "快捷回复 (官方)",
+      regex: "正则脚本 (官方)",
+      expressions: "角色立绘 / 表情",
+      "stable-diffusion": "AI 画图 (SD)",
+      attachments: "文件附件",
+      translate: "翻译扩展",
+      caption: "图片识别",
+      gallery: "图库",
+      memory: "摘要记忆 (官方)",
+      vectors: "向量记忆",
+      "token-counter": "Token 计数器",
+      "connection-manager": "连接配置管理",
+      assets: "资源管理",
+      shared: "共享基础模块",
+    };
+
+    const CORE_SCRIPT_ALIASES = {
+      "script.js": "酒馆主程序",
+      "scripts/templates.js": "酒馆核心 · 界面模板渲染",
+      "scripts/i18n.js": "酒馆核心 · 多语言翻译",
+      "scripts/utils.js": "酒馆核心 · 基础工具",
+      "scripts/world-info.js": "酒馆核心 · 世界书引擎",
+      "scripts/PromptManager.js": "酒馆核心 · 提示词管理器",
+      "scripts/personas.js": "酒馆核心 · 人设管理",
+      "scripts/cfg-scale.js": "酒馆核心 · CFG 调节",
+      "scripts/authors-note.js": "酒馆核心 · 作者注释",
+      "scripts/welcome-screen.js": "酒馆核心 · 欢迎页",
+      "scripts/extensions.js": "酒馆核心 · 扩展加载器",
+      "lib/jquery-3.5.1.min.js": "页面基础库 (jQuery)",
+    };
+
+    async function preloadExtensionDisplayNames() {
+      if (location.protocol === "file:") return;
+      try {
+        const mod = await import("/scripts/extensions.js");
+        const names = Array.isArray(mod?.extensionNames) ? mod.extensionNames : [];
+        const getManifest = typeof mod?.getExtensionManifest === "function" ? mod.getExtensionManifest : null;
+        await Promise.all(names.map(async (fullName) => {
+          const dir = String(fullName || "").replace(/^third-party\//, "");
+          if (!dir) return;
+          let manifest = null;
+          try { manifest = getManifest ? await getManifest(fullName) : null; } catch { manifest = null; }
+          if (!manifest) {
+            try {
+              const r = await fetch(`/scripts/extensions/${fullName}/manifest.json`, { cache: "force-cache" });
+              if (r.ok) manifest = await r.json();
+            } catch { /* 忽略 */ }
+          }
+          const dn = String(manifest?.display_name || "").trim();
+          if (dn) {
+            state.extNameMap.set(dir, dn);
+            state.extNameMap.set(dir.toLowerCase(), dn);
+          }
+        }));
+      } catch { /* 静默降级到内置别名表 */ }
+    }
+
+    function lookupExtFriendlyName(dir) {
+      if (!dir) return "";
+      const key = String(dir).replace(/^third-party\//, "");
+      // 官方内置扩展优先给中文通俗名；第三方扩展 100% 由 manifest.json 自动动态读取
+      if (BUILTIN_EXT_ALIASES[key]) return BUILTIN_EXT_ALIASES[key];
+      if (BUILTIN_EXT_ALIASES[key.toLowerCase()]) return BUILTIN_EXT_ALIASES[key.toLowerCase()];
+      const fromEntries = (typeof extensionState !== "undefined" && extensionState.entries || []).find((it) => it.dir === key)?.name;
+      return fromEntries || state.extNameMap.get(key) || state.extNameMap.get(key.toLowerCase()) || "";
+    }
+
+    function friendlySourceForUser(pathOrDir, fallbackLabel = "") {
+      const raw = String(pathOrDir || "").trim();
+      if (!raw) return fallbackLabel || "无法归因（浏览器未暴露来源）";
+      if (raw.includes("MoM-COT") || raw.includes("TH-script")) return "「酒馆助手子脚本：MoM-COT」";
+      let pathname = raw;
+      try {
+        if (/^https?:\/\//i.test(raw)) pathname = new URL(raw).pathname;
+      } catch { /* 保持原值 */ }
+      const extMatch = pathname.match(/\/scripts\/extensions\/(?:third-party\/)?([^/?#]+)/i)
+        || pathname.match(/^(?:third-party\/)?([^/?#]+)\//);
+      if (extMatch && (pathname.includes("/extensions/") || pathname.startsWith("third-party/") || lookupExtFriendlyName(extMatch[1]))) {
+        const dir = extMatch[1];
+        const dn = lookupExtFriendlyName(dir);
+        if (dn) return `「${dn}」`;
+      }
+      const directDn = lookupExtFriendlyName(pathname);
+      if (directDn) return `「${directDn}」`;
+      const norm = pathname.replace(/^\//, "");
+      if (CORE_SCRIPT_ALIASES[norm]) return CORE_SCRIPT_ALIASES[norm];
+      for (const [k, v] of Object.entries(CORE_SCRIPT_ALIASES)) {
+        if (norm.endsWith(k)) return v;
+      }
+      if (/^scripts\//.test(norm)) return `酒馆核心 (${norm.split("/").pop()})`;
+      if (/^(?:chrome-extension|moz-extension):/i.test(raw)) return "浏览器自带扩展";
+      return fallbackLabel || pathname.split("/").pop() || raw;
+    }
+
+    function detailedSourceForAi(pathOrDir, fallbackLabel = "") {
+      const raw = String(pathOrDir || "").trim();
+      if (!raw) return fallbackLabel || "无法归因";
+      const friendly = friendlySourceForUser(raw, "");
+      if (friendly && !raw.includes(friendly.replace(/[「」]/g, ""))) {
+        return `${friendly} (${raw})`;
+      }
+      return raw;
+    }
+
+    function analyzeListenerRisk(snippet, syncMs) {
+      const s = String(snippet || "");
+      const tags = [];
+      if (/processAllMessages|forEachMessage|scanAll|allMessages/i.test(s)) tags.push("疑似切聊全量扫楼");
+      if (/querySelectorAll\s*\(\s*['"][^'"]*\.mes/i.test(s)) tags.push("批量扫描聊天楼层DOM");
+      if (/\.innerHTML\s*=|insertAdjacentHTML/i.test(s)) tags.push("重度重写DOM");
+      if (/JSON\.parse/i.test(s)) tags.push("同步JSON解析");
+      if (syncMs >= 500) tags.push(`同步阻塞主线程 ${formatDuration(syncMs)}`);
+      return tags;
+    }
+
+    function formatBytes(bytes) {
+      const b = Number(bytes || 0);
+      if (!b || b <= 0) return "未知大小";
+      if (b >= 1048576) return `${(b / 1048576).toFixed(2)} MB`;
+      if (b >= 1024) return `${(b / 1024).toFixed(1)} KB`;
+      return `${b} B`;
+    }
 
     function formatDuration(milliseconds) {
       if (milliseconds === null || !Number.isFinite(milliseconds)) return "—";
@@ -811,14 +939,14 @@
       const ltList = Array.isArray(res.longTasks) ? res.longTasks : [];
       const ltTotal = ltList.reduce((acc, task) => acc + (task.duration || 0), 0);
       const slow = Array.isArray(res.slowListeners) ? res.slowListeners[0] : null;
-      const slowLabel = slow ? (slow.sourcePath ? slow.sourcePath.split("/").pop() : (slow.fnName || "未知监听")) : "";
+      const slowLabel = slow ? friendlySourceForUser(slow.sourcePath, slow.fnName || "未知监听") : "";
       addRecord({
         type: "启动检测",
-        title: "启动检测",
+        title: `启动检测 · ${formatDuration(res.startupMs)}`,
         summary: `APP_READY ${formatDuration(res.startupMs)}${ltList.length ? `；长任务 ${ltList.length} 次，累计 ${formatDuration(ltTotal)}` : ""}${slow ? `；最慢监听 ${slowLabel} ${slow.totalMs} ms` : ""}`,
         data: { ms: res.startupMs },
-        userText: createUserReport(),
-        aiText: createReport(),
+        userText: createStartupUserReport(res),
+        aiText: createStartupAiReport(res),
       });
       toast("启动检测完成，已生成独立报告");
     }
@@ -1469,10 +1597,11 @@
         `· 非预期布局抖动 (CLS)：累计 ${sum.clsTotal}（显著抖动 ${sum.layoutShifts.length} 次）`,
         `· JS 报错 / 资源加载失败：${sum.errors.length} 次`,
       ];
-      lines.push("", "二、高频卡顿脚本 Top（按累计耗时，区分核心与扩展）");
+      lines.push("", "二、高频卡顿脚本 Top（按用户熟悉名称，区分酒馆核心与扩展）");
       if (!sum.scriptRank.length) lines.push("暂未捕获到可归因的卡顿脚本。");
       else sum.scriptRank.slice(0, 10).forEach((s, i) => {
-        lines.push(`${i + 1}. [${s.label}] ${s.shortPath}：触发 ${s.count} 次，累计 ${s.totalMs} ms，最长 ${s.maxMs} ms`);
+        const friendly = friendlySourceForUser(s.shortPath, s.label);
+        lines.push(`${i + 1}. ${friendly}（${s.shortPath}）：触发 ${s.count} 次，累计 ${s.totalMs} ms，最长 ${s.maxMs} ms`);
       });
 
       lines.push("", "三、高频酒馆事件 Top");
@@ -1680,8 +1809,8 @@
       clearTimeout(card.hardStop);
       clearInterval(card.tick);
       card.tick = 0;
-      card.observer?.disconnect();
-      card.observer = null;
+      if (card.observer) { card.observer.disconnect(); card.observer = null; }
+      if (card.bodyObserver) { card.bodyObserver.disconnect(); card.bodyObserver = null; }
       if (card.longTaskObserver) {
         try { card.longTaskObserver.disconnect(); } catch (_) {}
         card.longTaskObserver = null;
@@ -1722,45 +1851,56 @@
     }
 
     function identifyListener(fn) {
-      if (typeof fn !== "function") return { name: "未知监听", source: "", fnName: "(unknown)" };
+      if (typeof fn !== "function") return { name: "未知监听", friendlyName: "未知监听", source: "", line: 0, fnName: "(unknown)", snippet: "" };
       const meta = globalThis.__perfCheckListenerMeta?.get(fn);
       let src = "";
       try { src = Function.prototype.toString.call(fn); } catch (_) {}
+      const snippet = src.replace(/\s+/g, " ").slice(0, 120);
       const fnName = fn.name || "";
+      const line = meta?.line || 0;
 
       if (src.includes("processAllMessages") || src.includes("MoM-COT") || src.includes("TH-script")) {
-        return { name: "酒馆助手脚本: MoM-COT", source: "tavern-helper/MoM-COT", fnName: fnName || "processAllMessages" };
+        return { name: "酒馆助手脚本: MoM-COT", friendlyName: "「酒馆助手子脚本：MoM-COT」", source: "tavern-helper/MoM-COT", line, fnName: fnName || "processAllMessages", snippet };
       }
       if (src.includes("captureAiFloorSnapshot") || src.includes("gouhua") || src.includes("ST-SevenDaysCal")) {
-        return { name: "第三方扩展: ST-SevenDaysCal(构画)", source: "third-party/ST-SevenDaysCal", fnName: fnName || "onChatChanged" };
+        return { name: "构画 (ST-SevenDaysCal)", friendlyName: "「构画」", source: meta?.sourcePath || "third-party/ST-SevenDaysCal", line, fnName: fnName || "onChatChanged", snippet };
       }
       if (src.includes("evaluateChatChangedPresetSync") || src.includes("st-mate")) {
-        return { name: "第三方扩展: st-mate(砚台伴侣)", source: "third-party/st-mate", fnName: fnName || "presetSync" };
+        return { name: "砚台伴侣 (st-mate)", friendlyName: "「砚台伴侣」", source: meta?.sourcePath || "third-party/st-mate", line, fnName: fnName || "presetSync", snippet };
       }
       if (src.includes("executeIfReadyElseQueue") || src.includes("quick-reply")) {
-        return { name: "内置扩展: quick-reply", source: "extensions/quick-reply", fnName: fnName || "quickReply" };
+        return { name: "快捷回复 (quick-reply)", friendlyName: "「快捷回复 (官方)」", source: meta?.sourcePath || "extensions/quick-reply", line, fnName: fnName || "quickReply", snippet };
       }
       if (src.includes("removeExpression") || src.includes("spriteCache")) {
-        return { name: "内置扩展: expressions(立绘)", source: "extensions/expressions", fnName: fnName || "removeExpression" };
+        return { name: "角色立绘/表情 (expressions)", friendlyName: "「角色立绘 / 表情」", source: meta?.sourcePath || "extensions/expressions", line, fnName: fnName || "removeExpression", snippet };
       }
       if (meta?.sourcePath) {
         const file = meta.sourcePath.split("/").pop() || meta.sourcePath;
         const dirMatch = meta.sourcePath.match(/\/scripts\/extensions\/(?:third-party\/)?([^/]+)\//);
         const extDir = dirMatch ? dirMatch[1] : "";
+        const dn = extDir ? lookupExtFriendlyName(extDir) : "";
+        const friendly = dn ? `「${dn}」` : friendlySourceForUser(meta.sourcePath, file);
         return {
-          name: extDir ? `${extDir}/${file}` : file,
+          name: dn ? `${dn} (${extDir}/${file})` : (extDir ? `${extDir}/${file}` : file),
+          friendlyName: friendly,
           source: meta.sourcePath,
+          line,
           fnName: fnName || "(anonymous)",
+          snippet,
         };
       }
       const extMatch = src.match(/extension_settings\s*\[\s*['"]([^'"]+)['"]\s*\]/);
       if (extMatch) {
-        return { name: `扩展(${extMatch[1]})`, source: extMatch[1], fnName: fnName || "(anonymous)" };
+        const dn = lookupExtFriendlyName(extMatch[1]);
+        return { name: dn ? `${dn} (${extMatch[1]})` : `扩展(${extMatch[1]})`, friendlyName: dn ? `「${dn}」` : `扩展(${extMatch[1]})`, source: extMatch[1], line, fnName: fnName || "(anonymous)", snippet };
       }
       return {
         name: fnName || "匿名监听器",
+        friendlyName: fnName ? `匿名/内部监听 (${fnName})` : "匿名监听器",
         source: "",
+        line,
         fnName: fnName || "(anonymous)",
+        snippet,
       };
     }
 
@@ -1808,9 +1948,14 @@
                   card.listenerRuns.push({
                     eventName: evKey,
                     index: i + 1,
+                    startTime: Math.round(tStart),
                     name: meta.name,
+                    friendlyName: meta.friendlyName,
                     source: meta.source,
+                    line: meta.line || 0,
                     fnName: meta.fnName,
+                    snippet: meta.snippet || "",
+                    riskTags: analyzeListenerRisk(meta.snippet, syncMs),
                     syncMs: Number(syncMs.toFixed(1)),
                     totalMs: Number(syncMs.toFixed(1)),
                   });
@@ -1826,9 +1971,14 @@
                     card.listenerRuns.push({
                       eventName: evKey,
                       index: i + 1,
+                      startTime: Math.round(tStart),
                       name: meta.name,
+                      friendlyName: meta.friendlyName,
                       source: meta.source,
+                      line: meta.line || 0,
                       fnName: meta.fnName,
+                      snippet: meta.snippet || "",
+                      riskTags: analyzeListenerRisk(meta.snippet, syncMs),
                       syncMs: Number(syncMs.toFixed(1)),
                       totalMs: Number(totalMs.toFixed(1)),
                     });
@@ -1841,9 +1991,14 @@
                     card.listenerRuns.push({
                       eventName: evKey,
                       index: i + 1,
+                      startTime: Math.round(tStart),
                       name: meta.name,
+                      friendlyName: meta.friendlyName,
                       source: meta.source,
+                      line: meta.line || 0,
                       fnName: meta.fnName,
+                      snippet: meta.snippet || "",
+                      riskTags: analyzeListenerRisk(meta.snippet, syncMs),
                       syncMs: Number(syncMs.toFixed(1)),
                       totalMs: Number(totalMs.toFixed(1)),
                     });
@@ -1986,15 +2141,49 @@
       const card = state.card;
       if (typeof card.fetchHook === "function" || typeof window.fetch !== "function") return;
       const origFetch = window.fetch;
-      const wrapped = function (input) {
+      const wrapped = function (input, init) {
+        let rawUrl = "";
+        let method = "GET";
+        const t0 = performance.now();
         try {
-          const url = typeof input === "string" ? input : (input && input.url) || "";
-          if (/\/api\/chats\/(get|group\/get)/.test(url) && card.armed && !card.active) {
-            logCardDebug(`fetch begin ${url.slice(0, 60)}`);
-            beginCardTiming(null, performance.now());
+          rawUrl = typeof input === "string" ? input : (input && input.url) || "";
+          method = String(init?.method || (typeof input === "object" && input?.method) || "GET").toUpperCase();
+          if (/\/api\/chats\/(get|group\/get)/.test(rawUrl) && card.armed && !card.active) {
+            logCardDebug(`fetch begin ${rawUrl.slice(0, 60)}`);
+            beginCardTiming(null, t0);
           }
         } catch (_) { /* 忽略 */ }
-        return origFetch.apply(this, arguments);
+
+        const p = origFetch.apply(this, arguments);
+        if (card.active && rawUrl && !rawUrl.includes("Perf-Check") && card.requests.length < 60) {
+          let cleanUrl = rawUrl;
+          try {
+            const u = new URL(rawUrl, location.origin);
+            cleanUrl = u.origin === location.origin ? u.pathname : `${u.origin}${u.pathname}`;
+          } catch { cleanUrl = rawUrl.split("?")[0].slice(0, 100); }
+          const tNow = Math.round(t0);
+          const dup = card.requests.some((r) => r.method === method && r.url === cleanUrl && Math.abs(r.startTime - tNow) <= 8);
+          if (!dup) {
+            const rec = { method, url: cleanUrl, startTime: tNow, durationMs: 0, status: 0, bytes: 0, failed: false };
+            card.requests.push(rec);
+            if (p && typeof p.then === "function") {
+              p.then(
+                (resp) => {
+                  rec.durationMs = Math.round(performance.now() - t0);
+                  rec.status = Number(resp?.status || 0);
+                  rec.failed = !resp?.ok;
+                  const cl = Number(resp?.headers?.get?.("content-length") || 0);
+                  if (cl > 0) rec.bytes = cl;
+                },
+                () => {
+                  rec.durationMs = Math.round(performance.now() - t0);
+                  rec.failed = true;
+                }
+              );
+            }
+          }
+        }
+        return p;
       };
       window.fetch = wrapped;
       card.fetchHook = () => { if (window.fetch === wrapped) window.fetch = origFetch; };
@@ -2017,6 +2206,8 @@
       card.tSettle = null;
       card.listenerRuns = [];
       card.longTasks = [];
+      card.requests = [];
+      card.bodyMutations = [];
       updateCardUI();
       closePanel();
       showTimerDock(true);
@@ -2053,8 +2244,27 @@
       updateCardUI();
       updateTimerDock();
 
-      // 1. 开启本次切聊的长任务观察器
+      // 1. 开启本次切聊的长任务观察器与 html/body 样式重算翻转监测
       card.longTasks = [];
+      card.requests = card.requests || [];
+      card.bodyMutations = [];
+      try {
+        const bObs = new MutationObserver((muts) => {
+          if (!card.active) return;
+          for (const m of muts) {
+            if (card.bodyMutations.length < 80) {
+              card.bodyMutations.push({
+                startTime: Math.round(performance.now()),
+                target: m.target === document.documentElement ? "html" : "body",
+                attr: m.attributeName || "class",
+              });
+            }
+          }
+        });
+        bObs.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style"] });
+        if (document.body) bObs.observe(document.body, { attributes: true, attributeFilter: ["class", "style"] });
+        card.bodyObserver = bObs;
+      } catch (_) {}
       if (typeof PerformanceObserver === "function" && PerformanceObserver.supportedEntryTypes?.includes("longtask")) {
         try {
           const ltObs = new PerformanceObserver((list) => {
@@ -2089,6 +2299,373 @@
       }, 60000);
     }
 
+    function collectChatContext() {
+      const totalDom = document.getElementsByTagName("*").length;
+      const chatEl = document.getElementById("chat");
+      const chatDom = chatEl ? chatEl.getElementsByTagName("*").length : 0;
+      const mountedFloors = document.querySelectorAll("#chat .mes").length;
+      const styleSheets = document.styleSheets ? document.styleSheets.length : 0;
+      const listenerCount = state.tavernEvents?.eventSource?.events?.["chat_id_changed"]?.length ?? null;
+      let totalFloors = null;
+      let totalChars = null;
+      let totalSwipes = null;
+      try {
+        const ctx = globalThis.SillyTavern?.getContext?.();
+        const chatArr = Array.isArray(ctx?.chat) ? ctx.chat : (Array.isArray(state.tavernEvents?.chat) ? state.tavernEvents.chat : null);
+        if (chatArr) {
+          totalFloors = chatArr.length;
+          let chars = 0;
+          let swipes = 0;
+          for (let i = 0; i < chatArr.length; i++) {
+            const m = chatArr[i];
+            if (typeof m?.mes === "string") chars += m.mes.length;
+            if (Array.isArray(m?.swipes)) swipes += m.swipes.length;
+          }
+          totalChars = chars;
+          totalSwipes = swipes;
+        }
+      } catch { /* 忽略无法读取上下文 */ }
+      const mem = getMemory();
+      return {
+        totalFloors,
+        mountedFloors,
+        totalChars,
+        totalSwipes,
+        totalDom,
+        nonChatDom: Math.max(0, totalDom - chatDom),
+        styleSheets,
+        listenerCount,
+        memory: mem,
+      };
+    }
+
+    function buildCardTrace(cardRes) {
+      const t0 = cardRes.startedAt || 0;
+      const rel = (t) => Math.max(0, Math.round((t || t0) - t0));
+      const events = [{ at: 0, icon: "🏁", stage: "A.读盘插DOM", text: `开始打开「${cardRes.name}」` }];
+      (cardRes.requests || []).forEach((r) => {
+        events.push({
+          at: rel(r.startTime), icon: "🌐", stage: "网络",
+          text: `[${r.method}] ${r.url} (${r.durationMs}ms${r.status ? `, HTTP ${r.status}` : ""}${r.bytes ? `, ${formatBytes(r.bytes)}` : ""}${r.failed ? " [失败]" : ""})`,
+        });
+      });
+      (cardRes.longTasks || []).forEach((lt) => {
+        events.push({ at: rel(lt.startTime), icon: "🔥", stage: "主线程冻结", text: `LongTask 冻结 ${formatDuration(lt.duration)}` });
+      });
+      (cardRes.bodyMutations || []).slice(0, 12).forEach((bm) => {
+        events.push({ at: rel(bm.startTime), icon: "🧱", stage: "样式重算", text: `${bm.target}.${bm.attr} 属性翻转` });
+      });
+      if (cardRes.tPreEmit) {
+        events.push({ at: rel(cardRes.tPreEmit), icon: "⚡", stage: "B.监听排队", text: `进入 CHAT_CHANGED 事件分发（共 ${cardRes.context?.listenerCount ?? "?"} 个监听）` });
+      }
+      (cardRes.slowListeners || []).forEach((lr) => {
+        const risk = lr.riskTags?.length ? ` [${lr.riskTags.join(" / ")}]` : "";
+        events.push({
+          at: rel(lr.startTime || cardRes.tPreEmit), icon: "🧩", stage: "B.慢监听",
+          text: `[${lr.eventName}#${lr.index}] ${lr.name} 耗时 ${lr.totalMs}ms (同步 ${lr.syncMs}ms)${risk}`,
+        });
+      });
+      (cardRes.windowSummary?.loafs || []).slice(0, 12).forEach((lf) => {
+        const sc = (lf.scripts || []).slice(0, 2).map((s) => `${detailedSourceForAi(s.url || s.shortPath)}(${s.duration}ms)`).join(" | ") || "无法归因";
+        events.push({
+          at: rel(lf.startTime), icon: "🎞️", stage: "LoAF长帧",
+          text: `总 ${lf.duration}ms (渲染 ${lf.renderMs}ms, 布局 ${lf.styleAndLayoutMs}ms) -> ${sc}`,
+        });
+      });
+      if (cardRes.tEvent) events.push({ at: rel(cardRes.tEvent), icon: "🎨", stage: "C.首帧绘制", text: "监听排队完成 → 进入浏览器首帧绘制" });
+      if (cardRes.tPaint) events.push({ at: rel(cardRes.tPaint), icon: "✅", stage: "完成", text: `首帧画面渲染完成（总计 ${formatDuration(cardRes.duration)}）` });
+      return events.sort((a, b) => a.at - b.at).slice(0, 60);
+    }
+
+    function createStartupUserReport(res) {
+      const startup = res?.startupMs ?? state.startup.appReady ?? state.startup.loaded;
+      const groups = collectExtensionResources();
+      const ltList = Array.isArray(res?.longTasks) ? res.longTasks : [];
+      const ltTotal = ltList.reduce((acc, t) => acc + (t.duration || 0), 0);
+      const slowList = Array.isArray(res?.slowListeners) ? res.slowListeners : [];
+      const loafList = Array.isArray(res?.loaf) ? res.loaf : [];
+      const errList = Array.isArray(res?.errors) ? res.errors : [];
+
+      const lines = [
+        "【性能检测 · 酒馆启动专项报告（通俗版）】",
+        `检测时间：${new Date().toLocaleString("zh-CN")}`,
+        "",
+        "一、一句话结论（为什么启动慢 / 谁导致慢）",
+      ];
+      if (startup != null) {
+        const evalText = startup > 10000 ? "偏慢（超过 10 秒）" : startup > 5000 ? "一般（5~10 秒）" : "较快（5 秒内）";
+        lines.push(`本次酒馆从打开到就绪共用了 ${formatDuration(startup)}，整体评价：${evalText}。`);
+        if (ltTotal > 1000) {
+          lines.push(`· 主线程累计被卡住 ${formatDuration(ltTotal)}（共 ${ltList.length} 次明显冻结）。`);
+        }
+        const bySource = new Map();
+        loafList.forEach((lf) => {
+          if (!lf.scripts?.length) return;
+          lf.scripts.forEach((s) => {
+            const label = friendlySourceForUser(s.url || s.shortPath, s.categoryLabel);
+            bySource.set(label, (bySource.get(label) || 0) + (s.duration || 0));
+          });
+        });
+        const topSources = [...bySource.entries()].sort((a, b) => b[1] - a[1]);
+        if (topSources.length) {
+          lines.push(`· 启动期主线程消耗最高的是：${topSources.slice(0, 3).map(([k, v]) => `${k}（累计 ${formatDuration(v)}）`).join("、")}。`);
+        }
+        if (slowList.length && slowList[0].totalMs >= 100) {
+          const topSlow = slowList[0];
+          lines.push(`· 启动事件最慢监听：${friendlySourceForUser(topSlow.sourcePath, topSlow.fnName || "未知监听")}（事件 ${topSlow.eventName}，耗时 ${formatDuration(topSlow.totalMs)}，其中同步卡主线程 ${topSlow.syncMs} ms）。`);
+        }
+        if (errList.length) {
+          lines.push(`· 启动期间发生了 ${errList.length} 次报错或图片/资源加载失败（报错重试也会拖慢启动）。`);
+        }
+      } else {
+        lines.push("未捕获到完整的启动耗时。");
+      }
+
+      lines.push("", "二、启动各阶段明细");
+      lines.push(`· 页面基础结构就绪 (DOM)：${formatDuration(res?.domReady ?? state.startup.domReady)}`);
+      lines.push(`· 页面资源加载完成 (load)：${formatDuration(res?.loaded ?? state.startup.loaded)}`);
+      lines.push(`· 酒馆核心与全部扩展就绪 (APP_READY)：${formatDuration(startup)}`);
+
+      lines.push("", "三、各扩展加载耗时排行（按用户熟悉名称，仅统计资源加载）");
+      if (!groups.length) lines.push("未抓到扩展加载记录（可能全部走了浏览器缓存）。");
+      else groups.slice(0, 12).forEach((g, i) => {
+        const dn = lookupExtFriendlyName(g.name);
+        const label = dn ? `「${dn}」(${g.name})` : g.name;
+        const extra = g.count > g.distinctCount ? `，含 ${g.count - g.distinctCount} 次重复挂载` : "";
+        lines.push(`${i + 1}. ${label}：${formatDuration(g.totalMs)}（${g.distinctCount} 个独立文件${extra}）`);
+      });
+
+      lines.push("", "四、排查建议");
+      if (startup > 10000) lines.push("· 启动超过 10 秒：建议先在「扩展顺序」页停用平时用不到的第三方扩展，再测一次启动做对照。");
+      if (groups.length && groups[0].totalMs > 1000) {
+        const topName = lookupExtFriendlyName(groups[0].name) || groups[0].name;
+        lines.push(`· 「${topName}」独立资源文件较多或加载较慢（${formatDuration(groups[0].totalMs)}），可优先排查。`);
+      }
+      if (errList.length) lines.push(`· 启动期有 ${errList.length} 条报错/资源加载失败，可看 AI 详细版定位是哪个扩展在报错或访问失效地址。`);
+      lines.push("", "说明：本报告仅记录本次启动过程，不含历史打开聊天记录；无法归因的耗时可能来自浏览器自身解析、缓存 IO 或未暴露来源的脚本。");
+      return lines.join("\n");
+    }
+
+    function createStartupAiReport(res) {
+      const mon = getMonitor();
+      const startup = res?.startupMs ?? state.startup.appReady ?? state.startup.loaded;
+      const domReady = res?.domReady ?? state.startup.domReady;
+      const loaded = res?.loaded ?? state.startup.loaded;
+      const ltList = Array.isArray(res?.longTasks) ? res.longTasks : [];
+      const slowList = Array.isArray(res?.slowListeners) ? res.slowListeners : [];
+      const loafList = Array.isArray(res?.loaf) ? res.loaf : [];
+      const errList = Array.isArray(res?.errors) ? res.errors : [];
+      const attrib = Array.isArray(res?.attribution) ? res.attribution : [];
+      const afterLoad = (startup != null && (loaded != null || domReady != null)) ? Math.max(0, startup - (loaded ?? domReady)) : null;
+
+      const lines = [
+        "【性能检测 · 酒馆启动专项报告（AI 详细日志版）】",
+        `报告时间：${new Date().toLocaleString("zh-CN")}`,
+        `浏览器：${getBrowser()} | 逻辑处理器：${navigator.hardwareConcurrency || "未知"} 线程 | JS 堆内存：${getMemory() ? `${getMemory().used.toFixed(0)} / ${getMemory().limit.toFixed(0)} MB` : "浏览器未提供"}`,
+        ...formatCapabilitiesLines(res?.capabilities || mon?.capabilities),
+        "",
+        "一、启动阶段拆解（仅本次启动，不混入切聊数据）",
+        `DOM 就绪：${formatDuration(domReady)} → 页面 load：${formatDuration(loaded)} → 酒馆 APP_READY：${formatDuration(startup)}${afterLoad != null ? `（扩展激活与首屏约 ${formatDuration(afterLoad)}）` : ""}`,
+      ];
+
+      lines.push("", `二、启动期慢监听排行（按同步阻塞/总耗时降序，共 ${slowList.length} 条）`);
+      if (!slowList.length) lines.push("未捕获到超过 1ms 的启动期事件监听。");
+      else slowList.slice(0, 15).forEach((lr, i) => {
+        const srcLabel = detailedSourceForAi(lr.sourcePath, lr.fnName || "anonymous");
+        lines.push(`  #${i + 1} [${lr.eventName}] ${srcLabel}${lr.line ? ":" + lr.line : ""} | 同步 ${lr.syncMs}ms / 总计 ${lr.totalMs}ms`);
+      });
+
+      const stLtTotal = ltList.reduce((acc, t) => acc + (t.duration || 0), 0);
+      lines.push("", `三、启动期长任务阻塞（按耗时降序，共 ${ltList.length} 次，累计 ${formatDuration(stLtTotal)}）`);
+      ltList.slice(0, 12).forEach((lt, i) => {
+        lines.push(`  #${i + 1} @+${(lt.startTime / 1000).toFixed(2)}s: 阻塞 ${lt.duration} ms${lt.attribution ? ` (${lt.attribution})` : ""}`);
+      });
+
+      lines.push("", `四、启动期长动画帧 LoAF 归因（按耗时降序，共 ${loafList.length} 次）`);
+      loafList.slice(0, 15).forEach((lf, i) => {
+        const sc = (lf.scripts || []).slice(0, 3).map((s) => `${detailedSourceForAi(s.url || s.shortPath)}(${s.duration}ms${s.invokerType ? "," + s.invokerType : ""})`).join(" | ") || "无法归因";
+        lines.push(`  #${i + 1} @+${(lf.startTime / 1000).toFixed(2)}s 总${lf.duration}ms(渲染${lf.renderMs || 0}ms,布局${lf.styleAndLayoutMs || 0}ms) -> ${sc}`);
+      });
+
+      if (errList.length) {
+        lines.push("", `五、启动期报错与资源加载失败（共 ${errList.length} 次）`);
+        errList.slice(0, 15).forEach((er, i) => {
+          lines.push(`  #${i + 1} [${er.kind}] ${detailedSourceForAi(er.source, er.categoryLabel)} -> ${er.message}`);
+        });
+      }
+
+      lines.push("", "六、扩展资源加载明细（按独立资源最长耗时排序，含中文显示名）");
+      const extGroups = collectExtensionResources();
+      if (!extGroups.length) lines.push("未捕获扩展资源记录（可能全部命中缓存）。");
+      else extGroups.slice(0, 20).forEach((g) => {
+        const repeatInfo = g.count > g.distinctCount ? `，共请求 ${g.count} 次(含重复挂载)` : "";
+        lines.push(`${formatExtensionLabel(g.name)}: ${g.distinctCount} 个独立文件${repeatInfo}，预估独立耗时 ${g.totalMs} ms`);
+        g.resources.slice(0, 8).forEach((r) => {
+          const guess = guessFilePurpose(r.file);
+          const repeatTag = r.count > 1 ? ` (挂载 ${r.count} 次, 平均 ${r.avgDuration} ms)` : "";
+          lines.push(`  - ${r.file}: ${r.duration} ms${repeatTag}, ${r.size} B${guess ? ` —— 推测：${guess}` : ""}`);
+        });
+      });
+
+      if (attrib.length) {
+        const bySource = new Map();
+        attrib.forEach((rec) => {
+          const key = rec.source || "未知来源";
+          if (!bySource.has(key)) bySource.set(key, []);
+          bySource.get(key).push(rec);
+        });
+        lines.push("", "七、交互控件归属（每文件限额 20 条，避免单文件刷屏）");
+        [...bySource.entries()].sort((a, b) => b[1].length - a[1].length).slice(0, 15).forEach(([source, recs]) => {
+          lines.push(`  · ${detailedSourceForAi(source)}：捕获 ${recs.length} 个控件（例：${recs.slice(0, 3).map((r) => `[${r.type}]${r.el}`).join("；")}）`);
+        });
+      }
+
+      lines.push("", "归因置信度说明：慢监听与 LoAF 脚本归因为「已确认/高度疑似」，资源加载耗时与文件名推测为「可能相关」，浏览器未暴露脚本来源标为「无法归因」。");
+      return lines.join("\n");
+    }
+
+    function createCardUserReport(card) {
+      if (!card) return "尚未记录打开聊天。";
+      const p = card.phases || {};
+      const ctx = card.context || {};
+      const topSlow = card.slowListeners?.[0];
+      const totalMs = Math.max(1, card.duration || 1);
+      const ltTotal = (card.longTasks || []).reduce((acc, t) => acc + (t.duration || 0), 0);
+      const chatGetReq = (card.requests || []).find((r) => /\/api\/chats\/(get|group\/get)/.test(r.url));
+
+      const lines = [
+        "【性能检测 · 打开聊天专项报告（通俗版）】",
+        `检测时间：${card.createdAt || new Date().toLocaleString("zh-CN")}`,
+        "",
+        "一、为什么慢？谁导致卡？（因果结论）",
+        `打开「${card.name}」总共用了 ${formatDuration(card.duration)}。`,
+      ];
+      if (topSlow && topSlow.syncMs >= 300) {
+        const pct = Math.min(100, Math.round((topSlow.syncMs / totalMs) * 100));
+        const risk = topSlow.riskTags?.length ? `（特征：${topSlow.riskTags.join("、")}）` : "";
+        lines.push(`🚨 头号卡顿元凶（已确认）：${topSlow.friendlyName || topSlow.name} 在切换聊天时同步卡死页面 ${formatDuration(topSlow.syncMs)}，占总耗时约 ${pct}%${risk}。`);
+      }
+      if (p.a != null && p.a >= 1000) {
+        const sizeNote = chatGetReq?.bytes ? `（聊天文件体积 ${formatBytes(chatGetReq.bytes)}）` : "";
+        const floorNote = ctx.totalFloors ? `，共 ${ctx.totalFloors} 层消息` : "";
+        lines.push(`· 读取并解析聊天数据花了 ${formatDuration(p.a)}${sizeNote}${floorNote}。`);
+      }
+      if (p.c != null && p.c >= 500) {
+        lines.push(`· 浏览器画面排版与首帧绘制花了 ${formatDuration(p.c)}${(card.bodyMutations?.length || 0) >= 8 ? `（期间触发了 ${card.bodyMutations.length} 次全页样式属性翻转）` : ""}。`);
+      }
+      if (ltTotal >= 1000) {
+        lines.push(`· 整个过程中页面完全冻结（点不动/滑不动）累计 ${formatDuration(ltTotal)}（共 ${card.longTasks.length} 次长任务）。`);
+      }
+      if (ctx.memory && ctx.memory.used / ctx.memory.limit > 0.75) {
+        lines.push(`· 浏览器内存提醒：当前 JS 堆内存已占上限的 ${Math.round(ctx.memory.used / ctx.memory.limit * 100)}%（${ctx.memory.used.toFixed(0)}/${ctx.memory.limit.toFixed(0)} MB），内存吃紧也会加剧卡顿。`);
+      }
+
+      lines.push("", "二、四阶段耗时拆解");
+      lines.push(`· A. 读盘与插入消息：${formatDuration(p.a)}`);
+      lines.push(`· B. 扩展监听排队：${formatDuration(p.b)}（共 ${ctx.listenerCount ?? "未知"} 个监听器）`);
+      lines.push(`· C. 浏览器画面绘制：${formatDuration(p.c)}`);
+      if (p.d != null) lines.push(`· D. 异步收尾稳定：${formatDuration(p.d)}`);
+
+      if (card.slowListeners?.length) {
+        lines.push("", "三、拖慢打开聊天的插件/脚本排行");
+        card.slowListeners.slice(0, 8).forEach((lr, i) => {
+          const risk = lr.riskTags?.length ? ` —— ${lr.riskTags.join("，")}` : "";
+          lines.push(`${i + 1}. ${lr.friendlyName || lr.name}：耗时 ${formatDuration(lr.totalMs)}（同步卡主线程 ${lr.syncMs} ms）${risk}`);
+        });
+      }
+
+      const slowReqs = (card.requests || []).filter((r) => r.durationMs >= 300 || r.failed);
+      if (slowReqs.length) {
+        lines.push("", "四、切聊期间耗时较长或失败的网络请求（注：网络等待不等于 JS 卡死）");
+        slowReqs.slice(0, 6).forEach((r, i) => {
+          lines.push(`${i + 1}. [${r.method}] ${r.url}：${formatDuration(r.durationMs)}${r.bytes ? `，体积 ${formatBytes(r.bytes)}` : ""}${r.failed ? ` [失败 HTTP ${r.status}]` : ""}`);
+        });
+      }
+
+      lines.push("", "五、排查建议");
+      const adviceLines = [];
+      if (topSlow && topSlow.syncMs >= 500) {
+        adviceLines.push(`· 优先处理 ${topSlow.friendlyName || topSlow.name}：它独自同步阻塞了 ${formatDuration(topSlow.syncMs)}，建议先在对应扩展或酒馆助手里临时停用它，再测一次打开聊天验证效果。`);
+      }
+      if (chatGetReq?.bytes >= 10 * 1048576 || (ctx.totalFloors && ctx.totalFloors >= 500)) {
+        adviceLines.push("· 当前聊天记录体量较大，建议适当开启聊天消息截断（只加载最近楼层）或开新分支聊天。");
+      }
+      if ((card.bodyMutations?.length || 0) >= 12) {
+        adviceLines.push(`· 切聊期间触发了 ${card.bodyMutations.length} 次全页样式属性翻转，若使用了重度主题脚本，可尝试关闭动画/特效后对照复测。`);
+      }
+      if (!adviceLines.length) {
+        adviceLines.push("· 本次打开聊天未发现单个超 500ms 的同步阻塞炸弹；如果你觉得某个大楼层聊天更卡，可以专门去测那个聊天做对比。");
+      }
+      lines.push(...adviceLines);
+      lines.push("", "说明：本报告仅记录本次打开聊天过程，不混入启动检测数据。");
+      return lines.join("\n");
+    }
+
+    function createCardAiReport(card) {
+      if (!card) return "尚未记录打开聊天。";
+      const mon = getMonitor();
+      const p = card.phases || {};
+      const ctx = card.context || {};
+      const ltTotal = (card.longTasks || []).reduce((acc, t) => acc + (t.duration || 0), 0);
+      const maxLt = card.longTasks?.length ? Math.max(...card.longTasks.map((t) => t.duration || 0)) : 0;
+      const win = card.windowSummary;
+
+      const lines = [
+        "【性能检测 · 打开聊天专项报告（AI 详细日志版）】",
+        `检测时间：${card.createdAt || new Date().toLocaleString("zh-CN")} | 聊天：${card.name} | 结算方式：${card.source}`,
+        `浏览器：${getBrowser()} | 逻辑处理器：${navigator.hardwareConcurrency || "未知"} 线程 | JS 堆内存：${ctx.memory ? `${ctx.memory.used.toFixed(0)} / ${ctx.memory.limit.toFixed(0)} MB` : "浏览器未提供"}`,
+        ...formatCapabilitiesLines(mon?.capabilities),
+        "",
+        "一、核心耗时与阶段拆解",
+        `总耗时：${formatDuration(card.duration)} | A.读盘插DOM=${formatDuration(p.a)} | B.监听排队=${formatDuration(p.b)} | C.首帧绘制=${formatDuration(p.c)}${p.d != null ? ` | D.异步稳定=${formatDuration(p.d)}` : ""}`,
+        `主线程冻结 (LongTask >=50ms)：${card.longTasks?.length || 0} 次，累计 ${formatDuration(ltTotal)}，最长单次 ${formatDuration(maxLt)}`,
+        "",
+        "二、聊天体量与页面负载上下文",
+        `总楼层：${ctx.totalFloors ?? "未读取"} | 当前挂载楼层：${ctx.mountedFloors ?? "?"} | 估算总字数：${ctx.totalChars != null ? `${(ctx.totalChars / 10000).toFixed(2)} 万字` : "未读取"} | Swipes：${ctx.totalSwipes ?? "未读取"}`,
+        `全页 DOM：${ctx.totalDom ?? "?"}（聊天外 DOM：${ctx.nonChatDom ?? "?"}） | 全页样式表：${ctx.styleSheets ?? "?"} 个 | CHAT_CHANGED 监听器：${ctx.listenerCount ?? "?"} 个 | html/body 样式属性翻转：${card.bodyMutations?.length || 0} 次`,
+      ];
+
+      lines.push("", "三、切聊监听器逐个归因 Top（含中文名、位置、风险特征与源码片段）");
+      if (!card.slowListeners?.length) lines.push("未捕获到超过 6ms 的切聊监听器。");
+      else card.slowListeners.forEach((lr, i) => {
+        const risk = lr.riskTags?.length ? ` | 风险特征: ${lr.riskTags.join(", ")}` : "";
+        const loc = lr.source ? ` | 来源: ${lr.source}${lr.line ? ":" + lr.line : ""}` : "";
+        lines.push(`  #${i + 1} [${lr.eventName}#${lr.index}] ${lr.name} | 同步 ${lr.syncMs}ms / 总计 ${lr.totalMs}ms | fn=${lr.fnName}${loc}${risk}`);
+        if (lr.snippet) lines.push(`     源码片段: ${lr.snippet}`);
+      });
+
+      if (card.requests?.length) {
+        lines.push("", `四、切聊期网络请求 Top（共 ${card.requests.length} 条；网络等待不等于主线程阻塞）`);
+        card.requests.slice().sort((a, b) => b.durationMs - a.durationMs).slice(0, 12).forEach((r, i) => {
+          lines.push(`  #${i + 1} [${r.method}] ${r.url} | ${r.durationMs}ms | HTTP ${r.status || "?"} | 体积 ${formatBytes(r.bytes)}${r.failed ? " [失败]" : ""}`);
+        });
+      }
+
+      if (win) {
+        lines.push("", `五、切聊期 L1 浏览器原生证据`);
+        lines.push(`LoAF：${win.loafs?.length || 0} 次 | 慢交互(Event Timing)：${win.interactions?.length || 0} 次 | 非输入布局抖动：${win.layoutShifts?.length || 0} 次 | 报错/资源失败：${win.errors?.length || 0} 次`);
+        (win.loafs || []).slice(0, 10).forEach((lf, i) => {
+          const sc = (lf.scripts || []).slice(0, 2).map((s) => `${detailedSourceForAi(s.url || s.shortPath)}(${s.duration}ms${s.forcedLayoutMs ? `,强制布局${s.forcedLayoutMs}ms` : ""})`).join(" | ") || "无法归因";
+          lines.push(`  · LoAF #${i + 1}: 总${lf.duration}ms (渲染${lf.renderMs}ms, 布局${lf.styleAndLayoutMs}ms) -> ${sc}`);
+        });
+        (win.errors || []).slice(0, 8).forEach((er, i) => {
+          lines.push(`  · 报错 #${i + 1} [${er.kind}] ${detailedSourceForAi(er.source, er.categoryLabel)} -> ${er.message}`);
+        });
+      }
+
+      const trace = buildCardTrace(card);
+      if (trace.length) {
+        lines.push("", `六、切聊统一时间轴 Trace（共 ${trace.length} 条关键轨迹，按相对起点排序）`);
+        trace.forEach((ev) => {
+          const tStr = ev.at >= 1000 ? `+${(ev.at / 1000).toFixed(2)}s` : `+${ev.at}ms`;
+          lines.push(`  ${tStr} ${ev.icon} [${ev.stage}] ${ev.text}`);
+        });
+      }
+
+      lines.push("", "归因置信度说明：慢监听同步阻塞与 LoAF 脚本为「已确认」；网络耗时为「网络/读盘阶段」，不计为主线程 CPU 阻塞；无法归因的长帧可能为浏览器渲染/布局或隔离脚本。");
+      return lines.join("\n");
+    }
+
     function finishCardTiming(source) {
       if (!state.card.active) return;
       const card = state.card;
@@ -2105,25 +2682,46 @@
 
       const slowListeners = (card.listenerRuns || [])
         .sort((a, b) => b.totalMs - a.totalMs)
-        .slice(0, 10);
+        .slice(0, 12);
 
       const longTasks = (card.longTasks || [])
         .sort((a, b) => b.duration - a.duration)
-        .slice(0, 15);
+        .slice(0, 20);
+
+      const requests = (card.requests || []).slice(0, 40);
+      const bodyMutations = (card.bodyMutations || []).slice(0, 80);
+      const startedAt = card.startedAt;
+      const tPreEmit = card.tPreEmit;
+      const tEvent = card.tEvent;
+      const context = collectChatContext();
 
       clearCardSamplers();
       card.active = false;
       card.armed = false;
       const mon = getMonitor();
-      const windowSummary = mon ? mon.getWindowSummary(card.startedAt, now) : null;
+      const windowSummary = mon ? mon.getWindowSummary(startedAt, now) : null;
       logCardDebug(`finish ${source} dur=${duration} phases=${JSON.stringify(phases)}`);
+      let resolvedName = card.name && card.name !== "当前聊天" ? card.name : "";
+      if (!resolvedName) {
+        try {
+          const stCtx = globalThis.SillyTavern?.getContext?.();
+          resolvedName = stCtx?.name2 || stCtx?.chatId || "";
+        } catch { /* 忽略 */ }
+      }
       card.lastResult = {
-        name: card.name || "当前聊天",
+        name: String(resolvedName || "当前聊天").replace(/\.jsonl$/i, ""),
         duration,
         source,
+        startedAt,
+        tPreEmit,
+        tEvent,
+        tPaint,
         phases,
         slowListeners,
         longTasks,
+        requests,
+        bodyMutations,
+        context,
         windowSummary,
         createdAt: new Date().toLocaleString("zh-CN"),
       };
@@ -2131,14 +2729,14 @@
       showTimerDock(false);
       updateCardUI();
       const phaseText = [phases.a != null ? `读盘 ${formatDuration(phases.a)}` : "", phases.b != null ? `监听 ${formatDuration(phases.b)}` : "", phases.c != null ? `绘制 ${formatDuration(phases.c)}` : ""].filter(Boolean).join(" · ");
-      const slowText = slowListeners.length ? `；最慢监听：${slowListeners[0].name} ${slowListeners[0].totalMs} ms` : "";
+      const slowText = slowListeners.length ? `；最慢监听：${slowListeners[0].friendlyName || slowListeners[0].name} ${slowListeners[0].totalMs} ms` : "";
       addRecord({
         type: "打开聊天",
         title: `打开聊天 · ${card.lastResult.name}`,
         summary: `${formatDuration(duration)}${phaseText ? `（${phaseText}）` : ""}${slowText}${source !== "首帧绘制与DOM稳定" ? `；来源：${source}` : ""}`,
         data: card.lastResult,
-        userText: createUserReport(),
-        aiText: createReport(),
+        userText: createCardUserReport(card.lastResult),
+        aiText: createCardAiReport(card.lastResult),
       });
       toast(`打开聊天 ${formatDuration(duration)}（首帧画面已渲染）`);
     }
@@ -2205,9 +2803,12 @@
         const view = document.createElement("button");
         view.type = "button"; view.textContent = "查看";
         view.addEventListener("click", () => openReport(record));
-        const copy = document.createElement("button");
-        copy.type = "button"; copy.textContent = "复制";
-        copy.addEventListener("click", () => void copyText(recordText(record)));
+        const copyUser = document.createElement("button");
+        copyUser.type = "button"; copyUser.textContent = "复制通俗版";
+        copyUser.addEventListener("click", () => void copyText(record.userText || record.aiText || ""));
+        const copyAi = document.createElement("button");
+        copyAi.type = "button"; copyAi.textContent = "复制AI版";
+        copyAi.addEventListener("click", () => void copyText(record.aiText || record.userText || ""));
         const del = document.createElement("button");
         del.type = "button"; del.textContent = "删除";
         del.addEventListener("click", () => {
@@ -2218,7 +2819,7 @@
           if (state.viewRecord?.id === record.id) closeReport();
           toast("记录已删除");
         });
-        actions.append(view, copy, del);
+        actions.append(view, copyUser, copyAi, del);
 
         wrap.append(head, summary, actions);
         return wrap;
@@ -2255,12 +2856,11 @@
       return [...new Set(parts)].join("·");
     }
     function extensionDisplayName(dir) {
-      const entries = (typeof extensionState !== "undefined" && extensionState.entries) || [];
-      return entries.find((item) => item.dir === dir)?.name || "";
+      return lookupExtFriendlyName(dir);
     }
     function formatExtensionLabel(dir) {
-      const display = extensionDisplayName(dir);
-      return display && display !== dir ? `${dir}（${display}）` : dir;
+      const display = lookupExtFriendlyName(dir);
+      return display && display !== dir ? `${display}（${dir}）` : dir;
     }
     function collectExtensionResources() {
       const groups = new Map();
@@ -3062,6 +3662,7 @@
     updateCardUI();
     updateReportSummary();
     void connectTavernEvents();
+    void preloadExtensionDisplayNames();
     stage.hidden = true;
   })();
   </script>

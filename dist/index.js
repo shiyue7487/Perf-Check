@@ -107,6 +107,7 @@ function classifyScriptSource(rawUrl) {
 
 function parseSourceFromStack(stack, skipPatterns = []) {
   const lines = String(stack || "").split(/\r?\n/);
+  let proxyFallback = null;
   for (const rawLine of lines) {
     const line = rawLine.trim();
     if (!line || line === "Error") continue;
@@ -114,7 +115,14 @@ function parseSourceFromStack(stack, skipPatterns = []) {
     if (skipPatterns.some((re) => re.test(line))) continue;
 
     const extMatch = line.match(/(\/scripts\/extensions\/(?:third-party\/)?[^)\s:"']+\.(?:js|mjs)):(\d+):(\d+)/);
-    if (extMatch) return { url: extMatch[1], line: Number(extMatch[2]), col: Number(extMatch[3]) };
+    if (extMatch) {
+      const hit = { url: extMatch[1], line: Number(extMatch[2]), col: Number(extMatch[3]) };
+      if (/Freesia-Turbo\/modules\/turbo-suite\.js/i.test(hit.url)) {
+        if (!proxyFallback) proxyFallback = hit;
+        continue;
+      }
+      return hit;
+    }
 
     const coreMatch = line.match(/(\/scripts\/[^)\s:"']+\.(?:js|mjs)):(\d+):(\d+)/);
     if (coreMatch) return { url: coreMatch[1], line: Number(coreMatch[2]), col: Number(coreMatch[3]) };
@@ -125,7 +133,7 @@ function parseSourceFromStack(stack, skipPatterns = []) {
     const fallbackExt = line.match(/\/scripts\/extensions\/[^)\s:"']+\.(?:js|mjs)/);
     if (fallbackExt) return { url: fallbackExt[0], line: 0, col: 0 };
   }
-  return null;
+  return proxyFallback;
 }
 
 function describeElementBrief(node) {
@@ -388,11 +396,12 @@ function createAlwaysOnMonitor() {
         } catch { /* 忽略 */ }
       };
 
-      // 仅在启动检测或开启深度追踪时抓注册栈（零日常开销）
+      const keyTraceEvents = new Set(["chat_id_changed", "chatLoaded", "app_ready", "app_initialized", "character_message_rendered", "message_received"]);
+      // 启动检测/深度追踪时记录全部注册栈；平时仅对关键事件在注册瞬间记一次（几十次调用，几乎零开销）
       ["on", "once", "makeFirst", "makeLast"].forEach((methodName) => {
         if (typeof orig[methodName] !== "function") return;
         es[methodName] = function (eventName, listener) {
-          if (STARTUP_ACTIVE || deepEventCallback) {
+          if (STARTUP_ACTIVE || deepEventCallback || keyTraceEvents.has(String(eventName || ""))) {
             recordMeta(listener, eventName);
           }
           return orig[methodName].call(this, eventName, listener);
@@ -874,26 +883,32 @@ const STARTUP_ACTIVE = isStartupTestActive();
 if (STARTUP_ACTIVE) {
   const cleanups = [];
 
-  // 1) 控件绑定归属挂钩
+  // 1) 控件绑定归属挂钩（按单文件配额限流，防止单一核心文件占满 600 条）
   (function installInteractionHook() {
     const records = globalThis.__perfCheckAttribution;
-    const LIMIT = 600;
+    const TOTAL_LIMIT = 600;
+    const PER_SOURCE_LIMIT = 20;
+    const perSourceCount = new Map();
     const INTERACTION_TYPES = new Set(["click", "change", "input"]);
     const nativeAdd = EventTarget.prototype.addEventListener;
 
     const wrappedAdd = function (type, listener, options) {
       try {
-        if (INTERACTION_TYPES.has(type)) {
+        if (INTERACTION_TYPES.has(type) && records.length < TOTAL_LIMIT) {
           const hit = parseSourceFromStack(new Error().stack);
           const el = describeElementBrief(this);
-          if (hit?.url && el && records.length < LIMIT) {
-            records.push({
-              type,
-              source: hit.url,
-              line: hit.line || 0,
-              el,
-              at: Math.round(performance.now()),
-            });
+          if (hit?.url && el) {
+            const c = perSourceCount.get(hit.url) || 0;
+            if (c < PER_SOURCE_LIMIT) {
+              perSourceCount.set(hit.url, c + 1);
+              records.push({
+                type,
+                source: hit.url,
+                line: hit.line || 0,
+                el,
+                at: Math.round(performance.now()),
+              });
+            }
           }
         }
       } catch { /* 抓栈失败不影响监听注册 */ }
@@ -1170,6 +1185,18 @@ function persistStartupData(flag) {
   const startupMs = Math.round(globalThis.__perfCheckAppReady ?? performance.now());
   const navigation = performance.getEntriesByType("navigation")[0];
   const monSummary = monitor.getSummary();
+  const sortedStartupListeners = (globalThis.__perfCheckStartupListeners || [])
+    .slice()
+    .sort((a, b) => (b.syncMs - a.syncMs) || (b.totalMs - a.totalMs))
+    .slice(0, 120);
+  const sortedStartupLongTasks = (globalThis.__perfCheckStartupLongTasks || [])
+    .slice()
+    .sort((a, b) => b.duration - a.duration)
+    .slice(0, 120);
+  const sortedStartupLoaf = (globalThis.__perfCheckStartupLoaf || [])
+    .slice()
+    .sort((a, b) => b.duration - a.duration)
+    .slice(0, 80);
   const result = {
     startupMs,
     domReady: navigation?.domContentLoadedEventEnd ? Math.round(navigation.domContentLoadedEventEnd) : null,
@@ -1179,9 +1206,9 @@ function persistStartupData(flag) {
     userAgent: navigator.userAgent,
     capabilities: monSummary.capabilities,
     events: (monSummary.eventTimeline || []).slice(0, 60),
-    slowListeners: (globalThis.__perfCheckStartupListeners || []).slice(0, 120),
-    longTasks: (globalThis.__perfCheckStartupLongTasks || []).slice(0, 120),
-    loaf: (globalThis.__perfCheckStartupLoaf || []).slice(0, 80),
+    slowListeners: sortedStartupListeners,
+    longTasks: sortedStartupLongTasks,
+    loaf: sortedStartupLoaf,
     errors: (globalThis.__perfCheckStartupErrors || []).slice(0, 60),
     attribution: (globalThis.__perfCheckAttribution || []).slice(0, 600),
   };
