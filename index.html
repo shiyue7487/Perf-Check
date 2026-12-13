@@ -8,10 +8,10 @@
   <style>
     :root {
       --mv-bg: var(--SmartThemeBlurTintColor, #15161f);
-      --mv-panel: var(--SmartThemeChatTintColor, #1b1c27);
-      --mv-card: color-mix(in srgb, var(--SmartThemeBodyColor, #f3f1f7) 6%, var(--SmartThemeBlurTintColor, #1b1c27));
-      --mv-soft: color-mix(in srgb, var(--SmartThemeBodyColor, #f3f1f7) 11%, var(--SmartThemeBlurTintColor, #22232f));
-      --mv-line: color-mix(in srgb, var(--SmartThemeBodyColor, #f3f1f7) 16%, transparent);
+      --mv-panel: color-mix(in srgb, var(--SmartThemeBlurTintColor, #1b1c27) 96%, var(--SmartThemeBodyColor, #f3f1f7) 4%);
+      --mv-card: color-mix(in srgb, var(--SmartThemeBodyColor, #f3f1f7) 8%, var(--SmartThemeBlurTintColor, #22232f));
+      --mv-soft: color-mix(in srgb, var(--SmartThemeBodyColor, #f3f1f7) 13%, var(--SmartThemeBlurTintColor, #282936));
+      --mv-line: color-mix(in srgb, var(--SmartThemeBodyColor, #f3f1f7) 18%, transparent);
       --mv-text: var(--SmartThemeBodyColor, #f3f1f7);
       --mv-muted: color-mix(in srgb, var(--SmartThemeBodyColor, #f3f1f7) 72%, transparent);
       --mv-faint: color-mix(in srgb, var(--SmartThemeBodyColor, #f3f1f7) 48%, transparent);
@@ -58,6 +58,7 @@
       border: 1px solid var(--mv-line);
       border-radius: 26px;
       background: var(--mv-panel);
+      backdrop-filter: blur(18px);
       box-shadow: 0 28px 90px rgba(0, 0, 0, 0.42);
     }
 
@@ -205,19 +206,51 @@
     .pc-daily-bar.paused .pc-daily-title strong { color: var(--mv-muted); }
     .pc-daily-bar-note { min-width: 0; overflow: hidden; color: var(--mv-faint); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
     .pc-daily-bar-btns { display: grid; grid-template-columns: 2fr 1fr; gap: 8px; }
-    .pc-switch { position: relative; display: inline-flex; align-items: center; width: 38px; height: 22px; flex: none; cursor: pointer; }
-    .pc-switch input { position: absolute; opacity: 0; width: 0; height: 0; }
-    .pc-switch-track {
-      position: relative; width: 38px; height: 22px; border-radius: 999px;
-      background: var(--mv-soft); border: 1px solid var(--mv-line);
+    #perf-check-root .pc-switch {
+      position: relative !important;
+      display: inline-flex !important;
+      align-items: center !important;
+      flex: none !important;
+      width: 40px !important;
+      min-width: 40px !important;
+      max-width: 40px !important;
+      height: 22px !important;
+      min-height: 22px !important;
+      max-height: 22px !important;
+      margin: 0 !important;
+      padding: 0 !important;
+      border-radius: 999px !important;
+      border: 1px solid var(--mv-line) !important;
+      background: var(--mv-soft) !important;
+      box-shadow: none !important;
+      cursor: pointer;
       transition: background 160ms ease, border-color 160ms ease;
     }
-    .pc-switch-track::after {
-      content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px;
-      border-radius: 50%; background: var(--mv-text); transition: transform 160ms ease;
+    #perf-check-root .pc-switch::before,
+    #perf-check-root .pc-switch::after { content: none !important; display: none !important; }
+    #perf-check-root .pc-switch[aria-checked="true"] {
+      background: color-mix(in srgb, var(--mv-good) 28%, var(--mv-soft)) !important;
+      border-color: var(--mv-good) !important;
     }
-    .pc-switch input:checked + .pc-switch-track { background: color-mix(in srgb, var(--mv-good) 32%, var(--mv-soft)); border-color: var(--mv-good); }
-    .pc-switch input:checked + .pc-switch-track::after { transform: translateX(16px); background: var(--mv-good); }
+    #perf-check-root .pc-switch-thumb {
+      position: absolute !important;
+      top: 2px !important;
+      left: 2px !important;
+      width: 16px !important;
+      height: 16px !important;
+      margin: 0 !important;
+      padding: 0 !important;
+      border: 0 !important;
+      border-radius: 50% !important;
+      background: var(--mv-muted) !important;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22) !important;
+      transition: transform 160ms ease, background 160ms ease;
+      pointer-events: none;
+    }
+    #perf-check-root .pc-switch[aria-checked="true"] .pc-switch-thumb {
+      transform: translateX(18px) !important;
+      background: var(--mv-good) !important;
+    }
     .pc-daily-report-btn {
       min-height: 34px; padding: 0 12px; border: 1px solid var(--mv-accent);
       border-radius: 10px; color: var(--mv-accent); background: var(--mv-accent-dark);
@@ -518,10 +551,9 @@
                     <span class="pc-daily-bar-note">固定低开销 · 已监听 <span id="dailyUptime">—</span> · 卡顿 <span id="dailyAnomalies">0</span></span>
                   </div>
                 </div>
-                <label class="pc-switch" title="开启或暂停日常低开销监听">
-                  <input type="checkbox" id="dailySwitchInput" checked aria-label="开启或暂停日常监听" />
-                  <span class="pc-switch-track"></span>
-                </label>
+                <button class="pc-switch" id="dailySwitchInput" type="button" role="switch" aria-checked="true" aria-label="开启或暂停日常监听" title="开启或暂停日常低开销监听">
+                  <span class="pc-switch-thumb" aria-hidden="true"></span>
+                </button>
               </div>
               <div class="pc-daily-bar-btns">
                 <button class="pc-daily-report-btn" id="dailyReportButton" type="button">查看日常报告</button>
@@ -531,8 +563,8 @@
 
             <div class="pc-action-grid">
               <button class="pc-action-btn" id="startupTestButton" type="button" title="点击后会刷新酒馆，加载完成后自动显示启动报告">
-                <span class="pc-action-title">开机检测（会刷新酒馆）</span>
-                <span class="pc-action-sub" id="startupInfo">刷新后自动出报告</span>
+                <span class="pc-action-title">开机检测</span>
+                <span class="pc-action-sub" id="startupInfo">会刷新酒馆 · 自动出报告</span>
               </button>
               <button class="pc-action-btn" id="cardTimingButton" type="button">
                 <span class="pc-action-title" id="cardTimingTitle">打开聊天</span>
@@ -668,8 +700,13 @@
           <div class="mv-row"><span>报错 / 页面跳动 / 监听开销</span><span><span id="dailyErrors">0 错 · CLS 0</span> · <span id="dailyOverhead">—</span></span></div>
           <div class="mv-row"><span>最严重卡顿</span><span id="dailyIncidentSummary">暂无</span></div>
           <div class="pc-daily-autosave">
-            <label><input type="checkbox" id="dailyAutoSaveSwitch" checked /> <span>切后台/每分钟自动落盘</span></label>
-            <small>防杀进程丢失</small>
+            <div>
+              <strong>切后台/每分钟自动落盘</strong>
+              <small style="display: block; margin-top: 2px;">防杀进程丢失，自动留最近 10 次</small>
+            </div>
+            <button class="pc-switch" id="dailyAutoSaveSwitch" type="button" role="switch" aria-checked="true" aria-label="开启或关闭自动落盘">
+              <span class="pc-switch-thumb" aria-hidden="true"></span>
+            </button>
           </div>
           <div class="pc-daily-prev-box" id="dailyPrevBox" hidden>
             <div class="pc-daily-prev-meta">
@@ -1048,11 +1085,11 @@
       if (elements.domReadyInfo) elements.domReadyInfo.textContent = formatDuration(startup.domReady);
       if (elements.startupInfo) {
         if (startup.appReady !== null) {
-          elements.startupInfo.textContent = `上次 ${formatDuration(startup.appReady)} · 刷新后出报告`;
+          elements.startupInfo.textContent = `会刷新酒馆 · 上次 ${formatDuration(startup.appReady)}`;
         } else if (startup.loaded !== null) {
-          elements.startupInfo.textContent = `上次 ${formatDuration(startup.loaded)} · 刷新后出报告`;
+          elements.startupInfo.textContent = `会刷新酒馆 · 上次 ${formatDuration(startup.loaded)}`;
         } else {
-          elements.startupInfo.textContent = "刷新后自动出报告";
+          elements.startupInfo.textContent = "会刷新酒馆 · 自动出报告";
         }
       }
     }
@@ -2926,7 +2963,7 @@
         elements.dailyIncidentSummary.textContent = top.length ? top.join("；") : "暂无";
         elements.dailyIncidentSummary.title = "重叠的长任务、长帧和慢交互已合并；只统计当前保留的数据。";
       }
-      if (elements.dailySwitchInput) elements.dailySwitchInput.checked = Boolean(sum.enabled);
+      if (elements.dailySwitchInput) elements.dailySwitchInput.setAttribute("aria-checked", String(Boolean(sum.enabled)));
       const topScript = sum.scriptRank[0];
       const topEv = sum.eventRank[0];
       const hfParts = [];
@@ -2935,7 +2972,7 @@
       if (elements.dailyHighFreq) elements.dailyHighFreq.textContent = hfParts.length ? hfParts.join(" · ") : "暂无明显高频";
       if (elements.dailyErrors) elements.dailyErrors.textContent = `${t.errors ?? sum.errors.length} 错 (${sum.errorGroupRank?.length || 0} 类) · CLS ${sum.clsTotal}`;
       if (elements.dailyOverhead) elements.dailyOverhead.textContent = `开销 ${sum.selfOverhead.totalMs} ms (${sum.selfOverhead.callbacks} 次)`;
-      if (elements.dailyAutoSaveSwitch) elements.dailyAutoSaveSwitch.checked = sum.autoSave !== false;
+      if (elements.dailyAutoSaveSwitch) elements.dailyAutoSaveSwitch.setAttribute("aria-checked", String(sum.autoSave !== false));
       const prev = mon.getPreviousSession?.();
       if (elements.dailyPrevBox) {
         elements.dailyPrevBox.hidden = !prev;
@@ -5430,21 +5467,22 @@
     });
     document.getElementById("dailyFullReportButton")?.addEventListener("click", () => void openDailyReport());
     elements.dailyPrevReportButton?.addEventListener("click", openPreviousDailyReport);
-    elements.dailyAutoSaveSwitch?.addEventListener("change", (event) => {
-      const mon = getMonitor();
-      mon?.setAutoSaveEnabled?.(Boolean(event.target.checked));
-      toast(event.target.checked ? "已开启自动落盘（切后台/每分钟保存）" : "已关闭自动落盘");
-    });
-    elements.dailyReportButton?.addEventListener("click", () => void openDailyReport());
-    elements.dailySwitchInput?.addEventListener("change", (event) => {
+    elements.dailyAutoSaveSwitch?.addEventListener("click", () => {
       const mon = getMonitor();
       if (!mon) return;
-      const next = Boolean(event.target.checked);
-      if (mon.isEnabled() !== next) {
-        mon.setEnabled(next);
-        updateDailyUI();
-        toast(next ? "已开启日常低开销监听" : "已暂停日常监听并释放观察器");
-      }
+      const next = elements.dailyAutoSaveSwitch.getAttribute("aria-checked") !== "true";
+      mon.setAutoSaveEnabled?.(next);
+      elements.dailyAutoSaveSwitch.setAttribute("aria-checked", String(next));
+      toast(next ? "已开启自动落盘（切后台/每分钟保存）" : "已关闭自动落盘");
+    });
+    elements.dailyReportButton?.addEventListener("click", () => void openDailyReport());
+    elements.dailySwitchInput?.addEventListener("click", () => {
+      const mon = getMonitor();
+      if (!mon) return;
+      const next = !mon.isEnabled();
+      mon.setEnabled(next);
+      updateDailyUI();
+      toast(next ? "已开启日常低开销监听" : "已暂停日常监听并释放观察器");
     });
     elements.dailySaveButton?.addEventListener("click", saveDailySnapshot);
     elements.dailyClearButton?.addEventListener("click", clearDailyMonitor);
