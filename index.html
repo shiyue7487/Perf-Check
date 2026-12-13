@@ -356,9 +356,9 @@
       font-size: 12px; font-weight: 550; cursor: pointer; white-space: nowrap;
     }
     .pc-daily-view-btn:hover { border-color: var(--mv-accent); color: var(--mv-text); }
-    .pc-rec-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-bottom: 10px; padding: 4px; border: 1px solid var(--mv-line); border-radius: 11px; background: var(--mv-soft); }
-    .pc-rec-tab { min-height: 32px; border: 0; border-radius: 8px; background: transparent; color: var(--mv-muted); font-size: 11px; font-weight: 600; cursor: pointer; transition: background 140ms ease, color 140ms ease; }
-    .pc-rec-tab.active { background: var(--mv-panel); color: var(--mv-text); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.22); }
+    .pc-rec-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-bottom: 10px; padding: 3px; border: 1px solid var(--mv-line); border-radius: 12px; background: var(--mv-soft); }
+    .pc-rec-tab { min-height: 32px; border: 0; border-radius: 9px; background: transparent; color: var(--mv-muted); font-size: 11px; font-weight: 600; cursor: pointer; transition: background 140ms ease, color 140ms ease; }
+    .pc-rec-tab.active { background: var(--mv-card); color: var(--mv-text); box-shadow: var(--mv-card-shadow); }
     .pc-rec-tag { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 999px; background: color-mix(in srgb, var(--mv-good) 20%, transparent); color: var(--mv-good); font-size: 10px; font-weight: 600; vertical-align: middle; }
 
     .pc-mode-note { margin: 0 0 10px; color: var(--mv-muted); font-size: 10px; line-height: 1.6; }
@@ -425,7 +425,22 @@
     .pc-live-strip-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
     .pc-live-text { color: var(--mv-text); font-size: 11px; font-variant-numeric: tabular-nums; }
     .pc-subhead { margin: 2px 0 6px; color: var(--mv-accent); font-size: 10px; font-weight: 600; letter-spacing: 0.04em; }
-    .pc-zip-hero-btn { min-height: 46px; font-size: 13px; }
+    #perf-check-root .pc-zip-hero-btn {
+      min-height: 42px;
+      margin-bottom: 10px;
+      border: 1px solid var(--mv-line) !important;
+      border-radius: 13px;
+      background: var(--mv-card) !important;
+      color: var(--mv-text) !important;
+      font-size: 12px;
+      font-weight: 600;
+      box-shadow: var(--mv-card-shadow);
+    }
+    #perf-check-root .pc-zip-hero-btn:active {
+      border-color: var(--mv-accent-line) !important;
+      background: var(--mv-accent-dark) !important;
+      color: var(--mv-accent) !important;
+    }
 
     .mv-progress { height: 3px; margin-top: 8px; overflow: hidden; border-radius: 3px; background: var(--mv-soft); }
     .mv-progress > div { width: 0; height: 100%; background: var(--mv-accent); transition: width 150ms linear; }
@@ -547,17 +562,17 @@
     .pc-ext-actions { display: flex; gap: 8px; margin-top: 12px; }
     .pc-ext-actions > button { flex: 1; }
 
-    .mv-records { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
-    .mv-record { padding: 10px 11px; border: 1px solid var(--mv-line); border-radius: 12px; background: var(--mv-soft); }
+    .mv-records { display: flex; flex-direction: column; gap: 9px; margin-top: 2px; }
+    .mv-record { padding: 12px 13px 8px; border: 1px solid var(--mv-line); border-radius: 14px; background: var(--mv-card); box-shadow: var(--mv-card-shadow); }
     .mv-record-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-    .mv-record-title { min-width: 0; overflow: hidden; font-size: 11px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-    .mv-record-time { flex: none; color: var(--mv-faint); font-size: 9px; font-variant-numeric: tabular-nums; }
-    .mv-record-summary { margin-top: 4px; color: var(--mv-muted); font-size: 10px; line-height: 1.55; }
-    .mv-record-actions { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 8px; }
-    .mv-record-actions button { min-height: 28px; padding: 0 6px; border: 1px solid var(--mv-line); border-radius: 8px; color: var(--mv-muted); background: transparent; font-size: 10px; cursor: pointer; white-space: nowrap; }
-    .mv-record-actions button:hover { color: var(--mv-text); border-color: var(--mv-accent); }
-    .mv-record-actions button.danger:hover { color: var(--mv-bad); border-color: var(--mv-bad); }
-    .mv-record-empty { padding: 10px 0; color: var(--mv-muted); font-size: 11px; line-height: 1.7; }
+    .mv-record-title { min-width: 0; overflow: hidden; font-size: 12px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+    .mv-record-time { flex: none; color: var(--mv-faint); font-size: 10px; font-variant-numeric: tabular-nums; }
+    .mv-record-summary { margin-top: 5px; color: var(--mv-muted); font-size: 10px; line-height: 1.55; }
+    .mv-record-actions { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; margin-top: 9px; padding-top: 6px; border-top: 1px solid var(--mv-line); }
+    .mv-record-actions button { min-height: 28px; padding: 0 4px; border: 0; border-radius: 8px; color: var(--mv-muted); background: transparent; font-size: 11px; font-weight: 550; cursor: pointer; white-space: nowrap; }
+    .mv-record-actions button:hover, .mv-record-actions button:active { color: var(--mv-accent); background: var(--mv-accent-dark); }
+    .mv-record-actions button.danger:hover, .mv-record-actions button.danger:active { color: var(--mv-bad); background: color-mix(in srgb, var(--mv-bad) 10%, transparent); }
+    .mv-record-empty { padding: 18px 10px; text-align: center; color: var(--mv-muted); font-size: 11px; line-height: 1.7; }
     .mv-report-stamp { margin-top: 8px; color: var(--mv-faint); font-size: 10px; line-height: 1.5; }
 
     .pc-deep-box { margin-top: 10px; padding: 10px 11px; border: 1px solid var(--mv-line); border-radius: 11px; background: var(--mv-soft); }
@@ -715,18 +730,13 @@
           </div>
 
           <div class="mv-page" id="mvRecords" hidden>
-            <button class="mv-primary mv-full pc-zip-hero-btn" id="shareBundleButton" type="button">📦 打包分享全部 (ZIP)</button>
-            <p class="mv-button-note" style="margin: 6px 2px 12px;">手机端优先调用系统分享发送完整 ZIP 诊断包；不支持时自动下载 .zip 文件。</p>
-
-            <section class="mv-card">
-              <div class="mv-card-head"><h2>检测记录</h2><span class="mv-badge" id="recordCountBadge">0 条</span></div>
-              <div class="pc-rec-tabs" id="recordGroupTabs" role="tablist" aria-label="记录分类">
-                <button class="pc-rec-tab active" type="button" role="tab" aria-selected="true" data-rec-group="special" id="recTabSpecial">专项检测 (0)</button>
-                <button class="pc-rec-tab" type="button" role="tab" aria-selected="false" data-rec-group="dailyAuto" id="recTabDailyAuto">日常落盘 (0/10)</button>
-              </div>
-              <div class="mv-records" id="recordList"><div class="mv-record-empty">每次定向检测、开机检测、打开聊天和静态扫描都会单独保存一份报告。</div></div>
-              <p class="mv-button-note" id="recordGroupNote">专项检测最多保留 30 条；日常自动落盘独立保存最近 10 次会话，与专项检测分开存放、互不混杂。</p>
-            </section>
+            <button class="mv-secondary mv-full pc-zip-hero-btn" id="shareBundleButton" type="button" title="手机端优先调用系统分享发送完整 ZIP 诊断包，不支持时自动下载 .zip">📦 打包分享全部 (ZIP)</button>
+            <div class="pc-rec-tabs" id="recordGroupTabs" role="tablist" aria-label="记录分类">
+              <button class="pc-rec-tab active" type="button" role="tab" aria-selected="true" data-rec-group="special" id="recTabSpecial">专项检测 (0)</button>
+              <button class="pc-rec-tab" type="button" role="tab" aria-selected="false" data-rec-group="dailyAuto" id="recTabDailyAuto">日常落盘 (0/10)</button>
+            </div>
+            <div class="mv-records" id="recordList"><div class="mv-record-empty">每次定向检测、开机检测、打开聊天和静态扫描都会单独保存一份报告。</div></div>
+            <p class="mv-button-note" id="recordGroupNote" style="margin: 10px 2px 0;">专项检测最多保留 30 条；日常自动落盘独立保存最近 10 次会话。</p>
           </div>
 
           <div class="mv-page" id="mvExtensions" hidden>
