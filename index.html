@@ -243,6 +243,7 @@
     .pc-action-btn.active, .pc-action-btn.testing { border-color: var(--mv-accent); background: var(--mv-accent-dark); }
     .pc-action-btn:disabled { opacity: 0.55; cursor: not-allowed; }
     .pc-action-title { font-size: 14px; font-weight: 650; color: var(--mv-text); }
+    #startupTestButton .pc-action-title { font-size: 12px; line-height: 1.25; }
     .pc-action-sub { max-width: 100%; overflow: hidden; color: var(--mv-muted); font-size: 10px; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
     .pc-action-btn.active .pc-action-title, .pc-action-btn.testing .pc-action-title { color: var(--mv-accent); }
 
@@ -373,19 +374,6 @@
     .pc-ext-actions { display: flex; gap: 8px; margin-top: 12px; }
     .pc-ext-actions > button { flex: 1; }
 
-    .pc-compare { margin: 0 0 10px; border: 1px solid var(--mv-line); border-radius: 12px; color: var(--mv-muted); background: var(--mv-soft); font-size: 11px; }
-    .pc-compare > summary { padding: 10px 12px; color: var(--mv-accent); font-weight: 600; cursor: pointer; }
-    .pc-compare-panel { display: grid; gap: 8px; padding: 0 12px 12px; }
-    .pc-compare-panel p { margin: 0; color: var(--mv-faint); font-size: 10px; line-height: 1.5; }
-    .pc-compare-panel label { display: grid; gap: 4px; font-size: 10px; }
-    .pc-compare-panel select, .pc-compare-panel input { width: 100%; min-width: 0; min-height: 36px; padding: 0 9px; border: 1px solid var(--mv-line); border-radius: 9px; color: var(--mv-text); background: var(--mv-panel); }
-    .pc-compare-result { display: grid; gap: 8px; }
-    .pc-compare-result[hidden] { display: none !important; }
-    .pc-compare-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-    .pc-compare-card { min-width: 0; padding: 9px; border: 1px solid var(--mv-line); border-radius: 10px; background: var(--mv-panel); }
-    .pc-compare-card strong { display: block; margin-bottom: 5px; color: var(--mv-accent); }
-    .pc-compare-card div { margin-top: 4px; overflow-wrap: anywhere; font-size: 10px; line-height: 1.45; }
-    .pc-compare-delta { color: var(--mv-muted); font-size: 10px; }
     .mv-records { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
     .mv-record { padding: 10px 11px; border: 1px solid var(--mv-line); border-radius: 12px; background: var(--mv-soft); }
     .mv-record-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
@@ -488,8 +476,8 @@
 
             <div class="pc-action-grid">
               <button class="pc-action-btn" id="startupTestButton" type="button" title="点击后会刷新酒馆，加载完成后自动显示启动报告">
-                <span class="pc-action-title">开机检测</span>
-                <span class="pc-action-sub" id="startupInfo">点后会刷新酒馆</span>
+                <span class="pc-action-title">开机检测（会刷新酒馆）</span>
+                <span class="pc-action-sub" id="startupInfo">刷新后自动出报告</span>
               </button>
               <button class="pc-action-btn" id="cardTimingButton" type="button">
                 <span class="pc-action-title" id="cardTimingTitle">打开聊天</span>
@@ -549,17 +537,6 @@
             <button class="mv-primary mv-full pc-zip-hero-btn" id="shareBundleButton" type="button">📦 打包分享全部 (ZIP)</button>
             <p class="mv-button-note" style="margin: 6px 2px 12px;">手机端优先调用系统分享发送完整 ZIP 诊断包；不支持时自动下载 .zip 文件。</p>
 
-            <details class="pc-compare" id="recordCompareDetails">
-              <summary>复测前后对比</summary>
-              <div class="pc-compare-panel">
-                <p>选择两次同类检测，分别显示原始时间和聊天名，不合并记录。定向检测请填写两次都执行的同一操作名称。</p>
-                <label>基准记录<select id="compareBeforeSelect"></select></label>
-                <label>复测记录<select id="compareAfterSelect"></select></label>
-                <label>操作名称（定向检测必填）<input id="compareOperationName" type="text" maxlength="80" placeholder="例如：快速滚动长聊天" /></label>
-                <button class="mv-secondary mv-full" id="compareRecordsButton" type="button">对比两次检测</button>
-                <div class="pc-compare-result" id="compareResult" hidden></div>
-              </div>
-            </details>
             <section class="mv-card">
               <div class="mv-card-head"><h2>检测记录</h2><span class="mv-badge" id="recordCountBadge">0 条</span></div>
               <div class="mv-records" id="recordList"><div class="mv-record-empty">每次定向检测、开机检测、打开聊天和静态扫描都会单独保存一份报告。</div></div>
@@ -817,8 +794,6 @@
       reportLayer: byId("reportLayer"), reportPreview: byId("reportPreview"), closeReportButton: byId("closeReportButton"), copyButton: byId("copyButton"),
       shareReportButton: byId("shareReportButton"), exportJsonButton: byId("exportJsonButton"),
       reportStamp: byId("reportStamp"), recordList: byId("recordList"), recordCountBadge: byId("recordCountBadge"),
-      compareBeforeSelect: byId("compareBeforeSelect"), compareAfterSelect: byId("compareAfterSelect"),
-      compareOperationName: byId("compareOperationName"), compareRecordsButton: byId("compareRecordsButton"), compareResult: byId("compareResult"),
       startupTestButton: byId("startupTestButton"),
       p95Detail: byId("p95Detail"), maxFrameDetail: byId("maxFrameDetail"), blockingDetail: byId("blockingDetail"),
       maxTaskDetail: byId("maxTaskDetail"), slowFrameDetail: byId("slowFrameDetail"), durationDetail: byId("durationDetail"), adviceList: byId("adviceList"),
@@ -1001,11 +976,11 @@
       if (elements.domReadyInfo) elements.domReadyInfo.textContent = formatDuration(startup.domReady);
       if (elements.startupInfo) {
         if (startup.appReady !== null) {
-          elements.startupInfo.textContent = `上次 ${formatDuration(startup.appReady)} · 点后刷新`;
+          elements.startupInfo.textContent = `上次 ${formatDuration(startup.appReady)} · 刷新后出报告`;
         } else if (startup.loaded !== null) {
-          elements.startupInfo.textContent = `上次 ${formatDuration(startup.loaded)} · 点后刷新`;
+          elements.startupInfo.textContent = `上次 ${formatDuration(startup.loaded)} · 刷新后出报告`;
         } else {
-          elements.startupInfo.textContent = "点后刷新酒馆";
+          elements.startupInfo.textContent = "刷新后自动出报告";
         }
       }
     }
@@ -3061,9 +3036,17 @@
     }
 
     function openDailyMonitorPanel() {
-      refreshEnvironment();
-      updateDailyUI();
-      document.getElementById("dailyLayer").hidden = false;
+      const layer = byId("dailyLayer");
+      if (!layer) { toast("日常监听详情未加载"); return; }
+      layer.hidden = false;
+      try {
+        refreshEnvironment();
+        updateDailyUI();
+      } catch (error) {
+        console.warn("[性能检测] 日常监听详情部分数据未能刷新。", error);
+        toast("详情已打开，部分数据暂不可用");
+      }
+      requestAnimationFrame(() => byId("dailyCloseButton")?.focus());
     }
 
     async function openDailyReport() {
@@ -4244,122 +4227,6 @@
       if (!record) return currentReportText();
       return record.text || record.aiText || record.userText || "";
     }
-    function isComparableRecord(record) {
-      return ["打开聊天", "启动检测", "主动定向检测"].includes(record?.type) && Boolean(record.data);
-    }
-    function recordCompareLabel(record) {
-      const chatName = record.type === "打开聊天"
-        ? (record.data?.name || "当前聊天")
-        : record.type === "主动定向检测" ? (record.data?.chatContext?.name || "") : "";
-      const scenario = chatName ? ` · ${chatName}` : "";
-      return `${record.type} · ${record.createdAt || "时间未知"}${scenario}`;
-    }
-    function renderCompareOptions() {
-      const records = state.records.filter(isComparableRecord);
-      [elements.compareBeforeSelect, elements.compareAfterSelect].forEach((select) => {
-        const previous = select.value;
-        select.replaceChildren();
-        const placeholder = document.createElement("option");
-        placeholder.value = "";
-        placeholder.textContent = "选择一条记录";
-        select.appendChild(placeholder);
-        records.forEach((record) => {
-          const option = document.createElement("option");
-          option.value = record.id;
-          option.textContent = recordCompareLabel(record);
-          select.appendChild(option);
-        });
-        if (records.some((record) => record.id === previous)) select.value = previous;
-      });
-      elements.compareRecordsButton.disabled = records.length < 2;
-    }
-    function getComparisonMetrics(record) {
-      const data = record.data || {};
-      let totalMs = 0;
-      let slowListener = null;
-      let slowListeners = [];
-      let longTasks = [];
-      let taskCount = 0;
-      let taskCountLabel = "样本";
-      let testConfig = "";
-      let longTasksSupported = null;
-      let taskTotalMs = 0;
-      let taskMaxMs = 0;
-      if (record.type === "打开聊天") {
-        totalMs = Number(data.duration || 0);
-        slowListeners = data.slowListeners || [];
-        longTasks = data.windowSummary?.longTasks || data.longTasks || [];
-        longTasksSupported = data.capabilities?.longTask ?? null;
-      } else if (record.type === "启动检测") {
-        totalMs = Number(data.startupMs || 0);
-        slowListeners = data.slowListeners || [];
-        longTasks = data.longTasks || [];
-        longTasksSupported = data.capabilities?.longTask ?? null;
-      } else {
-        totalMs = Number(data.elapsed || 0);
-        slowListeners = data.deepSummary?.slowListeners || [];
-        longTasks = data.windowSummary?.longTasks || [];
-        longTasksSupported = data.completeness?.find((item) => item.item.includes("LongTasks"))?.ok ?? null;
-        testConfig = `${getPresetLabel(data.modePreset)} · ${data.manualMode ? "手动起止" : `定时 ${Number(data.duration || 0) / 1000} 秒`}`;
-      }
-      slowListener = slowListeners.slice().sort((a, b) => Number(b.totalMs ?? b.syncMs ?? 0) - Number(a.totalMs ?? a.syncMs ?? 0))[0] || null;
-      taskCount = Number.isFinite(data.taskCount) ? data.taskCount : longTasks.length;
-      taskCountLabel = Number.isFinite(data.taskCount) ? "累计" : record.type === "启动检测" ? "采样（最多120条）" : "记录样本";
-      taskTotalMs = Number.isFinite(data.totalBlocking) ? data.totalBlocking : longTasks.reduce((sum, task) => sum + Number(task.duration || 0), 0);
-      taskMaxMs = Number.isFinite(data.maxTask) ? data.maxTask : longTasks.reduce((max, task) => Math.max(max, Number(task.duration || 0)), 0);
-      const listenerName = slowListener?.friendlyName || slowListener?.name || slowListener?.sourcePath || "未捕获到慢监听";
-      const listenerTotalMs = Number(slowListener?.totalMs ?? slowListener?.syncMs ?? 0);
-      return { totalMs, testConfig, slowListener: listenerName, listenerTotalMs, taskCount, taskCountLabel, longTasksSupported, taskTotalMs, taskMaxMs };
-    }
-    function renderRecordComparison() {
-      const before = state.records.find((record) => record.id === elements.compareBeforeSelect.value);
-      const after = state.records.find((record) => record.id === elements.compareAfterSelect.value);
-      elements.compareResult.replaceChildren();
-      elements.compareResult.hidden = true;
-      if (!before || !after) { toast("请选择两条记录"); return; }
-      if (before.id === after.id || before.type !== after.type) { toast("请选择两条不同的同类检测记录"); return; }
-      if (before.type === "打开聊天" && String(before.data?.name || "").trim() !== String(after.data?.name || "").trim()) {
-        toast("打开聊天只能比较同名聊天的两次记录"); return;
-      }
-      const operationName = elements.compareOperationName.value.trim();
-      if (before.type === "主动定向检测" && !operationName) { toast("请填写两次都执行的同一操作名称"); return; }
-      const metrics = [getComparisonMetrics(before), getComparisonMetrics(after)];
-      const operation = before.type === "打开聊天" ? `聊天：${before.data?.name || "当前聊天"}`
-        : before.type === "启动检测" ? "操作：酒馆启动"
-          : `操作：${operationName}`;
-      const cards = [before, after].map((record, index) => {
-        const card = document.createElement("section");
-        card.className = "pc-compare-card";
-        const heading = document.createElement("strong");
-        heading.textContent = index === 0 ? "基准" : "复测";
-        card.append(heading);
-        const lines = [
-          `时间：${record.createdAt || "未知"}`,
-          operation,
-          `聊天：${record.type === "打开聊天" ? (record.data?.name || "未记录") : record.type === "启动检测" ? "无（酒馆启动）" : (record.data?.chatContext?.name || "该记录未采集聊天名称")}`,
-          ...(metrics[index].testConfig ? [`检测配置：${metrics[index].testConfig}`] : []),
-          `总耗时${record.type === "主动定向检测" ? "（录制时长）" : ""}：${formatDuration(metrics[index].totalMs)}`,
-          `最慢监听：${metrics[index].slowListener}${metrics[index].listenerTotalMs ? ` · ${formatDuration(metrics[index].listenerTotalMs)}` : ""}`,
-          `长任务：${metrics[index].longTasksSupported === false ? "该次浏览器不支持" : `${metrics[index].taskCountLabel} ${metrics[index].taskCount} 条 · 最长 ${formatDuration(metrics[index].taskMaxMs)} · 样本累计 ${formatDuration(metrics[index].taskTotalMs)}`}`,
-        ];
-        lines.forEach((text) => { const line = document.createElement("div"); line.textContent = text; card.appendChild(line); });
-        return card;
-      });
-      const deltaMs = metrics[1].totalMs - metrics[0].totalMs;
-      const deltaPercent = metrics[0].totalMs ? (deltaMs / metrics[0].totalMs) * 100 : null;
-      const delta = document.createElement("div");
-      delta.className = "pc-compare-delta";
-      delta.textContent = `总耗时变化：${deltaMs > 0 ? "增加" : deltaMs < 0 ? "减少" : "无变化"} ${formatDuration(Math.abs(deltaMs))}${deltaPercent === null ? "" : `（${deltaPercent > 0 ? "+" : ""}${deltaPercent.toFixed(1)}%）`}`;
-      const grid = document.createElement("div");
-      grid.className = "pc-compare-cards";
-      grid.append(...cards);
-      const note = document.createElement("p");
-      note.textContent = before.type === "主动定向检测"
-        ? "定向检测的总耗时是录制时长，不能据此判断操作变快；请保持操作、档位与录制时长一致，结合长任务和慢监听对照。操作名称由本次对比填写，不证明历史记录执行了同一操作。"
-        : "仅比较这两份独立记录；设备负载、缓存和聊天状态也会影响耗时，单次差异不代表已经确认优化原因。";
-      elements.compareResult.append(grid, delta, note);
-      elements.compareResult.hidden = false;
-    }
     function renderRecords() {
       const list = elements.recordList;
       if (elements.recordsPageTab) {
@@ -4367,7 +4234,6 @@
       }
       if (!list) return;
       if (elements.recordCountBadge) elements.recordCountBadge.textContent = `${state.records.length} 条`;
-      renderCompareOptions();
       if (!state.records.length) {
         list.innerHTML = '<div class="mv-record-empty">每次定向检测、开机检测、打开聊天和静态扫描都会单独保存一份报告。</div>';
         return;
@@ -5284,10 +5150,6 @@
     elements.copyButton.addEventListener("click", copyReport);
     elements.shareReportButton?.addEventListener("click", () => void shareCurrentReport());
     elements.shareBundleButton?.addEventListener("click", () => void shareBundleZip());
-    elements.compareRecordsButton?.addEventListener("click", renderRecordComparison);
-    [elements.compareBeforeSelect, elements.compareAfterSelect, elements.compareOperationName].forEach((el) => el?.addEventListener("input", () => {
-      elements.compareResult.hidden = true;
-    }));
     document.addEventListener("click", onCardPick, true);
     document.addEventListener("visibilitychange", onVisibilityChange);
     window.addEventListener("pagehide", onPageHide);
