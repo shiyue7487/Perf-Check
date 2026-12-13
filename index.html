@@ -345,6 +345,10 @@
     .pc-ext-issue.error { color: var(--mv-bad); }
     .pc-ext-issue.warn { color: var(--mv-warn); }
     .pc-ext-issue.ok { color: var(--mv-good); }
+    .pc-ext-other-issues, .pc-ext-help { margin-top: 8px; color: var(--mv-muted); font-size: 10px; }
+    .pc-ext-other-issues summary, .pc-ext-help summary { color: var(--mv-faint); cursor: pointer; }
+    .pc-ext-other-issues[hidden] { display: none !important; }
+    .pc-ext-help p { margin: 7px 0 0; }
     .pc-ext-preview { margin-top: 12px; padding: 11px 12px; border-radius: 12px; color: var(--mv-muted); background: var(--mv-soft); font-size: 10px; line-height: 1.7; }
     .pc-ext-preview ol { margin: 7px 0 0; padding-left: 20px; }
     .pc-ext-preview li { padding: 3px 0; }
@@ -353,6 +357,19 @@
     .pc-ext-actions { display: flex; gap: 8px; margin-top: 12px; }
     .pc-ext-actions > button { flex: 1; }
 
+    .pc-compare { margin: 0 0 10px; border: 1px solid var(--mv-line); border-radius: 12px; color: var(--mv-muted); background: var(--mv-soft); font-size: 11px; }
+    .pc-compare > summary { padding: 10px 12px; color: var(--mv-accent); font-weight: 600; cursor: pointer; }
+    .pc-compare-panel { display: grid; gap: 8px; padding: 0 12px 12px; }
+    .pc-compare-panel p { margin: 0; color: var(--mv-faint); font-size: 10px; line-height: 1.5; }
+    .pc-compare-panel label { display: grid; gap: 4px; font-size: 10px; }
+    .pc-compare-panel select, .pc-compare-panel input { width: 100%; min-width: 0; min-height: 36px; padding: 0 9px; border: 1px solid var(--mv-line); border-radius: 9px; color: var(--mv-text); background: var(--mv-panel); }
+    .pc-compare-result { display: grid; gap: 8px; }
+    .pc-compare-result[hidden] { display: none !important; }
+    .pc-compare-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .pc-compare-card { min-width: 0; padding: 9px; border: 1px solid var(--mv-line); border-radius: 10px; background: var(--mv-panel); }
+    .pc-compare-card strong { display: block; margin-bottom: 5px; color: var(--mv-accent); }
+    .pc-compare-card div { margin-top: 4px; overflow-wrap: anywhere; font-size: 10px; line-height: 1.45; }
+    .pc-compare-delta { color: var(--mv-muted); font-size: 10px; }
     .mv-records { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
     .mv-record { padding: 10px 11px; border: 1px solid var(--mv-line); border-radius: 12px; background: var(--mv-soft); }
     .mv-record-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
@@ -445,7 +462,7 @@
             <div class="pc-daily-bar" id="dailyBar">
               <div class="pc-daily-bar-main">
                 <span class="pc-daily-dot running" id="dailyDot" aria-hidden="true"></span>
-                <span class="pc-daily-bar-text">日常监听 <strong id="dailyStatusText">运行中</strong> · 已监听 <span id="dailyUptime">—</span> · 异常 <span id="dailyAnomalies">0</span></span>
+                <span class="pc-daily-bar-text">日常监听 <strong id="dailyStatusText">运行中</strong> · 已监听 <span id="dailyUptime">—</span> · 近况卡顿 <span id="dailyAnomalies">0</span></span>
               </div>
               <button class="pc-daily-view-btn" id="dailyViewButton" type="button">查看</button>
             </div>
@@ -535,6 +552,7 @@
                 <div class="pc-subhead" style="margin-top: 12px;">日常监听详情与控制</div>
                 <div class="mv-row"><span>高频脚本 / 酒馆事件</span><span id="dailyHighFreq">暂无</span></div>
                 <div class="mv-row"><span>报错 / 布局 / 自身开销</span><span><span id="dailyErrors">0 错 · CLS 0</span> · <span id="dailyOverhead">—</span></span></div>
+                <div class="mv-row"><span>最严重卡顿事件</span><span id="dailyIncidentSummary">暂无</span></div>
                 <div class="pc-daily-sub">
                   <button class="mv-secondary" id="dailyToggleButton" type="button">暂停监听</button>
                   <button class="mv-secondary" id="dailySaveButton" type="button">保存快照</button>
@@ -549,6 +567,17 @@
             <button class="mv-primary mv-full pc-zip-hero-btn" id="shareBundleButton" type="button">📦 打包分享全部 (ZIP)</button>
             <p class="mv-button-note" style="margin: 6px 2px 12px;">手机端优先调用系统分享发送完整 ZIP 诊断包；不支持时自动下载 .zip 文件。</p>
 
+            <details class="pc-compare" id="recordCompareDetails">
+              <summary>复测前后对比</summary>
+              <div class="pc-compare-panel">
+                <p>选择两次同类检测，分别显示原始时间和聊天名，不合并记录。定向检测请填写两次都执行的同一操作名称。</p>
+                <label>基准记录<select id="compareBeforeSelect"></select></label>
+                <label>复测记录<select id="compareAfterSelect"></select></label>
+                <label>操作名称（定向检测必填）<input id="compareOperationName" type="text" maxlength="80" placeholder="例如：快速滚动长聊天" /></label>
+                <button class="mv-secondary mv-full" id="compareRecordsButton" type="button">对比两次检测</button>
+                <div class="pc-compare-result" id="compareResult" hidden></div>
+              </div>
+            </details>
             <section class="mv-card">
               <div class="mv-card-head"><h2>检测记录</h2><span class="mv-badge" id="recordCountBadge">0 条</span></div>
               <div class="mv-records" id="recordList"><div class="mv-record-empty">每次定向检测、开机检测、打开聊天和静态扫描都会单独保存一份报告。</div></div>
@@ -575,6 +604,7 @@
               <button class="pc-ext-chip active" type="button" data-ext-filter="all">全部</button>
               <button class="pc-ext-chip" type="button" data-ext-filter="enabled">已启用</button>
               <button class="pc-ext-chip" type="button" data-ext-filter="disabled">已停用</button>
+              <button class="pc-ext-chip" type="button" data-ext-filter="external">外部扩展</button>
               <button class="pc-ext-chip" type="button" data-ext-filter="deps">有依赖</button>
               <button class="pc-ext-chip" type="button" data-ext-filter="issues">有问题</button>
             </div>
@@ -582,16 +612,23 @@
             <section class="mv-card">
               <div class="mv-card-head"><h2>酒馆排序清单</h2><span class="mv-badge" id="extListBadge">—</span></div>
               <div class="pc-ext-list" id="extList"><div class="pc-ext-empty">打开此页后读取扩展清单。</div></div>
-              <p class="mv-button-note">序号按酒馆规则排序；点名称展开详情。停用的扩展显示为淡色。</p>
+              <p class="mv-button-note">序号按酒馆比较规则模拟；点名称展开详情。停用的扩展显示为淡色。</p>
             </section>
 
             <section class="mv-card">
               <div class="mv-card-head"><h2>依赖与顺序检查</h2><span class="mv-badge" id="extIssueBadge">未检查</span></div>
               <div id="extIssues"><div class="pc-ext-empty">读取清单后自动检查。</div></div>
+              <details class="pc-ext-other-issues" id="extOtherIssuesDetails" hidden>
+                <summary id="extOtherIssuesSummary">其他检查</summary>
+                <div id="extOtherIssues"></div>
+              </details>
               <div class="pc-ext-preview" id="extPreview" hidden></div>
             </section>
 
-            <p class="mv-button-note">requires 指 Extras 模块；dependencies 指其他扩展。顺序冲突只说明加载先后与声明不一致，不代表该扩展造成卡顿。建议顺序仅供手动调整参考。</p>
+            <details class="pc-ext-help">
+              <summary>检查范围与规则</summary>
+              <p class="mv-button-note">这里根据扩展清单检查依赖和顺序，不代表扩展运行成功或造成卡顿。`dependencies` 指其他扩展，`requires` 指 Extras 模块。顺序建议仅供手动参考，不会自动改动设置。</p>
+            </details>
           </div>
         </main>
       </section>
@@ -748,6 +785,8 @@
       reportLayer: byId("reportLayer"), reportPreview: byId("reportPreview"), closeReportButton: byId("closeReportButton"), copyButton: byId("copyButton"),
       shareReportButton: byId("shareReportButton"), exportJsonButton: byId("exportJsonButton"),
       reportStamp: byId("reportStamp"), recordList: byId("recordList"), recordCountBadge: byId("recordCountBadge"),
+      compareBeforeSelect: byId("compareBeforeSelect"), compareAfterSelect: byId("compareAfterSelect"),
+      compareOperationName: byId("compareOperationName"), compareRecordsButton: byId("compareRecordsButton"), compareResult: byId("compareResult"),
       startupTestButton: byId("startupTestButton"),
       p95Detail: byId("p95Detail"), maxFrameDetail: byId("maxFrameDetail"), blockingDetail: byId("blockingDetail"),
       maxTaskDetail: byId("maxTaskDetail"), slowFrameDetail: byId("slowFrameDetail"), durationDetail: byId("durationDetail"), adviceList: byId("adviceList"),
@@ -760,7 +799,7 @@
       optTraceLowLevel: byId("optTraceLowLevel"),
       dailyBar: byId("dailyBar"), dailyDot: byId("dailyDot"), dailyStatusText: byId("dailyStatusText"),
       dailyUptime: byId("dailyUptime"), dailyAnomalies: byId("dailyAnomalies"),
-      dailyHighFreq: byId("dailyHighFreq"), dailyErrors: byId("dailyErrors"), dailyOverhead: byId("dailyOverhead"),
+      dailyHighFreq: byId("dailyHighFreq"), dailyErrors: byId("dailyErrors"), dailyOverhead: byId("dailyOverhead"), dailyIncidentSummary: byId("dailyIncidentSummary"),
       dailyViewButton: byId("dailyViewButton"), dailyCopyButton: byId("dailyCopyButton"),
       dailyToggleButton: byId("dailyToggleButton"), dailySaveButton: byId("dailySaveButton"), dailyClearButton: byId("dailyClearButton"),
       staticInfo: byId("staticInfo"), staticScanButton: byId("staticScanButton"),
@@ -769,7 +808,7 @@
     const state = {
       running: false, finalizing: false, manualMode: true, modePreset: "extreme",
       duration: 0, elapsed: 0, testStartPerf: 0, sessionId: "",
-      preBuffer: null, storageDiag: null,
+      preBuffer: null, storageDiag: null, testContext: null,
       lastFrame: null, lastPaint: 0, lastLagTick: 0,
       frames: [], longTasks: [], delays: [], rafId: 0, lagTimer: 0, observer: null, report: null,
       deepOptions: { events: true, dom: true, fetch: true, timers: true, lowLevel: true },
@@ -885,9 +924,11 @@
     }
     function getBrowser() {
       const ua = navigator.userAgent;
+      const chromeVersion = ua.match(/Chrome\/([\d.]+)/)?.[1]?.split(".")[0];
       if (/Edg\/([\d.]+)/.test(ua)) return `Edge ${ua.match(/Edg\/([\d.]+)/)[1].split(".")[0]}`;
       if (/Firefox\/([\d.]+)/.test(ua)) return `Firefox ${ua.match(/Firefox\/([\d.]+)/)[1].split(".")[0]}`;
-      if (/Chrome\/([\d.]+)/.test(ua)) return `Chrome ${ua.match(/Chrome\/([\d.]+)/)[1].split(".")[0]}`;
+      if (/Android/i.test(ua) && /;\s*wv\)/i.test(ua)) return `Android WebView${chromeVersion ? ` · Chromium ${chromeVersion}` : ""}`;
+      if (chromeVersion) return `Chrome ${chromeVersion}`;
       if (/Safari\//.test(ua)) return "Safari";
       return "未知浏览器";
     }
@@ -900,6 +941,12 @@
       if (!values.length) return 0;
       const sorted = [...values].sort((a, b) => a - b);
       return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * ratio))];
+    }
+    function getComparisonChatContext() {
+      try {
+        const context = globalThis.SillyTavern?.getContext?.();
+        return { name: String(context?.name2 || ""), chatId: String(context?.chatId || "") };
+      } catch { return { name: "", chatId: "" }; }
     }
     function getChatSignature() {
       const chat = document.getElementById("chat");
@@ -1408,6 +1455,7 @@
       state.duration = durVal;
       state.elapsed = 0; state.testStartPerf = performance.now();
       state.sessionId = `pc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      state.testContext = getComparisonChatContext();
       const mon = getMonitor();
       // 保存开始前 15 秒的前置缓冲证据，防止“卡了才点开始”错过起因
       state.preBuffer = mon ? mon.getWindowSummary(Math.max(0, state.testStartPerf - 15000), state.testStartPerf) : null;
@@ -2019,6 +2067,7 @@
         storageDiag,
         completeness,
         completenessScore: computeCompletenessScore(completeness),
+        chatContext: state.testContext || getComparisonChatContext(),
         browser: getBrowser(),
         createdAt: new Date().toLocaleString("zh-CN"),
       };
@@ -2700,17 +2749,64 @@
       toast(`静态扫描完成：共扫描 ${verified.length} 个脚本与 ${regex.total} 条正则`);
       openReport(rec);
     }
+    function buildDailyIncidentSummary(sum, includeProtectedTop = false) {
+      const events = [];
+      const seenLoafs = new Set();
+      [...(sum.loafs || []), ...(includeProtectedTop ? (sum.topLoafs || []) : [])].forEach((item) => {
+        const key = `${item.startTime}:${item.duration}`;
+        if (seenLoafs.has(key)) return;
+        seenLoafs.add(key);
+        events.push({ type: "loaf", label: "长帧", start: Number(item.startTime || 0), duration: Number(item.duration || 0), impact: Number(item.blockingDuration || item.duration || 0), item });
+      });
+      (sum.longTasks || []).forEach((item) => events.push({ type: "longTask", label: "长任务", start: Number(item.startTime || 0), duration: Number(item.duration || 0), impact: Number(item.duration || 0), item }));
+      (sum.interactions || []).forEach((item) => events.push({ type: "interaction", label: "慢交互", start: Number(item.startTime || 0), duration: Number(item.duration || 0), impact: Number(item.duration || 0), item }));
+      events.sort((a, b) => a.start - b.start);
+      const incidents = [];
+      events.forEach((event) => {
+        const end = event.start + event.duration;
+        let incident = incidents[incidents.length - 1];
+        if (!incident || event.start > incident.end + 80) {
+          incident = { start: event.start, end, events: [], impact: 0 };
+          incidents.push(incident);
+        }
+        incident.start = Math.min(incident.start, event.start);
+        incident.end = Math.max(incident.end, end);
+        incident.impact = Math.max(incident.impact, event.impact);
+        incident.events.push(event);
+      });
+      return incidents.map((incident) => {
+        const types = [...new Set(incident.events.map((event) => event.label))];
+        const counts = Object.fromEntries(["长任务", "长帧", "慢交互"].map((label) => [label, incident.events.filter((event) => event.label === label).length]));
+        const loaf = incident.events.filter((event) => event.type === "loaf").sort((a, b) => b.impact - a.impact)[0]?.item;
+        const source = loaf?.scripts?.slice().sort((a, b) => b.duration - a.duration)[0];
+        return {
+          ...incident, types, counts,
+          time: loaf?.at || incident.events.find((event) => event.item?.at)?.item.at || null,
+          source: source ? friendlySourceForUser(source.shortPath || source.url, source.categoryLabel) : "",
+        };
+      }).sort((a, b) => b.impact - a.impact || b.end - a.end);
+    }
+
     function updateDailyUI() {
       const mon = getMonitor();
       if (!mon) return;
       const sum = mon.getSummary();
       const t = sum.totals || {};
-      const abnTotal = (t.loafs ?? sum.loafs.length) + (t.longTasks ?? sum.longTasks.length) + (t.interactions ?? sum.interactions.length);
+      const incidents = buildDailyIncidentSummary(sum);
+      const topIncidents = buildDailyIncidentSummary(sum, true);
       if (elements.dailyBar) elements.dailyBar.classList.toggle("paused", !sum.enabled);
       if (elements.dailyDot) elements.dailyDot.classList.toggle("running", Boolean(sum.enabled));
       if (elements.dailyStatusText) elements.dailyStatusText.textContent = sum.enabled ? "运行中" : "已暂停";
       if (elements.dailyUptime) elements.dailyUptime.textContent = formatUptimeShort(sum.uptimeMs);
-      if (elements.dailyAnomalies) elements.dailyAnomalies.textContent = String(abnTotal);
+      if (elements.dailyAnomalies) {
+        elements.dailyAnomalies.textContent = String(incidents.length);
+        elements.dailyAnomalies.title = "近况数字按当前保留的时间重叠事件合并，长任务、长帧和慢交互不会重复计数。";
+      }
+      if (elements.dailyIncidentSummary) {
+        const top = topIncidents.slice(0, 3).map((incident, index) => `#${index + 1} ${formatDuration(incident.impact)}（${incident.types.join("+")}）${incident.source ? ` · ${incident.source}` : ""}`);
+        elements.dailyIncidentSummary.textContent = top.length ? top.join("；") : "暂无";
+        elements.dailyIncidentSummary.title = "同一时间段内重叠的长任务、长帧和慢交互已合并；计数基于当前保留的监控明细。";
+      }
       if (elements.dailyToggleButton) elements.dailyToggleButton.textContent = sum.enabled ? "暂停监听" : "开启监听";
       const topScript = sum.scriptRank[0];
       const topEv = sum.eventRank[0];
@@ -2758,6 +2854,14 @@
         `· 画面突然错位跳动：真实累计 ${t.layoutShifts ?? sum.layoutShifts.length} 次（累计偏移 CLS ${sum.clsTotal}）`,
         `· 网页报错或资源加载失败：真实累计 ${t.errors ?? sum.errors.length} 次（归并后共 ${errGroups.length} 种不同错误）`,
       ];
+      const incidents = buildDailyIncidentSummary(sum, true);
+      lines.push("", `保留样本中最严重的独立卡顿事件（合并后 ${incidents.length} 个；长任务、长帧和慢交互按时间重叠归并，不把指标数相加）`);
+      if (!incidents.length) lines.push("当前保留样本中没有可归并的卡顿事件。");
+      incidents.slice(0, 5).forEach((incident, index) => {
+        const at = incident.time ? new Date(incident.time).toLocaleString("zh-CN") : `performance.now ${Math.round(incident.start)}ms`;
+        const indicators = Object.entries(incident.counts).filter(([, count]) => count).map(([label, count]) => `${label} ${count}项`).join("、");
+        lines.push(`${index + 1}. ${at} · 峰值 ${formatDuration(incident.impact)} · ${indicators}${incident.source ? ` · 来源线索：${incident.source}` : ""}`);
+      });
 
       lines.push("", "二、扩展卡顿总账排行（按前端原样名称合并统计）");
       if (!extTotals.length) lines.push("暂未捕获到明确来源的卡顿。");
@@ -2822,6 +2926,14 @@
         `一、采集完整度评分（${compScore}%）与真实计数/截断统计`,
         `真实累计：LoAF=${t.loafs ?? sum.loafs.length}(保留${sum.loafs.length}/丢弃${t.droppedLoafs || 0}, 无法归因=${sum.unattributedLoafCount}次/${sum.unattributedLoafMs}ms) | LongTasks=${t.longTasks ?? sum.longTasks.length}(保留${sum.longTasks.length}/丢弃${t.droppedLongTasks || 0}) | EventTiming=${t.interactions ?? sum.interactions.length}(保留${sum.interactions.length}/丢弃${t.droppedInteractions || 0}) | LayoutShift=${t.layoutShifts ?? sum.layoutShifts.length}(CLS=${sum.clsTotal}) | Errors=${t.errors ?? sum.errors.length}(归并${errGroups.length}类/丢弃${t.droppedErrors || 0})`,
       ];
+      const incidents = buildDailyIncidentSummary(sum, true);
+      lines.push("", `独立卡顿事件 Top 5（当前保留样本共 ${incidents.length} 个事件；重叠指标合并，不累加重复时长）`);
+      if (!incidents.length) lines.push("当前保留样本中没有可归并的卡顿事件。");
+      incidents.slice(0, 5).forEach((incident, index) => {
+        const at = incident.time ? new Date(incident.time).toISOString() : `perf=${Math.round(incident.start)}ms`;
+        const indicators = Object.entries(incident.counts).filter(([, count]) => count).map(([label, count]) => `${label}=${count}`).join(",");
+        lines.push(`  #${index + 1} ${at} | peak=${incident.impact}ms | span=${Math.round(incident.end - incident.start)}ms | ${indicators}${incident.source ? ` | sourceHint=${incident.source}` : ""}`);
+      });
       completeness.forEach((c) => lines.push(`  · ${c.item}：${c.status}`));
 
       lines.push("", "二、两层卡顿来源排行（第一层：扩展总账；第二层：具体文件与函数明细）");
@@ -4041,6 +4153,7 @@
         lowLevel: lowLevelSnap,
         context,
         windowSummary,
+        capabilities: mon?.capabilities || null,
         createdAt: new Date().toLocaleString("zh-CN"),
       };
 
@@ -4087,6 +4200,122 @@
       if (!record) return currentReportText();
       return record.text || record.aiText || record.userText || "";
     }
+    function isComparableRecord(record) {
+      return ["打开聊天", "启动检测", "主动定向检测"].includes(record?.type) && Boolean(record.data);
+    }
+    function recordCompareLabel(record) {
+      const chatName = record.type === "打开聊天"
+        ? (record.data?.name || "当前聊天")
+        : record.type === "主动定向检测" ? (record.data?.chatContext?.name || "") : "";
+      const scenario = chatName ? ` · ${chatName}` : "";
+      return `${record.type} · ${record.createdAt || "时间未知"}${scenario}`;
+    }
+    function renderCompareOptions() {
+      const records = state.records.filter(isComparableRecord);
+      [elements.compareBeforeSelect, elements.compareAfterSelect].forEach((select) => {
+        const previous = select.value;
+        select.replaceChildren();
+        const placeholder = document.createElement("option");
+        placeholder.value = "";
+        placeholder.textContent = "选择一条记录";
+        select.appendChild(placeholder);
+        records.forEach((record) => {
+          const option = document.createElement("option");
+          option.value = record.id;
+          option.textContent = recordCompareLabel(record);
+          select.appendChild(option);
+        });
+        if (records.some((record) => record.id === previous)) select.value = previous;
+      });
+      elements.compareRecordsButton.disabled = records.length < 2;
+    }
+    function getComparisonMetrics(record) {
+      const data = record.data || {};
+      let totalMs = 0;
+      let slowListener = null;
+      let slowListeners = [];
+      let longTasks = [];
+      let taskCount = 0;
+      let taskCountLabel = "样本";
+      let testConfig = "";
+      let longTasksSupported = null;
+      let taskTotalMs = 0;
+      let taskMaxMs = 0;
+      if (record.type === "打开聊天") {
+        totalMs = Number(data.duration || 0);
+        slowListeners = data.slowListeners || [];
+        longTasks = data.windowSummary?.longTasks || data.longTasks || [];
+        longTasksSupported = data.capabilities?.longTask ?? null;
+      } else if (record.type === "启动检测") {
+        totalMs = Number(data.startupMs || 0);
+        slowListeners = data.slowListeners || [];
+        longTasks = data.longTasks || [];
+        longTasksSupported = data.capabilities?.longTask ?? null;
+      } else {
+        totalMs = Number(data.elapsed || 0);
+        slowListeners = data.deepSummary?.slowListeners || [];
+        longTasks = data.windowSummary?.longTasks || [];
+        longTasksSupported = data.completeness?.find((item) => item.item.includes("LongTasks"))?.ok ?? null;
+        testConfig = `${getPresetLabel(data.modePreset)} · ${data.manualMode ? "手动起止" : `定时 ${Number(data.duration || 0) / 1000} 秒`}`;
+      }
+      slowListener = slowListeners.slice().sort((a, b) => Number(b.totalMs ?? b.syncMs ?? 0) - Number(a.totalMs ?? a.syncMs ?? 0))[0] || null;
+      taskCount = Number.isFinite(data.taskCount) ? data.taskCount : longTasks.length;
+      taskCountLabel = Number.isFinite(data.taskCount) ? "累计" : record.type === "启动检测" ? "采样（最多120条）" : "记录样本";
+      taskTotalMs = Number.isFinite(data.totalBlocking) ? data.totalBlocking : longTasks.reduce((sum, task) => sum + Number(task.duration || 0), 0);
+      taskMaxMs = Number.isFinite(data.maxTask) ? data.maxTask : longTasks.reduce((max, task) => Math.max(max, Number(task.duration || 0)), 0);
+      const listenerName = slowListener?.friendlyName || slowListener?.name || slowListener?.sourcePath || "未捕获到慢监听";
+      const listenerTotalMs = Number(slowListener?.totalMs ?? slowListener?.syncMs ?? 0);
+      return { totalMs, testConfig, slowListener: listenerName, listenerTotalMs, taskCount, taskCountLabel, longTasksSupported, taskTotalMs, taskMaxMs };
+    }
+    function renderRecordComparison() {
+      const before = state.records.find((record) => record.id === elements.compareBeforeSelect.value);
+      const after = state.records.find((record) => record.id === elements.compareAfterSelect.value);
+      elements.compareResult.replaceChildren();
+      elements.compareResult.hidden = true;
+      if (!before || !after) { toast("请选择两条记录"); return; }
+      if (before.id === after.id || before.type !== after.type) { toast("请选择两条不同的同类检测记录"); return; }
+      if (before.type === "打开聊天" && String(before.data?.name || "").trim() !== String(after.data?.name || "").trim()) {
+        toast("打开聊天只能比较同名聊天的两次记录"); return;
+      }
+      const operationName = elements.compareOperationName.value.trim();
+      if (before.type === "主动定向检测" && !operationName) { toast("请填写两次都执行的同一操作名称"); return; }
+      const metrics = [getComparisonMetrics(before), getComparisonMetrics(after)];
+      const operation = before.type === "打开聊天" ? `聊天：${before.data?.name || "当前聊天"}`
+        : before.type === "启动检测" ? "操作：酒馆启动"
+          : `操作：${operationName}`;
+      const cards = [before, after].map((record, index) => {
+        const card = document.createElement("section");
+        card.className = "pc-compare-card";
+        const heading = document.createElement("strong");
+        heading.textContent = index === 0 ? "基准" : "复测";
+        card.append(heading);
+        const lines = [
+          `时间：${record.createdAt || "未知"}`,
+          operation,
+          `聊天：${record.type === "打开聊天" ? (record.data?.name || "未记录") : record.type === "启动检测" ? "无（酒馆启动）" : (record.data?.chatContext?.name || "该记录未采集聊天名称")}`,
+          ...(metrics[index].testConfig ? [`检测配置：${metrics[index].testConfig}`] : []),
+          `总耗时${record.type === "主动定向检测" ? "（录制时长）" : ""}：${formatDuration(metrics[index].totalMs)}`,
+          `最慢监听：${metrics[index].slowListener}${metrics[index].listenerTotalMs ? ` · ${formatDuration(metrics[index].listenerTotalMs)}` : ""}`,
+          `长任务：${metrics[index].longTasksSupported === false ? "该次浏览器不支持" : `${metrics[index].taskCountLabel} ${metrics[index].taskCount} 条 · 最长 ${formatDuration(metrics[index].taskMaxMs)} · 样本累计 ${formatDuration(metrics[index].taskTotalMs)}`}`,
+        ];
+        lines.forEach((text) => { const line = document.createElement("div"); line.textContent = text; card.appendChild(line); });
+        return card;
+      });
+      const deltaMs = metrics[1].totalMs - metrics[0].totalMs;
+      const deltaPercent = metrics[0].totalMs ? (deltaMs / metrics[0].totalMs) * 100 : null;
+      const delta = document.createElement("div");
+      delta.className = "pc-compare-delta";
+      delta.textContent = `总耗时变化：${deltaMs > 0 ? "增加" : deltaMs < 0 ? "减少" : "无变化"} ${formatDuration(Math.abs(deltaMs))}${deltaPercent === null ? "" : `（${deltaPercent > 0 ? "+" : ""}${deltaPercent.toFixed(1)}%）`}`;
+      const grid = document.createElement("div");
+      grid.className = "pc-compare-cards";
+      grid.append(...cards);
+      const note = document.createElement("p");
+      note.textContent = before.type === "主动定向检测"
+        ? "定向检测的总耗时是录制时长，不能据此判断操作变快；请保持操作、档位与录制时长一致，结合长任务和慢监听对照。操作名称由本次对比填写，不证明历史记录执行了同一操作。"
+        : "仅比较这两份独立记录；设备负载、缓存和聊天状态也会影响耗时，单次差异不代表已经确认优化原因。";
+      elements.compareResult.append(grid, delta, note);
+      elements.compareResult.hidden = false;
+    }
     function renderRecords() {
       const list = elements.recordList;
       if (elements.recordsPageTab) {
@@ -4094,6 +4323,7 @@
       }
       if (!list) return;
       if (elements.recordCountBadge) elements.recordCountBadge.textContent = `${state.records.length} 条`;
+      renderCompareOptions();
       if (!state.records.length) {
         list.innerHTML = '<div class="mv-record-empty">每次定向检测、开机检测、打开聊天和静态扫描都会单独保存一份报告。</div>';
         return;
@@ -4321,7 +4551,7 @@
       const packet = {
         manifest: {
           tool: "Perf-Check (SillyTavern Deep Trace Profiler)",
-          version: "1.0.0-dev.16",
+          version: "1.0.0-dev.17",
           exportedAt: new Date().toISOString(),
           reportType: rec?.type || "检测报告",
         },
@@ -4475,7 +4705,7 @@
 
       files["overview.json"] = {
         tool: "Perf-Check",
-        version: "1.0.0-dev.16",
+        version: "1.0.0-dev.17",
         exportedAt: new Date().toISOString(),
         environment: {
           browser: getBrowser(),
@@ -4543,7 +4773,9 @@
       stateBadge: extById("extStateBadge"), counts: extById("extCounts"), sourceNote: extById("extSourceNote"),
       refreshButton: extById("extRefreshButton"), exportButton: extById("extExportButton"),
       search: extById("extSearch"), filters: extById("extFilters"), list: extById("extList"), listBadge: extById("extListBadge"),
-      issueBadge: extById("extIssueBadge"), issues: extById("extIssues"), preview: extById("extPreview"),
+      issueBadge: extById("extIssueBadge"), issues: extById("extIssues"),
+      otherIssuesDetails: extById("extOtherIssuesDetails"), otherIssuesSummary: extById("extOtherIssuesSummary"), otherIssues: extById("extOtherIssues"),
+      preview: extById("extPreview"),
     };
     const extensionState = {
       api: null, entries: [], issues: [], suggestedOrder: [], expanded: new Set(),
@@ -4564,11 +4796,14 @@
     }
     function extensionOrder(item) {
       const value = Number.parseInt(item.manifest?.loading_order);
-      return Number.isFinite(value) ? value : 0;
+      return Number.isFinite(value) ? value : null;
     }
     function compareExtensions(a, b) {
-      return extensionOrder(a) - extensionOrder(b)
-        || String(a.manifest?.display_name || a.key).localeCompare(String(b.manifest?.display_name || b.key));
+      return (Number.parseInt(a.manifest?.loading_order) - Number.parseInt(b.manifest?.loading_order))
+        || String(a.manifest?.display_name).localeCompare(String(b.manifest?.display_name));
+    }
+    function isPriorityExtensionIssue(issue) {
+      return ["missing-dependency", "disabled-dependency", "order-conflict", "cycle"].includes(issue.type);
     }
     function makeExtensionTag(text, className = "") {
       const tag = document.createElement("span");
@@ -4595,8 +4830,9 @@
       const visible = extensionState.entries.filter((item) => {
         if (extensionState.filter === "enabled" && !item.enabled) return false;
         if (extensionState.filter === "disabled" && item.enabled) return false;
+        if (extensionState.filter === "external" && item.type === "system") return false;
         if (extensionState.filter === "deps" && !item.dependencies.length && !item.requires.length) return false;
-        if (extensionState.filter === "issues" && !extensionState.issues.some((issue) => issue.key === item.key)) return false;
+        if (extensionState.filter === "issues" && !extensionState.issues.some((issue) => issue.key === item.key && isPriorityExtensionIssue(issue))) return false;
         if (!query) return true;
         return `${item.name} ${item.dir} ${item.author} ${item.key}`.toLowerCase().includes(query);
       });
@@ -4616,7 +4852,7 @@
         const position = document.createElement("span");
         position.className = "pc-ext-position";
         position.textContent = String(item.position).padStart(2, "0");
-        position.title = "按酒馆规则模拟的排序位置";
+        position.title = "按酒馆源码比较器模拟的位置；未设置时按显示名称回退，少数混合清单顺序可能受排序实现影响";
 
         const copy = document.createElement("button");
         copy.type = "button";
@@ -4636,7 +4872,7 @@
         const order = document.createElement("span");
         order.className = "pc-ext-order";
         const rawOrder = Number.parseInt(item.manifest?.loading_order);
-        order.textContent = Number.isFinite(rawOrder) ? `加载顺序 ${rawOrder}` : "加载顺序 0（未设置）";
+        order.textContent = Number.isFinite(rawOrder) ? `加载顺序 ${rawOrder}` : "加载顺序未设置";
         meta.appendChild(order);
         if (item.dependencies.length) {
           const dependencies = document.createElement("span");
@@ -4660,6 +4896,14 @@
         });
         main.append(position, copy);
         row.appendChild(main);
+        if (extensionState.filter === "issues") {
+          itemIssues.filter(isPriorityExtensionIssue).forEach((issue) => {
+            const reason = document.createElement("div");
+            reason.className = `pc-ext-issue ${issue.level}`;
+            reason.textContent = issue.message;
+            row.appendChild(reason);
+          });
+        }
 
         if (extensionState.expanded.has(item.key)) {
           const detail = document.createElement("div");
@@ -4680,7 +4924,7 @@
           const rows = [
             ["内部名称", item.key], ["目录", item.dir], ["类型", extensionTypeLabel(item.type)],
             ["版本", item.version || "未知"], ["作者", item.author || "未知"],
-            ["加载顺序", Number.isFinite(Number.parseInt(rawLoadingOrder)) ? rawLoadingOrder : "未设置（按 0 排序）"],
+            ["加载顺序", Number.isFinite(Number.parseInt(rawLoadingOrder)) ? rawLoadingOrder : "未设置（酒馆排序比较时退回名称）"],
           ];
           if (item.dependencies.length) rows.push(["扩展依赖", item.dependencies.map((key) => namesByKey.get(key) || key).join("、")]);
           if (item.requires.length) rows.push(["模块要求", item.requires.join("、")]);
@@ -4724,7 +4968,8 @@
 
     function analyzeExtensions() {
       const entries = extensionState.entries;
-      const sorted = [...entries].sort(compareExtensions);
+      // 清单已从酒馆发现顺序按源码比较器排过一次；缺失值可能使重复排序改变结果。
+      const sorted = entries.slice();
       const byKey = new Map(entries.map((item) => [item.key, item]));
       const positions = new Map(sorted.map((item, index) => [item.key, index]));
       const availableModules = new Set(Array.isArray(extensionState.api?.modules) ? extensionState.api.modules : []);
@@ -4782,27 +5027,33 @@
 
     function renderExtensionAnalysis() {
       const issues = extensionState.issues;
-      const errors = issues.filter((issue) => issue.level === "error").length;
-      const warnings = issues.length - errors;
-      extElements.issueBadge.textContent = issues.length ? `${errors} 个错误 · ${warnings} 个提醒` : "未发现问题";
-      extElements.issueBadge.className = `mv-badge ${errors ? "bad" : warnings ? "warn" : "good"}`;
-      if (!issues.length) {
-        extElements.issues.replaceChildren();
-      } else {
-        extElements.issues.replaceChildren(...issues.map((issue) => {
-          const node = document.createElement("div");
-          node.className = `pc-ext-issue ${issue.level}`;
-          node.textContent = issue.message;
-          return node;
-        }));
-      }
+      const priorityIssues = issues.filter(isPriorityExtensionIssue);
+      const otherIssues = issues.filter((issue) => !isPriorityExtensionIssue(issue));
+      extElements.issueBadge.textContent = priorityIssues.length
+        ? `${priorityIssues.length} 个依赖 / 顺序问题`
+        : otherIssues.length ? `其他检查 ${otherIssues.length}` : "未发现问题";
+      extElements.issueBadge.className = `mv-badge ${priorityIssues.some((issue) => issue.level === "error") ? "bad" : priorityIssues.length || otherIssues.length ? "warn" : "good"}`;
+      extElements.issues.replaceChildren(...priorityIssues.map((issue) => {
+        const node = document.createElement("div");
+        node.className = `pc-ext-issue ${issue.level}`;
+        node.textContent = issue.message;
+        return node;
+      }));
+      extElements.otherIssuesDetails.hidden = !otherIssues.length;
+      extElements.otherIssuesSummary.textContent = `其他检查（${otherIssues.length}）`;
+      extElements.otherIssues.replaceChildren(...otherIssues.map((issue) => {
+        const node = document.createElement("div");
+        node.className = `pc-ext-issue ${issue.level}`;
+        node.textContent = issue.message;
+        return node;
+      }));
 
       const order = extensionState.suggestedOrder;
       extElements.preview.hidden = !order.length;
       extElements.preview.replaceChildren();
       if (!order.length) return;
       const byKey = new Map(extensionState.entries.map((item) => [item.key, item]));
-      const currentOrder = extensionState.entries.filter((item) => item.enabled && !item.manifestError).sort(compareExtensions).map((item) => item.key);
+      const currentOrder = extensionState.entries.filter((item) => item.enabled && !item.manifestError).map((item) => item.key);
       const moved = order.filter((key, index) => currentOrder[index] !== key).length;
       const intro = document.createElement("div");
       intro.textContent = `建议相对顺序：${moved} 个位置与当前不同。只需处理冲突项，不会自动写入或重编号。`;
@@ -4812,7 +5063,7 @@
         const li = document.createElement("li");
         li.textContent = item?.name || key;
         const current = document.createElement("span");
-        current.textContent = `（当前 loading_order：${item ? extensionOrder(item) ?? "未设置" : "未知"}）`;
+        current.textContent = `（当前 loading_order：${item ? (extensionOrder(item) ?? "未设置") : "未知"}）`;
         li.appendChild(current);
         list.appendChild(li);
       });
@@ -4980,6 +5231,10 @@
     elements.copyButton.addEventListener("click", copyReport);
     elements.shareReportButton?.addEventListener("click", () => void shareCurrentReport());
     elements.shareBundleButton?.addEventListener("click", () => void shareBundleZip());
+    elements.compareRecordsButton?.addEventListener("click", renderRecordComparison);
+    [elements.compareBeforeSelect, elements.compareAfterSelect, elements.compareOperationName].forEach((el) => el?.addEventListener("input", () => {
+      elements.compareResult.hidden = true;
+    }));
     document.addEventListener("click", onCardPick, true);
     document.addEventListener("visibilitychange", onVisibilityChange);
     window.addEventListener("pagehide", onPageHide);
