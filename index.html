@@ -67,8 +67,13 @@
       box-shadow: var(--mv-card-shadow);
     }
     #perf-check-root .pc-action-btn.primary {
+      border-color: var(--mv-line) !important;
+      background: var(--mv-card) !important;
+    }
+    #perf-check-root .pc-action-btn:active,
+    #perf-check-root .pc-action-btn.running {
       border-color: var(--mv-accent-line) !important;
-      background: color-mix(in srgb, var(--mv-accent-dark) 48%, var(--mv-card)) !important;
+      background: var(--mv-accent-dark) !important;
     }
     #perf-check-root[data-pc-theme="light"] .pc-page-tab:not(.active) {
       background: #ffffff !important;
@@ -90,7 +95,16 @@
       border-color: var(--mv-accent-line) !important;
     }
     #perf-check-root .pc-daily-report-btn {
+      border-color: var(--mv-line) !important;
+      background: var(--mv-soft) !important;
+      color: var(--mv-text) !important;
+    }
+    #perf-check-root .pc-daily-report-btn:hover,
+    #perf-check-root .pc-daily-report-btn:active,
+    #perf-check-root .pc-daily-view-btn:active {
       border-color: var(--mv-accent-line) !important;
+      background: var(--mv-accent-dark) !important;
+      color: var(--mv-accent) !important;
     }
     #perf-check-root .pc-page-tab.active {
       border-color: var(--mv-accent-line) !important;
