@@ -10,44 +10,40 @@
     #perf-check-root[data-pc-theme="dark"] {
       --mv-bg: #11131a;
       --mv-panel: #161822;
+      --mv-appbar: #191c28;
       --mv-card: #1f2230;
-      --mv-soft: #282c3d;
-      --mv-line: rgba(255, 255, 255, 0.10);
-      --mv-text: #f1f3f9;
-      --mv-muted: #a6adc0;
+      --mv-soft: #272b3b;
+      --mv-line: rgba(255, 255, 255, 0.09);
+      --mv-text: #eef0f7;
+      --mv-muted: #a4abc0;
       --mv-faint: #737b91;
-      --mv-accent: #9b8cff;
-      --mv-accent-dark: rgba(155, 140, 255, 0.18);
+      --mv-accent: #b7a6d6;
+      --mv-accent-line: rgba(183, 166, 214, 0.34);
+      --mv-accent-dark: rgba(183, 166, 214, 0.13);
       --mv-card-shadow: 0 2px 8px rgba(0, 0, 0, 0.22);
-      --mv-good: #3cc28a;
-      --mv-warn: #e09f3e;
-      --mv-bad: #e66a75;
+      --mv-good: #58b892;
+      --mv-warn: #d8a254;
+      --mv-bad: #d97a87;
       color-scheme: dark;
     }
     #perf-check-root[data-pc-theme="light"] {
-      --mv-bg: #f2ede6;
-      --mv-panel: #f5f1e8;
-      --mv-card: #fbf9f5;
-      --mv-soft: #ece6e0;
-      --mv-line: rgba(128, 108, 134, 0.15);
-      --mv-text: #46394e;
-      --mv-muted: #786980;
-      --mv-faint: #9c90a3;
-      --mv-accent: #8f77a8;
-      --mv-accent-dark: rgba(143, 119, 168, 0.12);
-      --mv-card-shadow: 0 2px 8px rgba(114, 96, 118, 0.06);
-      --mv-good: #5e9778;
-      --mv-warn: #c48b4d;
-      --mv-bad: #c46278;
+      --mv-bg: #efe9dc;
+      --mv-panel: #f4efe4;
+      --mv-appbar: #ece5f1;
+      --mv-card: #fbf8f2;
+      --mv-soft: #ebe5da;
+      --mv-line: rgba(126, 110, 134, 0.14);
+      --mv-text: #4a3e54;
+      --mv-muted: #796c82;
+      --mv-faint: #9d92a4;
+      --mv-accent: #7f6999;
+      --mv-accent-line: rgba(139, 118, 164, 0.30);
+      --mv-accent-dark: #eee7f4;
+      --mv-card-shadow: 0 2px 8px rgba(108, 92, 116, 0.06);
+      --mv-good: #689c7c;
+      --mv-warn: #c49258;
+      --mv-bad: #c47384;
       color-scheme: light;
-    }
-    #perf-check-root[data-pc-theme="light"] .mv-app,
-    #perf-check-root[data-pc-theme="light"] .pc-daily-sheet,
-    #perf-check-root[data-pc-theme="light"] .mv-report-sheet {
-      background: linear-gradient(180deg, #ede6f0 0%, #f5f1e8 28%, #f6f2e8 76%, #efe8f0 100%) !important;
-    }
-    #perf-check-root[data-pc-theme="light"] .mv-appbar {
-      background: rgba(239, 232, 241, 0.94) !important;
     }
     #perf-check-root .mv-app,
     #perf-check-root .pc-daily-sheet,
@@ -55,7 +51,10 @@
       background: var(--mv-panel) !important;
       color: var(--mv-text) !important;
     }
-    #perf-check-root .mv-appbar,
+    #perf-check-root .mv-appbar {
+      background: var(--mv-appbar) !important;
+      color: var(--mv-text) !important;
+    }
     #perf-check-root .pc-daily-actions {
       background: var(--mv-panel) !important;
       color: var(--mv-text) !important;
@@ -68,8 +67,22 @@
       box-shadow: var(--mv-card-shadow);
     }
     #perf-check-root .pc-action-btn.primary {
-      border-color: var(--mv-accent) !important;
-      background: color-mix(in srgb, var(--mv-accent) 10%, var(--mv-card)) !important;
+      border-color: var(--mv-accent-line) !important;
+      background: color-mix(in srgb, var(--mv-accent-dark) 62%, var(--mv-card)) !important;
+    }
+    #perf-check-root .mv-logo {
+      border-color: var(--mv-accent-line) !important;
+    }
+    #perf-check-root .pc-daily-report-btn {
+      border-color: var(--mv-accent-line) !important;
+    }
+    #perf-check-root .pc-page-tab.active {
+      border-color: var(--mv-accent-line) !important;
+    }
+    #perf-check-root .mv-primary {
+      border: 1px solid var(--mv-accent-line) !important;
+      background: var(--mv-accent-dark) !important;
+      color: var(--mv-accent) !important;
     }
 
     .mv-stage, .mv-stage *, .pc-daily-layer, .pc-daily-layer *, .mv-report-layer, .mv-report-layer *, .mv-fab, .perf-check-external-entry { box-sizing: border-box; }
