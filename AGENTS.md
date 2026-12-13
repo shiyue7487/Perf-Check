@@ -78,3 +78,4 @@
 - Antigravity（2026-12-14）：#20261213-13 日常自动落盘升级为最近 10 条历史队列（`perfCheck.dailyAutoHistory.v1`），记录页拆分为「专项检测 / 日常落盘 (N/10)」双分组，顶部日常监听卡片升级为舒展两行排版；真实 SillyTavern 1.18.0 Chrome 3/3 实测通过并还原目录，同步更新用户手册第四/六/八章，版本 1.0.0-dev.24 已推送 origin/dev 并核验。
 - Antigravity（2026-12-14）：#20261214-01 修复第三方美化主题下主面板透底（改用 `--SmartThemeBlurTintColor` 实底）、拨动开关被主题 checkbox 魔改变形（改 `<button role="switch">` 锁尺寸）与开机检测标题折行；版本 1.0.0-dev.25 已推送 origin/dev 并核验。
 - Antigravity（2026-12-14）：#20261214-02 按方案 A 落地独立浅色/深色双皮肤（彻底脱离易透明 `--SmartTheme*` 变量 + 自动明暗识别 + 顶栏 `☾ / ☀` 一键切换 `perfCheck.theme.v1`）；真实 SillyTavern 1.18.0 Chrome 3/3 实测通过并还原目录，同步更新用户手册第四/六/八章，版本 1.0.0-dev.26 已推送 origin/dev 并核验。
+- Antigravity（2026-12-14）：#20261214-03 保留深色皮肤，将浅色皮肤精调为低饱和度莫兰迪藕荷粉紫；版本 1.0.0-dev.27 已推送 origin/dev 并核验。
