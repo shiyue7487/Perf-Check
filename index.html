@@ -258,15 +258,29 @@
     .mv-secondary:disabled { opacity: 0.4; cursor: not-allowed; }
     .mv-full { width: 100%; }
     .mv-button-note { margin: 9px 0 0; color: var(--mv-faint); font-size: 10px; line-height: 1.5; }
-    .mv-select {
-      width: 91px;
-      height: 42px;
+    #perf-check-root .mv-select {
+      width: 96px;
+      height: 36px;
       padding: 0 10px;
-      border: 1px solid var(--mv-line);
-      border-radius: 12px;
-      color: var(--mv-muted);
-      background: var(--mv-soft);
+      border: 1px solid var(--mv-line) !important;
+      border-radius: 10px !important;
+      color: var(--mv-text) !important;
+      background-color: var(--mv-soft) !important;
+      background-image: none !important;
+      box-shadow: none !important;
       cursor: pointer;
+    }
+    #perf-check-root[data-pc-theme="dark"] .mv-select,
+    #perf-check-root[data-pc-theme="dark"] .mv-select option {
+      background-color: #272b3b !important;
+      color: #eef0f7 !important;
+      color-scheme: dark;
+    }
+    #perf-check-root[data-pc-theme="light"] .mv-select,
+    #perf-check-root[data-pc-theme="light"] .mv-select option {
+      background-color: #f1ecf0 !important;
+      color: #3c313b !important;
+      color-scheme: light;
     }
     .mv-select:disabled { opacity: 0.45; }
 
@@ -487,49 +501,55 @@
       top: calc(100dvh - 132px - env(safe-area-inset-bottom));
       z-index: 9997;
       display: grid;
-      width: clamp(22px, 4.4vw, 48px);
-      height: clamp(22px, 4.4vw, 48px);
+      width: clamp(24px, 4.4vw, 48px);
+      height: clamp(24px, 4.4vw, 48px);
       min-width: 0 !important;
       min-height: 0 !important;
       padding: 0 !important;
       place-items: center;
       border-radius: 50% !important;
-      border: 1px solid rgba(255, 255, 255, 0.58) !important;
-      color: var(--mv-accent) !important;
-      background: radial-gradient(circle at 30% 24%, rgba(255, 255, 255, 0.72) 0%, rgba(244, 236, 245, 0.34) 50%, rgba(162, 128, 158, 0.22) 100%) !important;
-      backdrop-filter: blur(14px) saturate(165%);
-      -webkit-backdrop-filter: blur(14px) saturate(165%);
-      box-shadow:
-        inset 0 1px 2px rgba(255, 255, 255, 0.78),
-        inset 0 -2px 5px rgba(136, 104, 134, 0.18),
-        0 6px 18px rgba(78, 58, 76, 0.18) !important;
-      cursor: pointer;
+      border: 1.5px solid rgba(152, 108, 142, 0.48) !important;
+      outline: 1px dashed rgba(152, 108, 142, 0.42);
+      outline-offset: -4px;
+      color: #8f6789 !important;
+      background: rgba(249, 245, 238, 0.88) !important;
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      box-shadow: 0 3px 12px rgba(96, 72, 92, 0.14) !important;
+      cursor: grab;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
       overflow: visible !important;
-      transition: transform 180ms ease, box-shadow 180ms ease;
+      transition: transform 160ms ease, box-shadow 160ms ease;
+    }
+    #perf-check-root .mv-fab.dragging {
+      cursor: grabbing;
+      transform: scale(1.06);
+      transition: none;
     }
     #perf-check-root[data-pc-theme="dark"] .mv-fab {
-      border-color: rgba(255, 255, 255, 0.26) !important;
-      background: radial-gradient(circle at 30% 24%, rgba(255, 255, 255, 0.28) 0%, rgba(183, 166, 214, 0.16) 52%, rgba(26, 29, 44, 0.38) 100%) !important;
-      box-shadow:
-        inset 0 1px 2px rgba(255, 255, 255, 0.36),
-        inset 0 -2px 6px rgba(10, 12, 22, 0.38),
-        0 8px 22px rgba(0, 0, 0, 0.36) !important;
+      border-color: rgba(183, 166, 214, 0.48) !important;
+      outline-color: rgba(183, 166, 214, 0.36);
+      color: #b7a6d6 !important;
+      background: rgba(30, 33, 48, 0.88) !important;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.36) !important;
     }
-    #perf-check-root .mv-fab:active { transform: scale(0.92); }
-    #perf-check-root .mv-fab svg { width: 56%; height: 56%; display: block; filter: drop-shadow(0 1px 1px rgba(255, 255, 255, 0.35)); }
-    /* 手机小尺寸下用透明热区保证手指好点，不改变玻璃球本身秀气尺寸 */
+    #perf-check-root .mv-fab:active:not(.dragging) { transform: scale(0.92); }
+    #perf-check-root .mv-fab svg { width: 56%; height: 56%; display: block; pointer-events: none; }
+    /* 手机小尺寸下用透明热区保证手指好点好拖，不改变按钮本身秀气尺寸 */
     #perf-check-root .mv-fab::before {
       content: "";
       position: absolute;
-      inset: -8px;
+      inset: -7px;
       border-radius: 50%;
       pointer-events: auto;
     }
-    /* 检测进行中：360° 柔和旋转流光外框 + 玻璃水波纹呼吸光环 */
+    /* 检测进行中：360° 柔和旋转流光外框 + 水波纹呼吸光环 */
     #perf-check-root .mv-fab.testing::before {
       inset: -4px;
       padding: 2px;
-      background: conic-gradient(from 0deg, transparent 0deg, rgba(183, 146, 178, 0.28) 80deg, var(--mv-accent) 200deg, rgba(255, 255, 255, 0.92) 295deg, transparent 360deg);
+      background: conic-gradient(from 0deg, transparent 0deg, rgba(168, 128, 160, 0.32) 85deg, var(--mv-accent) 205deg, rgba(255, 255, 255, 0.88) 295deg, transparent 360deg);
       -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
       -webkit-mask-composite: xor;
       mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
@@ -940,6 +960,7 @@
     const STATIC_HISTORY_KEY = "perfCheck.staticHistory.v1";
     const ENTRIES_KEY = "perfCheck.entries.v1";
     const THEME_KEY = "perfCheck.theme.v1";
+    const FAB_POS_KEY = "perfCheck.fabPos.v1";
     const DEFAULT_ENTRIES = { fab: true, quickReply: false };
 
     const root = document.getElementById("perf-check-root");
@@ -1086,7 +1107,90 @@
       } catch { /* 忽略损坏数据 */ }
     });
 
-    fab.addEventListener("click", openPanel);
+    // ---------- 悬浮球自由拖拽（上下左右任意放置，按视口比例记忆位置） ----------
+    const fabDrag = { active: false, moved: false, startX: 0, startY: 0, origLeft: 0, origTop: 0, suppressClickUntil: 0 };
+    function clampFabPos(left, top) {
+      const rect = fab.getBoundingClientRect();
+      const w = rect.width || 32;
+      const h = rect.height || 32;
+      const pad = 8;
+      const maxX = Math.max(pad, window.innerWidth - w - pad);
+      const maxY = Math.max(pad, window.innerHeight - h - pad);
+      return {
+        left: Math.min(maxX, Math.max(pad, left)),
+        top: Math.min(maxY, Math.max(pad, top)),
+      };
+    }
+    function applyFabPos(left, top) {
+      const pos = clampFabPos(left, top);
+      fab.style.left = `${Math.round(pos.left)}px`;
+      fab.style.top = `${Math.round(pos.top)}px`;
+      fab.style.right = "auto";
+      fab.style.bottom = "auto";
+      return pos;
+    }
+    function restoreFabPos() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(FAB_POS_KEY) || "null");
+        if (!saved || typeof saved.xr !== "number" || typeof saved.yr !== "number") return;
+        const rect = fab.getBoundingClientRect();
+        const w = rect.width || 32;
+        const h = rect.height || 32;
+        const left = saved.xr * Math.max(1, window.innerWidth - w);
+        const top = saved.yr * Math.max(1, window.innerHeight - h);
+        applyFabPos(left, top);
+      } catch { /* 使用默认位置 */ }
+    }
+    fab.addEventListener("pointerdown", (ev) => {
+      if (ev.button !== 0 && ev.pointerType === "mouse") return;
+      const rect = fab.getBoundingClientRect();
+      fabDrag.active = true;
+      fabDrag.moved = false;
+      fabDrag.startX = ev.clientX;
+      fabDrag.startY = ev.clientY;
+      fabDrag.origLeft = rect.left;
+      fabDrag.origTop = rect.top;
+      try { fab.setPointerCapture(ev.pointerId); } catch { /* 忽略 */ }
+    });
+    fab.addEventListener("pointermove", (ev) => {
+      if (!fabDrag.active) return;
+      const dx = ev.clientX - fabDrag.startX;
+      const dy = ev.clientY - fabDrag.startY;
+      if (!fabDrag.moved && Math.hypot(dx, dy) > 5) {
+        fabDrag.moved = true;
+        fab.classList.add("dragging");
+      }
+      if (fabDrag.moved) {
+        applyFabPos(fabDrag.origLeft + dx, fabDrag.origTop + dy);
+      }
+    });
+    const finishFabDrag = (ev) => {
+      if (!fabDrag.active) return;
+      fabDrag.active = false;
+      fab.classList.remove("dragging");
+      try { fab.releasePointerCapture(ev.pointerId); } catch { /* 忽略 */ }
+      if (fabDrag.moved) {
+        fabDrag.suppressClickUntil = performance.now() + 260;
+        const rect = fab.getBoundingClientRect();
+        const xr = Math.max(0, Math.min(1, rect.left / Math.max(1, window.innerWidth - rect.width)));
+        const yr = Math.max(0, Math.min(1, rect.top / Math.max(1, window.innerHeight - rect.height)));
+        try { localStorage.setItem(FAB_POS_KEY, JSON.stringify({ xr: Number(xr.toFixed(4)), yr: Number(yr.toFixed(4)) })); } catch { /* 忽略 */ }
+      }
+    };
+    fab.addEventListener("pointerup", finishFabDrag);
+    fab.addEventListener("pointercancel", finishFabDrag);
+    fab.addEventListener("click", (ev) => {
+      if (performance.now() < fabDrag.suppressClickUntil) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        return;
+      }
+      openPanel();
+    });
+    window.addEventListener("resize", () => {
+      if (fab.style.left) restoreFabPos();
+    });
+    requestAnimationFrame(restoreFabPos);
     document.getElementById("pcClose").addEventListener("click", closePanel);
 
     if (location.protocol !== "file:") {
