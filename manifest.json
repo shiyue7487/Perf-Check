@@ -5,7 +5,7 @@
   "optional": [],
   "js": "dist/index.js",
   "author": "shiyue7487",
-  "version": "1.0.0-dev.25",
+  "version": "1.0.0-dev.26",
   "homePage": "https://github.com/shiyue7487/Perf-Check",
   "auto_update": true
 }

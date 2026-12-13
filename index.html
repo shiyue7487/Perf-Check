@@ -6,20 +6,62 @@
   <meta name="color-scheme" content="dark" />
   <title>性能检测 · 酒馆卡顿自检</title>
   <style>
-    :root {
-      --mv-bg: var(--SmartThemeBlurTintColor, #15161f);
-      --mv-panel: color-mix(in srgb, var(--SmartThemeBlurTintColor, #1b1c27) 96%, var(--SmartThemeBodyColor, #f3f1f7) 4%);
-      --mv-card: color-mix(in srgb, var(--SmartThemeBodyColor, #f3f1f7) 8%, var(--SmartThemeBlurTintColor, #22232f));
-      --mv-soft: color-mix(in srgb, var(--SmartThemeBodyColor, #f3f1f7) 13%, var(--SmartThemeBlurTintColor, #282936));
-      --mv-line: color-mix(in srgb, var(--SmartThemeBodyColor, #f3f1f7) 18%, transparent);
-      --mv-text: var(--SmartThemeBodyColor, #f3f1f7);
-      --mv-muted: color-mix(in srgb, var(--SmartThemeBodyColor, #f3f1f7) 72%, transparent);
-      --mv-faint: color-mix(in srgb, var(--SmartThemeBodyColor, #f3f1f7) 48%, transparent);
-      --mv-accent: var(--SmartThemeEmColor, #c7b2f7);
-      --mv-accent-dark: color-mix(in srgb, var(--SmartThemeEmColor, #c7b2f7) 20%, var(--SmartThemeBlurTintColor, #292234));
-      --mv-good: #4fae8c;
-      --mv-warn: #c8913c;
-      --mv-bad: #d46870;
+    #perf-check-root,
+    #perf-check-root[data-pc-theme="dark"] {
+      --mv-bg: #11131a;
+      --mv-panel: #161822;
+      --mv-card: #1f2230;
+      --mv-soft: #282c3d;
+      --mv-line: rgba(255, 255, 255, 0.10);
+      --mv-text: #f1f3f9;
+      --mv-muted: #a6adc0;
+      --mv-faint: #737b91;
+      --mv-accent: #9b8cff;
+      --mv-accent-dark: rgba(155, 140, 255, 0.18);
+      --mv-card-shadow: 0 2px 8px rgba(0, 0, 0, 0.22);
+      --mv-good: #3cc28a;
+      --mv-warn: #e09f3e;
+      --mv-bad: #e66a75;
+      color-scheme: dark;
+    }
+    #perf-check-root[data-pc-theme="light"] {
+      --mv-bg: #f0f2f6;
+      --mv-panel: #f5f6fa;
+      --mv-card: #ffffff;
+      --mv-soft: #eaedf4;
+      --mv-line: rgba(15, 23, 42, 0.09);
+      --mv-text: #1c1e26;
+      --mv-muted: #5a6070;
+      --mv-faint: #8a909e;
+      --mv-accent: #5b5ce6;
+      --mv-accent-dark: rgba(91, 92, 230, 0.10);
+      --mv-card-shadow: 0 1px 4px rgba(15, 23, 42, 0.06);
+      --mv-good: #18a06b;
+      --mv-warn: #d4821c;
+      --mv-bad: #dc4c59;
+      color-scheme: light;
+    }
+    #perf-check-root .mv-app,
+    #perf-check-root .pc-daily-sheet,
+    #perf-check-root .mv-report-sheet {
+      background: var(--mv-panel) !important;
+      color: var(--mv-text) !important;
+    }
+    #perf-check-root .mv-appbar,
+    #perf-check-root .pc-daily-actions {
+      background: var(--mv-panel) !important;
+      color: var(--mv-text) !important;
+    }
+    #perf-check-root .mv-card,
+    #perf-check-root .pc-daily-bar,
+    #perf-check-root .pc-action-btn,
+    #perf-check-root .mv-details {
+      background: var(--mv-card) !important;
+      box-shadow: var(--mv-card-shadow);
+    }
+    #perf-check-root .pc-action-btn.primary {
+      border-color: var(--mv-accent) !important;
+      background: color-mix(in srgb, var(--mv-accent) 10%, var(--mv-card)) !important;
     }
 
     .mv-stage, .mv-stage *, .pc-daily-layer, .pc-daily-layer *, .mv-report-layer, .mv-report-layer *, .mv-fab, .perf-check-external-entry { box-sizing: border-box; }
@@ -532,6 +574,7 @@
         <header class="mv-appbar">
           <div class="mv-logo" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none"><path d="M3 12h4l2.5-6 4 12 2.5-6h5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg></div>
           <div class="mv-brand"><strong>性能检测</strong><span>酒馆卡顿自检</span></div>
+          <button class="mv-icon-button" id="pcThemeToggle" type="button" aria-label="切换浅色或深色皮肤" title="切换浅色 / 深色皮肤">☾</button>
           <button class="mv-icon-button" id="pcClose" type="button" aria-label="收起面板" title="收起面板"><svg width="18" height="18" viewBox="0 0 20 20" fill="none"><path d="m5 5 10 10M15 5 5 15" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg></button>
         </header>
         <nav class="pc-page-tabs" aria-label="性能检测页面">
@@ -777,6 +820,7 @@
     const RECORDS_KEY = "perfCheck.records.v1";
     const STATIC_HISTORY_KEY = "perfCheck.staticHistory.v1";
     const ENTRIES_KEY = "perfCheck.entries.v1";
+    const THEME_KEY = "perfCheck.theme.v1";
     const DEFAULT_ENTRIES = { fab: true, quickReply: false };
 
     const root = document.getElementById("perf-check-root");
@@ -791,6 +835,56 @@
     const recordsView = document.getElementById("mvRecords");
     const byId = (elementId) => root.querySelector(`#${elementId}`);
     const getMonitor = () => globalThis.__perfCheckMonitor || null;
+
+    // ---------- 独立浅色 / 深色双皮肤（不依赖透明主题变量，自动匹配酒馆明暗） ----------
+    function parseRgbLuminance(colorStr) {
+      const m = String(colorStr || "").match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+      if (!m) return null;
+      return (Number(m[1]) * 299 + Number(m[2]) * 587 + Number(m[3]) * 114) / 1000;
+    }
+    function detectHostTheme() {
+      try {
+        const probe = document.createElement("span");
+        probe.style.cssText = "position:fixed;visibility:hidden;pointer-events:none;color:var(--SmartThemeBodyColor);";
+        document.body.appendChild(probe);
+        const bodyTextColor = getComputedStyle(probe).color || getComputedStyle(document.body).color;
+        probe.remove();
+        const lum = parseRgbLuminance(bodyTextColor);
+        // 文字颜色偏深 -> 宿主为浅色主题 -> 自动用浅色皮肤；文字偏浅 -> 深色皮肤
+        if (lum !== null) return lum < 145 ? "light" : "dark";
+      } catch { /* 兜底走系统偏好 */ }
+      try {
+        return window.matchMedia?.("(prefers-color-scheme: light)")?.matches ? "light" : "dark";
+      } catch {
+        return "dark";
+      }
+    }
+    function readThemePref() {
+      try {
+        const v = localStorage.getItem(THEME_KEY);
+        if (v === "light" || v === "dark" || v === "auto") return v;
+      } catch { /* 忽略 */ }
+      return "auto";
+    }
+    function applyPerfTheme(pref = readThemePref()) {
+      const resolved = pref === "auto" ? detectHostTheme() : pref;
+      root.dataset.pcTheme = resolved;
+      const btn = document.getElementById("pcThemeToggle");
+      if (btn) {
+        btn.textContent = resolved === "light" ? "☾" : "☀";
+        btn.title = resolved === "light" ? "切换为深色皮肤" : "切换为浅色皮肤";
+        btn.setAttribute("aria-label", btn.title);
+      }
+      return resolved;
+    }
+    applyPerfTheme();
+    document.getElementById("pcThemeToggle")?.addEventListener("click", () => {
+      const cur = root.dataset.pcTheme === "light" ? "light" : "dark";
+      const next = cur === "light" ? "dark" : "light";
+      try { localStorage.setItem(THEME_KEY, next); } catch { /* 忽略 */ }
+      applyPerfTheme(next);
+      toast(next === "light" ? "已切换为独立浅色皮肤" : "已切换为独立深色皮肤");
+    });
 
     let toastTimer = 0;
     function toast(message) {
