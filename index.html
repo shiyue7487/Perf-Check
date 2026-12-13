@@ -27,22 +27,22 @@
       color-scheme: dark;
     }
     #perf-check-root[data-pc-theme="light"] {
-      --mv-bg: #f1ede5;
-      --mv-panel: #f6f3ec;
-      --mv-appbar: #f6f3ec;
-      --mv-card: #fdfcf9;
-      --mv-soft: #eaf0eb;
-      --mv-line: rgba(114, 102, 124, 0.13);
-      --mv-text: #453c4f;
-      --mv-muted: #766d80;
-      --mv-faint: #9a93a3;
-      --mv-accent: #7a6494;
-      --mv-accent-line: rgba(132, 110, 158, 0.28);
-      --mv-accent-dark: #ede6f4;
-      --mv-card-shadow: 0 2px 8px rgba(96, 86, 108, 0.05);
-      --mv-good: #5a8f70;
+      --mv-bg: #f3efeb;
+      --mv-panel: #f7f4f1;
+      --mv-appbar: #f7f4f1;
+      --mv-card: #ffffff;
+      --mv-soft: #f1ecf0;
+      --mv-line: rgba(136, 108, 128, 0.14);
+      --mv-text: #3c313b;
+      --mv-muted: #756874;
+      --mv-faint: #9e929d;
+      --mv-accent: #986c8e;
+      --mv-accent-line: rgba(152, 108, 142, 0.28);
+      --mv-accent-dark: #f3e9f1;
+      --mv-card-shadow: 0 2px 8px rgba(102, 84, 98, 0.05);
+      --mv-good: #5c9a7c;
       --mv-warn: #c49258;
-      --mv-bad: #c47384;
+      --mv-bad: #c76e7f;
       color-scheme: light;
     }
     #perf-check-root .mv-app,
@@ -71,13 +71,20 @@
       background: color-mix(in srgb, var(--mv-accent-dark) 48%, var(--mv-card)) !important;
     }
     #perf-check-root[data-pc-theme="light"] .pc-page-tab:not(.active) {
-      background: #fdfcf9 !important;
+      background: #ffffff !important;
       color: var(--mv-muted) !important;
     }
     #perf-check-root[data-pc-theme="light"] .pc-daily-view-btn {
-      background: #eaf0eb !important;
-      border-color: rgba(90, 143, 112, 0.24) !important;
-      color: #4f755f !important;
+      background: #f3eff2 !important;
+      border-color: rgba(136, 108, 128, 0.18) !important;
+      color: #6b5a69 !important;
+    }
+    #perf-check-root[data-pc-theme="light"] .pc-switch[aria-checked="true"] {
+      background: #f0e3ee !important;
+      border-color: rgba(152, 108, 142, 0.45) !important;
+    }
+    #perf-check-root[data-pc-theme="light"] .pc-switch[aria-checked="true"] .pc-switch-thumb {
+      background: #986c8e !important;
     }
     #perf-check-root .mv-logo {
       border-color: var(--mv-accent-line) !important;
