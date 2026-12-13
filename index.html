@@ -198,6 +198,27 @@
       cursor: pointer;
     }
     .mv-icon-button:hover { color: var(--mv-text); background: var(--mv-soft); }
+    #perf-check-root .pc-theme-pill {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 28px;
+      padding: 0 9px;
+      flex: none;
+      border: 1px solid var(--mv-line) !important;
+      border-radius: 999px !important;
+      background: var(--mv-soft) !important;
+      color: var(--mv-muted) !important;
+      font-size: 11px;
+      font-weight: 550;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    #perf-check-root .pc-theme-pill:hover,
+    #perf-check-root .pc-theme-pill:active {
+      border-color: var(--mv-accent-line) !important;
+      color: var(--mv-text) !important;
+    }
     button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid var(--mv-accent); outline-offset: 2px; }
 
     .mv-content {
@@ -528,6 +549,9 @@
       transform: scale(1.06);
       transition: none;
     }
+    #perf-check-root .mv-fab.snapping {
+      transition: left 220ms cubic-bezier(0.22, 1, 0.36, 1), top 220ms cubic-bezier(0.22, 1, 0.36, 1), transform 160ms ease;
+    }
     #perf-check-root[data-pc-theme="dark"] .mv-fab {
       border-color: rgba(183, 166, 214, 0.48) !important;
       outline-color: rgba(183, 166, 214, 0.36);
@@ -579,6 +603,7 @@
     .mv-timer-dock button:hover { color: var(--mv-text); border-color: var(--mv-accent); }
 
     .perf-check-external-entry { margin: 4px; cursor: pointer; }
+    .perf-check-qr-fallback { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 4px; }
     #perf-check-extension-entry { margin: 8px 0; }
     #perf-check-extension-entry .menu_button { width: 100%; }
 
@@ -718,7 +743,7 @@
         <header class="mv-appbar">
           <div class="mv-logo" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none"><path d="M3 12h4l2.5-6 4 12 2.5-6h5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg></div>
           <div class="mv-brand"><strong>性能检测</strong><span>酒馆卡顿自检</span></div>
-          <button class="mv-icon-button" id="pcThemeToggle" type="button" aria-label="切换浅色或深色皮肤" title="切换浅色 / 深色皮肤">☾</button>
+          <button class="pc-theme-pill" id="pcThemeToggle" type="button" aria-label="切换皮肤模式：跟随主题、白天、黑夜" title="点击切换：跟随主题 / 白天 / 黑夜">跟随</button>
           <button class="mv-icon-button" id="pcClose" type="button" aria-label="收起面板" title="收起面板"><svg width="18" height="18" viewBox="0 0 20 20" fill="none"><path d="m5 5 10 10M15 5 5 15" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg></button>
         </header>
         <nav class="pc-page-tabs" aria-label="性能检测页面">
@@ -1007,20 +1032,30 @@
       return "auto";
     }
     function applyPerfTheme(pref = readThemePref()) {
-      const resolved = pref === "auto" ? detectHostTheme() : pref;
+      const mode = (pref === "light" || pref === "dark") ? pref : "auto";
+      const resolved = mode === "auto" ? detectHostTheme() : mode;
       root.dataset.pcTheme = resolved;
+      root.dataset.pcThemeMode = mode;
       const btn = document.getElementById("pcThemeToggle");
       if (btn) {
-        btn.textContent = resolved === "light" ? "☾" : "☀";
-        btn.title = resolved === "light" ? "切换为深色皮肤" : "切换为浅色皮肤";
+        if (mode === "auto") {
+          btn.textContent = resolved === "light" ? "跟随·浅" : "跟随·深";
+          btn.title = "当前：跟随酒馆主题（点一下切白天）";
+        } else if (mode === "light") {
+          btn.textContent = "☀ 白天";
+          btn.title = "当前：白天皮肤（点一下切黑夜）";
+        } else {
+          btn.textContent = "☾ 黑夜";
+          btn.title = "当前：黑夜皮肤（点一下切跟随主题）";
+        }
         btn.setAttribute("aria-label", btn.title);
       }
       return resolved;
     }
     applyPerfTheme();
     document.getElementById("pcThemeToggle")?.addEventListener("click", () => {
-      const cur = root.dataset.pcTheme === "light" ? "light" : "dark";
-      const next = cur === "light" ? "dark" : "light";
+      const cur = readThemePref();
+      const next = cur === "auto" ? "light" : (cur === "light" ? "dark" : "auto");
       try { localStorage.setItem(THEME_KEY, next); } catch { /* 忽略 */ }
       applyPerfTheme(next);
     });
@@ -1040,6 +1075,7 @@
       if (root.parentElement === document.body && document.body.lastElementChild !== root) {
         document.body.appendChild(root);
       }
+      if (readThemePref() === "auto") applyPerfTheme("auto");
       stage.hidden = false;
       if (typeof updateDailyUI === "function") updateDailyUI();
     }
@@ -1079,17 +1115,46 @@
       node.append(icon, label);
       return bindEntryClick(node);
     }
+    function pickQrHolder(container) {
+      if (!container) return null;
+      const groups = [...container.querySelectorAll(".qr--buttons")];
+      const visibleGroup = groups.find((el) => el.offsetParent !== null && getComputedStyle(el).display !== "none");
+      return visibleGroup || groups[0] || container;
+    }
     function ensureQuickReplyEntry() {
       if (!entries.quickReply) {
-        document.querySelectorAll("#qr--bar .perf-check-external-entry, #qr--popout .perf-check-external-entry").forEach((node) => node.remove());
+        document.querySelectorAll(".perf-check-external-entry, .perf-check-qr-fallback").forEach((node) => node.remove());
         return;
       }
       const bar = document.getElementById("qr--bar");
-      const popout = document.querySelector("#qr--popout .qr--body");
-      const barHolder = bar?.querySelector(":scope > .qr--buttons") || bar;
-      const popHolder = popout?.querySelector(":scope > .qr--buttons") || popout;
-      if (barHolder && !bar.querySelector(".perf-check-external-entry")) barHolder.prepend(makeQuickReplyEntry());
-      if (popHolder && !popout.querySelector(".perf-check-external-entry")) popHolder.prepend(makeQuickReplyEntry());
+      const popout = document.querySelector("#qr--popout .qr--body") || document.getElementById("qr--popout");
+      let mounted = false;
+      if (bar) {
+        const barHolder = pickQrHolder(bar);
+        if (barHolder && !bar.querySelector(".perf-check-external-entry")) {
+          barHolder.prepend(makeQuickReplyEntry());
+        }
+        if (bar.querySelector(".perf-check-external-entry")) mounted = true;
+      }
+      if (popout) {
+        const popHolder = pickQrHolder(popout);
+        if (popHolder && !popout.querySelector(".perf-check-external-entry")) {
+          popHolder.prepend(makeQuickReplyEntry());
+        }
+        if (popout.querySelector(".perf-check-external-entry")) mounted = true;
+      }
+      if (mounted) {
+        document.querySelectorAll(".perf-check-qr-fallback").forEach((node) => node.remove());
+      } else {
+        // 若用户未启用酒馆原生快捷回复栏（#qr--bar 不存在），在发送区上方兜底挂出快捷入口
+        const sendForm = document.getElementById("send_form");
+        if (sendForm && !sendForm.querySelector(".perf-check-external-entry")) {
+          const wrap = document.createElement("div");
+          wrap.className = "qr--buttons perf-check-qr-fallback";
+          wrap.append(makeQuickReplyEntry());
+          sendForm.prepend(wrap);
+        }
+      }
     }
     function applyEntries(patch) {
       if (patch) Object.assign(entries, patch);
@@ -1107,38 +1172,65 @@
       } catch { /* 忽略损坏数据 */ }
     });
 
-    // ---------- 悬浮球自由拖拽（上下左右任意放置，按视口比例记忆位置） ----------
+    // ---------- 悬浮球自由拖拽 + 自动贴边（上下左右四边最近吸附，按比例记忆） ----------
     const fabDrag = { active: false, moved: false, startX: 0, startY: 0, origLeft: 0, origTop: 0, suppressClickUntil: 0 };
+    const FAB_EDGE_PAD = 8;
     function clampFabPos(left, top) {
       const rect = fab.getBoundingClientRect();
       const w = rect.width || 32;
       const h = rect.height || 32;
-      const pad = 8;
-      const maxX = Math.max(pad, window.innerWidth - w - pad);
-      const maxY = Math.max(pad, window.innerHeight - h - pad);
+      const maxX = Math.max(FAB_EDGE_PAD, window.innerWidth - w - FAB_EDGE_PAD);
+      const maxY = Math.max(FAB_EDGE_PAD, window.innerHeight - h - FAB_EDGE_PAD);
       return {
-        left: Math.min(maxX, Math.max(pad, left)),
-        top: Math.min(maxY, Math.max(pad, top)),
+        left: Math.min(maxX, Math.max(FAB_EDGE_PAD, left)),
+        top: Math.min(maxY, Math.max(FAB_EDGE_PAD, top)),
+        w, h, maxX, maxY,
       };
     }
-    function applyFabPos(left, top) {
+    function applyFabPos(left, top, animate = false) {
       const pos = clampFabPos(left, top);
+      fab.classList.toggle("snapping", Boolean(animate));
       fab.style.left = `${Math.round(pos.left)}px`;
       fab.style.top = `${Math.round(pos.top)}px`;
       fab.style.right = "auto";
       fab.style.bottom = "auto";
       return pos;
     }
+    function snapFabToNearestEdge(left, top, animate = true) {
+      const pos = clampFabPos(left, top);
+      const distLeft = pos.left - FAB_EDGE_PAD;
+      const distRight = pos.maxX - pos.left;
+      const distTop = pos.top - FAB_EDGE_PAD;
+      const distBottom = pos.maxY - pos.top;
+      const minDist = Math.min(distLeft, distRight, distTop, distBottom);
+      let edge = "right";
+      let nextLeft = pos.left;
+      let nextTop = pos.top;
+      if (minDist === distLeft) { edge = "left"; nextLeft = FAB_EDGE_PAD; }
+      else if (minDist === distRight) { edge = "right"; nextLeft = pos.maxX; }
+      else if (minDist === distTop) { edge = "top"; nextTop = FAB_EDGE_PAD; }
+      else { edge = "bottom"; nextTop = pos.maxY; }
+      const snapped = applyFabPos(nextLeft, nextTop, animate);
+      const xr = Math.max(0, Math.min(1, (snapped.left - FAB_EDGE_PAD) / Math.max(1, snapped.maxX - FAB_EDGE_PAD)));
+      const yr = Math.max(0, Math.min(1, (snapped.top - FAB_EDGE_PAD) / Math.max(1, snapped.maxY - FAB_EDGE_PAD)));
+      try {
+        localStorage.setItem(FAB_POS_KEY, JSON.stringify({ edge, xr: Number(xr.toFixed(4)), yr: Number(yr.toFixed(4)) }));
+      } catch { /* 忽略 */ }
+    }
     function restoreFabPos() {
       try {
         const saved = JSON.parse(localStorage.getItem(FAB_POS_KEY) || "null");
         if (!saved || typeof saved.xr !== "number" || typeof saved.yr !== "number") return;
-        const rect = fab.getBoundingClientRect();
-        const w = rect.width || 32;
-        const h = rect.height || 32;
-        const left = saved.xr * Math.max(1, window.innerWidth - w);
-        const top = saved.yr * Math.max(1, window.innerHeight - h);
-        applyFabPos(left, top);
+        const pos = clampFabPos(FAB_EDGE_PAD, FAB_EDGE_PAD);
+        const spanX = Math.max(1, pos.maxX - FAB_EDGE_PAD);
+        const spanY = Math.max(1, pos.maxY - FAB_EDGE_PAD);
+        let left = FAB_EDGE_PAD + saved.xr * spanX;
+        let top = FAB_EDGE_PAD + saved.yr * spanY;
+        if (saved.edge === "left") left = FAB_EDGE_PAD;
+        else if (saved.edge === "right") left = pos.maxX;
+        else if (saved.edge === "top") top = FAB_EDGE_PAD;
+        else if (saved.edge === "bottom") top = pos.maxY;
+        applyFabPos(left, top, false);
       } catch { /* 使用默认位置 */ }
     }
     fab.addEventListener("pointerdown", (ev) => {
@@ -1150,6 +1242,7 @@
       fabDrag.startY = ev.clientY;
       fabDrag.origLeft = rect.left;
       fabDrag.origTop = rect.top;
+      fab.classList.remove("snapping");
       try { fab.setPointerCapture(ev.pointerId); } catch { /* 忽略 */ }
     });
     fab.addEventListener("pointermove", (ev) => {
@@ -1161,7 +1254,7 @@
         fab.classList.add("dragging");
       }
       if (fabDrag.moved) {
-        applyFabPos(fabDrag.origLeft + dx, fabDrag.origTop + dy);
+        applyFabPos(fabDrag.origLeft + dx, fabDrag.origTop + dy, false);
       }
     });
     const finishFabDrag = (ev) => {
@@ -1172,9 +1265,7 @@
       if (fabDrag.moved) {
         fabDrag.suppressClickUntil = performance.now() + 260;
         const rect = fab.getBoundingClientRect();
-        const xr = Math.max(0, Math.min(1, rect.left / Math.max(1, window.innerWidth - rect.width)));
-        const yr = Math.max(0, Math.min(1, rect.top / Math.max(1, window.innerHeight - rect.height)));
-        try { localStorage.setItem(FAB_POS_KEY, JSON.stringify({ xr: Number(xr.toFixed(4)), yr: Number(yr.toFixed(4)) })); } catch { /* 忽略 */ }
+        snapFabToNearestEdge(rect.left, rect.top, true);
       }
     };
     fab.addEventListener("pointerup", finishFabDrag);
@@ -1194,10 +1285,16 @@
     document.getElementById("pcClose").addEventListener("click", closePanel);
 
     if (location.protocol !== "file:") {
-      const entryObserver = new MutationObserver(() => ensureQuickReplyEntry());
+      const entryObserver = new MutationObserver(() => {
+        if (entries.quickReply) ensureQuickReplyEntry();
+      });
       const sendForm = document.getElementById("send_form");
-      if (sendForm) entryObserver.observe(sendForm, { childList: true });
-      window.setInterval(ensureQuickReplyEntry, 2500);
+      if (sendForm) entryObserver.observe(sendForm, { childList: true, subtree: true });
+      const bodyPopObserver = new MutationObserver(() => {
+        if (entries.quickReply && document.getElementById("qr--popout")) ensureQuickReplyEntry();
+      });
+      bodyPopObserver.observe(document.body, { childList: true });
+      window.setInterval(ensureQuickReplyEntry, 2000);
     }
 
     // ---------- 自检 ----------
