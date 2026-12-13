@@ -74,3 +74,4 @@
 - Qoder（2026-12-13）：#20261213-09 针对日常详情按钮无响应增加 pointerup 打开兜底并保留 click 键盘入口；本地 Chrome 测试页确认鼠标点击可打开、关闭后可再次打开，真实 SillyTavern 页面未能复核，根因仍未确认。版本 1.0.0-dev.20 已推送 origin/dev 并核验。
 - Antigravity（2026-12-13）：#20261213-10 定位并修复日常监听「详情」按钮穿透闪闭根因，落地日常监听自动落盘（`perfCheck.dailyLastSession.v1` + 开关 + 独立上次会话报告）、全报告绝对时间戳（`HH:mm:ss.SSS` + `epoch`）、`window.fetch` 代理穿透与资源加载失败元素归因；真实 SillyTavern 1.18.0 Chrome 4/4 实测通过并还原目录；版本 1.0.0-dev.21 已推送 origin/dev 并核验，同步更新用户手册第四/六/八章。
 - Antigravity（2026-12-13）：#20261213-11 定位并修复手机端点击日常监听「详情」无反应真因（`.pc-daily-layer` 漏写 `width: 100vw; height: 100vh; height: 100dvh;` 导致在手机端 `html` transform 下高度塌陷/移出视口 + 移除 `if (!layer.hidden) return;` 死锁 + 清理重复 `.pc-daily-actions` 样式）；版本 1.0.0-dev.22 已推送 origin/dev 并核验，待手机端复测。
+- Antigravity（2026-12-13）：#20261213-12 按方案 5 升级日常监听交互（主界面拨动开关 + 「日常报告」+ 「···」；报告页底部一站式「存到记录」；更多弹窗底部精简为「存到记录 / 清空重记」）；真实 SillyTavern 1.18.0 Chrome 全项实测通过并还原目录，同步更新用户手册第四章，版本 1.0.0-dev.23 已推送 origin/dev 并核验。

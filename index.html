@@ -205,8 +205,33 @@
     .pc-daily-title strong { color: var(--mv-good); font-weight: 650; }
     .pc-daily-bar.paused .pc-daily-title strong { color: var(--mv-muted); }
     .pc-daily-bar-note { min-width: 0; overflow: hidden; color: var(--mv-faint); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
-    .pc-daily-view-btn { flex: none; min-height: 32px; padding: 0 12px; border: 1px solid var(--mv-line); border-radius: 9px; color: var(--mv-text); background: var(--mv-soft); font-size: 11px; font-weight: 600; cursor: pointer; }
-    .pc-daily-view-btn:hover { border-color: var(--mv-accent); }
+    .pc-daily-controls { display: flex; flex: none; align-items: center; gap: 6px; }
+    .pc-switch { position: relative; display: inline-flex; align-items: center; width: 34px; height: 20px; flex: none; cursor: pointer; }
+    .pc-switch input { position: absolute; opacity: 0; width: 0; height: 0; }
+    .pc-switch-track {
+      position: relative; width: 34px; height: 20px; border-radius: 999px;
+      background: var(--mv-soft); border: 1px solid var(--mv-line);
+      transition: background 160ms ease, border-color 160ms ease;
+    }
+    .pc-switch-track::after {
+      content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px;
+      border-radius: 50%; background: var(--mv-text); transition: transform 160ms ease;
+    }
+    .pc-switch input:checked + .pc-switch-track { background: color-mix(in srgb, var(--mv-good) 32%, var(--mv-soft)); border-color: var(--mv-good); }
+    .pc-switch input:checked + .pc-switch-track::after { transform: translateX(14px); background: var(--mv-good); }
+    .pc-daily-report-btn {
+      flex: none; min-height: 30px; padding: 0 11px; border: 1px solid var(--mv-accent);
+      border-radius: 999px; color: var(--mv-accent); background: var(--mv-accent-dark);
+      font-size: 11px; font-weight: 600; cursor: pointer; white-space: nowrap;
+    }
+    .pc-daily-report-btn:hover { filter: brightness(1.08); }
+    .pc-daily-view-btn {
+      flex: none; display: inline-flex; align-items: center; justify-content: center;
+      min-width: 30px; min-height: 30px; padding: 0 7px; border: 1px solid var(--mv-line);
+      border-radius: 999px; color: var(--mv-muted); background: var(--mv-soft);
+      font-size: 13px; font-weight: 700; letter-spacing: 1px; cursor: pointer;
+    }
+    .pc-daily-view-btn:hover { border-color: var(--mv-accent); color: var(--mv-text); }
 
     .pc-mode-note { margin: 0 0 10px; color: var(--mv-muted); font-size: 10px; line-height: 1.6; }
     .pc-daily-layer {
@@ -228,8 +253,9 @@
     .pc-daily-sheet header p { margin: 4px 0 0; color: var(--mv-muted); font-size: 10px; line-height: 1.5; }
     .pc-daily-sheet-body { min-height: 0; overflow-y: auto; padding: 12px 15px; overscroll-behavior: contain; }
     .pc-daily-sheet-body .mv-details { margin: 12px 0 0; }
-    .pc-daily-actions { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; flex: none; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--mv-line); background: var(--mv-panel); }
-    .pc-daily-actions button { min-width: 0; min-height: 38px; padding: 0 4px; font-size: 10px; white-space: nowrap; }
+    .pc-daily-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; flex: none; padding: 11px 14px calc(11px + env(safe-area-inset-bottom)); border-top: 1px solid var(--mv-line); background: var(--mv-panel); }
+    .pc-daily-actions button { min-width: 0; min-height: 40px; padding: 0 10px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+    .pc-daily-actions .pc-btn-danger { color: var(--mv-bad); border-color: color-mix(in srgb, var(--mv-bad) 45%, var(--mv-line)); }
     .pc-daily-summary-note { margin: 8px 0 0; color: var(--mv-faint); font-size: 10px; line-height: 1.55; }
     .pc-daily-full-report { margin-top: 10px; }
     .pc-daily-autosave { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; padding: 8px 10px; border: 1px solid var(--mv-line); border-radius: 10px; background: var(--mv-card); font-size: 11px; }
@@ -414,8 +440,9 @@
     .pc-preset-row { display: flex; gap: 6px; margin-bottom: 8px; }
     .pc-preset-btn { flex: 1; min-height: 26px; border: 1px solid var(--mv-line); border-radius: 8px; background: transparent; color: var(--mv-muted); font-size: 10px; cursor: pointer; }
     .pc-preset-btn.active { color: var(--mv-accent); border-color: var(--mv-accent); background: var(--mv-accent-dark); font-weight: 600; }
-    .pc-report-foot { display: flex; gap: 8px; margin-top: 10px; }
-    .pc-report-foot > button { flex: 1; }
+    .pc-report-foot { display: flex; gap: 6px; margin-top: 10px; }
+    .pc-report-foot > button { flex: 1; min-width: 0; padding: 0 6px; font-size: 11px; white-space: nowrap; }
+    .pc-report-foot > button[hidden] { display: none !important; }
     .pc-daily-sub { display: flex; gap: 8px; margin-top: 8px; }
     .pc-daily-sub button { flex: 1; min-height: 32px; font-size: 10px; }
     .mv-manual-dock {
@@ -485,10 +512,17 @@
                 <span class="pc-daily-dot running" id="dailyDot" aria-hidden="true"></span>
                 <div class="pc-daily-bar-copy">
                   <span class="pc-daily-title">日常监听 <strong id="dailyStatusText">运行中</strong></span>
-                  <span class="pc-daily-bar-note">固定低开销 · 已监听 <span id="dailyUptime">—</span> · 卡顿 <span id="dailyAnomalies">0</span></span>
+                  <span class="pc-daily-bar-note">已监听 <span id="dailyUptime">—</span> · 卡顿 <span id="dailyAnomalies">0</span></span>
                 </div>
               </div>
-              <button class="pc-daily-view-btn" id="dailyViewButton" type="button">详情</button>
+              <div class="pc-daily-controls">
+                <label class="pc-switch" title="开启或暂停日常低开销监听">
+                  <input type="checkbox" id="dailySwitchInput" checked aria-label="开启或暂停日常监听" />
+                  <span class="pc-switch-track"></span>
+                </label>
+                <button class="pc-daily-report-btn" id="dailyReportButton" type="button">日常报告</button>
+                <button class="pc-daily-view-btn" id="dailyViewButton" type="button" aria-label="日常监听更多设置与设备详情" title="更多设置与设备详情">···</button>
+              </div>
             </div>
 
             <div class="pc-action-grid">
@@ -667,10 +701,8 @@
           </details>
         </div>
         <footer class="pc-daily-actions">
-          <button class="mv-secondary" id="dailyToggleButton" type="button" aria-label="暂停日常监听">暂停</button>
-          <button class="mv-secondary" id="dailySaveButton" type="button">保存快照</button>
-          <button class="mv-secondary" id="dailyClearButton" type="button" title="只清空当前暂存数据，不删除已保存报告">清空缓冲</button>
-          <button class="mv-secondary" id="dailyCopyButton" type="button">复制报告</button>
+          <button class="mv-secondary" id="dailySaveButton" type="button">存到记录</button>
+          <button class="mv-secondary pc-btn-danger" id="dailyClearButton" type="button" title="只清空当前暂存数据，不删除已保存报告">清空重记</button>
         </footer>
       </section>
     </div>
@@ -682,6 +714,7 @@
         <pre class="mv-report-preview" id="reportPreview"></pre>
         <div class="pc-report-foot">
           <button class="mv-primary" id="copyButton" type="button">复制报告</button>
+          <button class="mv-secondary" id="saveReportRecordButton" type="button" hidden>存到记录</button>
           <button class="mv-secondary" id="shareReportButton" type="button">分享</button>
           <button class="mv-secondary" id="exportJsonButton" type="button">导出 JSON</button>
         </div>
@@ -820,6 +853,7 @@
       cardTimingButton: byId("cardTimingButton"),
       shareBundleButton: byId("shareBundleButton"), recordsPageTab: byId("recordsPageTab"),
       reportLayer: byId("reportLayer"), reportPreview: byId("reportPreview"), closeReportButton: byId("closeReportButton"), copyButton: byId("copyButton"),
+      saveReportRecordButton: byId("saveReportRecordButton"),
       shareReportButton: byId("shareReportButton"), exportJsonButton: byId("exportJsonButton"),
       reportStamp: byId("reportStamp"), recordList: byId("recordList"), recordCountBadge: byId("recordCountBadge"),
       startupTestButton: byId("startupTestButton"),
@@ -836,8 +870,8 @@
       dailyUptime: byId("dailyUptime"), dailyAnomalies: byId("dailyAnomalies"),
       dailyDialogStatus: byId("dailyDialogStatus"), dailyDialogUptime: byId("dailyDialogUptime"),
       dailyHighFreq: byId("dailyHighFreq"), dailyErrors: byId("dailyErrors"), dailyOverhead: byId("dailyOverhead"), dailyIncidentSummary: byId("dailyIncidentSummary"),
-      dailyViewButton: byId("dailyViewButton"), dailyCopyButton: byId("dailyCopyButton"),
-      dailyToggleButton: byId("dailyToggleButton"), dailySaveButton: byId("dailySaveButton"), dailyClearButton: byId("dailyClearButton"),
+      dailyViewButton: byId("dailyViewButton"), dailyReportButton: byId("dailyReportButton"), dailySwitchInput: byId("dailySwitchInput"),
+      dailySaveButton: byId("dailySaveButton"), dailyClearButton: byId("dailyClearButton"),
       dailyAutoSaveSwitch: byId("dailyAutoSaveSwitch"), dailyPrevBox: byId("dailyPrevBox"), dailyPrevMeta: byId("dailyPrevMeta"), dailyPrevReportButton: byId("dailyPrevReportButton"),
       staticInfo: byId("staticInfo"), staticScanButton: byId("staticScanButton"),
     };
@@ -2883,10 +2917,7 @@
         elements.dailyIncidentSummary.textContent = top.length ? top.join("；") : "暂无";
         elements.dailyIncidentSummary.title = "重叠的长任务、长帧和慢交互已合并；只统计当前保留的数据。";
       }
-      if (elements.dailyToggleButton) {
-        elements.dailyToggleButton.textContent = sum.enabled ? "暂停" : "开启";
-        elements.dailyToggleButton.setAttribute("aria-label", sum.enabled ? "暂停日常监听" : "开启日常监听");
-      }
+      if (elements.dailySwitchInput) elements.dailySwitchInput.checked = Boolean(sum.enabled);
       const topScript = sum.scriptRank[0];
       const topEv = sum.eventRank[0];
       const hfParts = [];
@@ -3156,6 +3187,9 @@
         text: fullText,
         userText: fullText,
         aiText: fullText,
+        canSaveRecord: true,
+        isPreviousDaily: true,
+        dailySummary: prev,
       });
     }
 
@@ -3168,6 +3202,8 @@
         text: fullText,
         userText: fullText,
         aiText: fullText,
+        canSaveRecord: true,
+        isPreviousDaily: false,
       };
       openReport(rec);
     }
@@ -4549,7 +4585,33 @@
     function openReport(record = null) {
       state.viewRecord = record || null;
       renderReport();
+      if (elements.saveReportRecordButton) {
+        elements.saveReportRecordButton.hidden = !Boolean(record?.canSaveRecord);
+      }
       elements.reportLayer.hidden = false;
+    }
+
+    async function saveCurrentViewedReport() {
+      const rec = state.viewRecord;
+      if (!rec?.canSaveRecord) return;
+      if (rec.isPreviousDaily && rec.dailySummary) {
+        const sum = rec.dailySummary;
+        const t = sum.totals || {};
+        addRecord({
+          type: "日常监听（上次会话）",
+          title: `日常监听（上次会话）· ${formatUptime(sum.uptimeMs)}`,
+          summary: `真实累计：LoAF ${t.loafs ?? 0} 次，长任务 ${t.longTasks ?? 0} 次，慢交互 ${t.interactions ?? 0} 次，报错 ${t.errors ?? 0} 次`,
+          data: sum,
+          text: rec.text,
+          userText: rec.userText,
+          aiText: rec.aiText,
+        });
+        toast("上次会话报告已存到「记录」页");
+      } else {
+        await saveDailySnapshot();
+      }
+      rec.canSaveRecord = false;
+      if (elements.saveReportRecordButton) elements.saveReportRecordButton.hidden = true;
     }
     function closeReport() {
       elements.reportLayer.hidden = true;
@@ -5263,8 +5325,17 @@
       mon?.setAutoSaveEnabled?.(Boolean(event.target.checked));
       toast(event.target.checked ? "已开启自动落盘（切后台/每分钟保存）" : "已关闭自动落盘");
     });
-    elements.dailyCopyButton?.addEventListener("click", copyDailyReport);
-    elements.dailyToggleButton?.addEventListener("click", toggleDailyMonitor);
+    elements.dailyReportButton?.addEventListener("click", () => void openDailyReport());
+    elements.dailySwitchInput?.addEventListener("change", (event) => {
+      const mon = getMonitor();
+      if (!mon) return;
+      const next = Boolean(event.target.checked);
+      if (mon.isEnabled() !== next) {
+        mon.setEnabled(next);
+        updateDailyUI();
+        toast(next ? "已开启日常低开销监听" : "已暂停日常监听并释放观察器");
+      }
+    });
     elements.dailySaveButton?.addEventListener("click", saveDailySnapshot);
     elements.dailyClearButton?.addEventListener("click", clearDailyMonitor);
     window.addEventListener("perf-check:monitor-changed", updateDailyUI);
@@ -5279,6 +5350,7 @@
     elements.closeReportButton.addEventListener("click", closeReport);
     elements.reportLayer.addEventListener("click", (event) => { if (event.target === elements.reportLayer) closeReport(); });
     elements.copyButton.addEventListener("click", copyReport);
+    elements.saveReportRecordButton?.addEventListener("click", () => void saveCurrentViewedReport());
     elements.shareReportButton?.addEventListener("click", () => void shareCurrentReport());
     elements.shareBundleButton?.addEventListener("click", () => void shareBundleZip());
     document.addEventListener("click", onCardPick, true);
