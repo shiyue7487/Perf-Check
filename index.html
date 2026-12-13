@@ -308,28 +308,37 @@
     .pc-page-tabs { display: flex; flex: none; gap: 7px; padding: 12px 15px 0; }
     .pc-page-tab { flex: 1; min-height: 36px; border: 1px solid var(--mv-line); border-radius: 11px; color: var(--mv-muted); background: var(--mv-soft); font-size: 11px; cursor: pointer; }
     .pc-page-tab.active { color: var(--mv-accent); border-color: var(--mv-accent); background: var(--mv-accent-dark); }
-    .pc-ext-counts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+    .pc-ext-overview { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 10px; }
+    .pc-ext-counts { display: flex; flex: 1; flex-wrap: wrap; gap: 6px; }
+    .pc-ext-overview .pc-ext-chip { flex: none; }
+    .pc-ext-more { position: relative; flex: none; }
+    .pc-ext-more summary { display: grid; min-height: 30px; place-items: center; list-style: none; cursor: pointer; }
+    .pc-ext-more summary::-webkit-details-marker { display: none; }
+    .pc-ext-more-body { position: absolute; top: calc(100% + 6px); right: 0; z-index: 2; display: grid; width: min(280px, calc(100vw - 64px)); gap: 8px; padding: 10px; border: 1px solid var(--mv-line); border-radius: 12px; background: var(--mv-panel); box-shadow: 0 8px 24px color-mix(in srgb, var(--SmartThemeBlurTintColor, #000) 45%, transparent); }
+    .pc-ext-more-body .mv-button-note { margin: 0; }
     .pc-ext-toolbar { display: flex; gap: 8px; margin-bottom: 10px; }
     .pc-ext-search { min-width: 0; flex: 1; height: 42px; padding: 0 12px; border: 1px solid var(--mv-line); border-radius: 12px; color: var(--mv-text); background: var(--mv-soft); }
     .pc-ext-search::placeholder { color: var(--mv-faint); }
     .pc-ext-filters { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
     .pc-ext-chip { min-height: 30px; padding: 0 10px; border: 1px solid var(--mv-line); border-radius: 99px; color: var(--mv-muted); background: transparent; font-size: 10px; cursor: pointer; }
     .pc-ext-chip.active { color: var(--mv-accent); border-color: var(--mv-accent); background: var(--mv-accent-dark); }
-    .pc-ext-row { padding: 11px 0; border-top: 1px solid var(--mv-line); }
+    .pc-ext-row { padding: 9px 0; border-top: 1px solid var(--mv-line); }
     .pc-ext-row:first-child { border-top: 0; }
     .pc-ext-row-main { display: flex; align-items: center; gap: 9px; }
     .pc-ext-position { display: grid; width: 30px; height: 30px; flex: none; place-items: center; border-radius: 9px; color: var(--mv-muted); background: var(--mv-soft); font-size: 10px; font-variant-numeric: tabular-nums; }
     .pc-ext-copy { min-width: 0; flex: 1; padding: 0; border: 0; text-align: left; background: transparent; cursor: pointer; }
-    .pc-ext-title { display: block; overflow: hidden; font-size: 12px; font-weight: 550; text-overflow: ellipsis; white-space: nowrap; }
-    .pc-ext-meta { display: block; margin-top: 4px; overflow: hidden; color: var(--mv-faint); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
-    .pc-ext-row.disabled .pc-ext-title, .pc-ext-row.disabled .pc-ext-position { opacity: 0.45; }
+    .pc-ext-title { display: flex; min-width: 0; align-items: center; gap: 6px; overflow: hidden; font-size: 12px; font-weight: 550; }
+    .pc-ext-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .pc-ext-meta { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 4px 9px; margin-top: 3px; color: var(--mv-faint); font-size: 10px; line-height: 1.45; }
+    .pc-ext-order { flex: none; color: var(--mv-muted); font-variant-numeric: tabular-nums; }
+    .pc-ext-deps, .pc-ext-modules { min-width: 0; overflow: hidden; color: var(--mv-accent); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+    .pc-ext-detail-enabled { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 6px; color: var(--mv-muted); cursor: pointer; }
+    .pc-ext-detail-enabled input { width: 15px; height: 15px; margin: 0; accent-color: var(--mv-accent); }
+    .pc-ext-row.disabled .pc-ext-title, .pc-ext-row.disabled .pc-ext-position, .pc-ext-row.disabled .pc-ext-meta { opacity: 0.45; }
     .pc-ext-row.error .pc-ext-title { color: var(--mv-bad); }
-    .pc-ext-tag { display: inline-block; margin-left: 5px; padding: 1px 5px; border: 1px solid var(--mv-line); border-radius: 5px; color: var(--mv-muted); font-size: 9px; font-weight: 400; vertical-align: 1px; }
+    .pc-ext-tag { display: inline-block; flex: none; padding: 1px 5px; border: 1px solid var(--mv-line); border-radius: 5px; color: var(--mv-muted); font-size: 9px; font-weight: 400; vertical-align: 1px; }
     .pc-ext-tag.self { color: var(--mv-accent); }
-    .pc-ext-tag.dep { color: var(--mv-warn); }
-    .pc-ext-enabled { display: inline-flex; flex: none; align-items: center; gap: 5px; color: var(--mv-muted); font-size: 10px; cursor: pointer; }
-    .pc-ext-enabled input { width: 15px; height: 15px; margin: 0; accent-color: var(--mv-accent); }
-    .pc-ext-detail { margin-top: 9px; padding: 10px; border-radius: 10px; color: var(--mv-muted); background: var(--mv-soft); font-size: 10px; line-height: 1.7; word-break: break-word; }
+    .pc-ext-detail { margin-top: 8px; margin-left: 39px; padding: 9px 10px; border-radius: 10px; color: var(--mv-muted); background: var(--mv-soft); font-size: 10px; line-height: 1.7; word-break: break-word; }
     .pc-ext-detail div + div { margin-top: 3px; }
     .pc-ext-issue { padding: 9px 0; border-top: 1px solid var(--mv-line); font-size: 10px; line-height: 1.65; }
     .pc-ext-issue:first-child { border-top: 0; }
@@ -548,21 +557,18 @@
           </div>
 
           <div class="mv-page" id="mvExtensions" hidden>
-            <div class="mv-heading">
-              <p class="mv-kicker">EXTENSIONS &amp; ORDER</p>
-              <h1>扩展与加载顺序</h1>
-              <p>读取当前酒馆的扩展清单，检查模块要求、扩展依赖和实际排序。只提供诊断与建议，不改写 manifest。</p>
-            </div>
-
-            <section class="mv-card">
-              <div class="mv-card-head"><h2>清单概览</h2><span class="mv-badge" id="extStateBadge">尚未读取</span></div>
+            <div class="pc-ext-overview">
               <div class="pc-ext-counts" id="extCounts"></div>
-              <p class="mv-button-note" id="extSourceNote">首次打开此页时读取；不依赖服务端插件。</p>
-              <div class="pc-ext-actions">
-                <button class="mv-secondary" id="extRefreshButton" type="button">重新读取</button>
-                <button class="mv-secondary" id="extExportButton" type="button">导出 JSON</button>
-              </div>
-            </section>
+              <button class="pc-ext-chip" id="extRefreshButton" type="button">重新读取</button>
+              <details class="pc-ext-more">
+                <summary class="pc-ext-chip">更多</summary>
+                <div class="pc-ext-more-body">
+                  <span class="mv-badge" id="extStateBadge">尚未读取</span>
+                  <p class="mv-button-note" id="extSourceNote">首次打开此页时读取。</p>
+                  <button class="mv-secondary mv-full" id="extExportButton" type="button">导出 JSON</button>
+                </div>
+              </details>
+            </div>
 
             <div class="pc-ext-toolbar"><input class="pc-ext-search" id="extSearch" type="search" placeholder="搜索名称 / 目录 / 作者" /></div>
             <div class="pc-ext-filters" id="extFilters">
@@ -576,13 +582,12 @@
             <section class="mv-card">
               <div class="mv-card-head"><h2>酒馆排序清单</h2><span class="mv-badge" id="extListBadge">—</span></div>
               <div class="pc-ext-list" id="extList"><div class="pc-ext-empty">打开此页后读取扩展清单。</div></div>
-              <p class="mv-button-note">序号按酒馆排序规则模拟；停用的扩展仍显示在清单里，但不会参与本次加载问题检查。启停会保存设置并刷新酒馆。</p>
+              <p class="mv-button-note">序号按酒馆规则排序；点名称展开详情。停用的扩展显示为淡色。</p>
             </section>
 
             <section class="mv-card">
               <div class="mv-card-head"><h2>依赖与顺序检查</h2><span class="mv-badge" id="extIssueBadge">未检查</span></div>
               <div id="extIssues"><div class="pc-ext-empty">读取清单后自动检查。</div></div>
-              <button class="mv-secondary mv-full" id="extAnalyzeButton" type="button" style="margin-top: 10px;">重新检查</button>
               <div class="pc-ext-preview" id="extPreview" hidden></div>
             </section>
 
@@ -4316,7 +4321,7 @@
       const packet = {
         manifest: {
           tool: "Perf-Check (SillyTavern Deep Trace Profiler)",
-          version: "1.0.0-dev.15",
+          version: "1.0.0-dev.16",
           exportedAt: new Date().toISOString(),
           reportType: rec?.type || "检测报告",
         },
@@ -4470,7 +4475,7 @@
 
       files["overview.json"] = {
         tool: "Perf-Check",
-        version: "1.0.0-dev.15",
+        version: "1.0.0-dev.16",
         exportedAt: new Date().toISOString(),
         environment: {
           browser: getBrowser(),
@@ -4538,7 +4543,7 @@
       stateBadge: extById("extStateBadge"), counts: extById("extCounts"), sourceNote: extById("extSourceNote"),
       refreshButton: extById("extRefreshButton"), exportButton: extById("extExportButton"),
       search: extById("extSearch"), filters: extById("extFilters"), list: extById("extList"), listBadge: extById("extListBadge"),
-      issueBadge: extById("extIssueBadge"), issues: extById("extIssues"), analyzeButton: extById("extAnalyzeButton"), preview: extById("extPreview"),
+      issueBadge: extById("extIssueBadge"), issues: extById("extIssues"), preview: extById("extPreview"),
     };
     const extensionState = {
       api: null, entries: [], issues: [], suggestedOrder: [], expanded: new Set(),
@@ -4575,9 +4580,9 @@
       const total = extensionState.entries.length;
       const enabled = extensionState.entries.filter((item) => item.enabled).length;
       const broken = extensionState.entries.filter((item) => item.manifestError).length;
-      const badges = [
-        [`共 ${total} 个`, ""], [`启用 ${enabled}`, "good"], [`停用 ${total - enabled}`, ""], [`清单异常 ${broken}`, broken ? "bad" : ""],
-      ];
+      const badges = [[`共 ${total} 个 · 启用 ${enabled}`, ""]];
+      if (total > enabled) badges.push([`停用 ${total - enabled}`, ""]);
+      if (broken) badges.push([`清单异常 ${broken}`, "bad"]);
       extElements.counts.replaceChildren(...badges.map(([text, type]) => {
         const badge = document.createElement("span");
         badge.className = `mv-badge ${type}`.trim();
@@ -4600,6 +4605,7 @@
         extElements.list.innerHTML = '<div class="pc-ext-empty">没有匹配的扩展。换个关键词或筛选条件试试。</div>';
         return;
       }
+      const namesByKey = new Map(extensionState.entries.map((entry) => [entry.key, entry.name]));
       extElements.list.replaceChildren(...visible.map((item) => {
         const itemIssues = extensionState.issues.filter((issue) => issue.key === item.key);
         const row = document.createElement("div");
@@ -4618,47 +4624,67 @@
         copy.setAttribute("aria-expanded", String(extensionState.expanded.has(item.key)));
         const title = document.createElement("span");
         title.className = "pc-ext-title";
-        title.textContent = item.name;
+        const name = document.createElement("span");
+        name.className = "pc-ext-name";
+        name.textContent = item.name;
+        title.appendChild(name);
         if (item.key === "third-party/Perf-Check") title.appendChild(makeExtensionTag("本扩展", "self"));
-        if (item.dependencies.length) title.appendChild(makeExtensionTag(`扩展依赖 ${item.dependencies.length}`, "dep"));
-        if (item.requires.length) title.appendChild(makeExtensionTag(`模块 ${item.requires.length}`, "dep"));
-        if (item.manifestError) title.appendChild(makeExtensionTag("manifest 异常"));
+        if (item.manifestError) title.appendChild(makeExtensionTag("清单异常"));
+
         const meta = document.createElement("span");
         meta.className = "pc-ext-meta";
-        meta.textContent = [
-          extensionTypeLabel(item.type), item.version ? `v${item.version}` : "版本未知", item.author || "",
-          extensionOrder(item) === null ? "loading_order 未设置" : `loading_order ${extensionOrder(item)}`,
-        ].filter(Boolean).join(" · ");
+        const order = document.createElement("span");
+        order.className = "pc-ext-order";
+        const rawOrder = Number.parseInt(item.manifest?.loading_order);
+        order.textContent = Number.isFinite(rawOrder) ? `加载顺序 ${rawOrder}` : "加载顺序 0（未设置）";
+        meta.appendChild(order);
+        if (item.dependencies.length) {
+          const dependencies = document.createElement("span");
+          dependencies.className = "pc-ext-deps";
+          dependencies.textContent = `依赖：${item.dependencies.map((key) => namesByKey.get(key) || key).join("、")}`;
+          dependencies.title = dependencies.textContent;
+          meta.appendChild(dependencies);
+        }
+        if (item.requires.length) {
+          const modules = document.createElement("span");
+          modules.className = "pc-ext-modules";
+          modules.textContent = `模块：${item.requires.join("、")}`;
+          modules.title = modules.textContent;
+          meta.appendChild(modules);
+        }
         copy.append(title, meta);
         copy.addEventListener("click", () => {
           if (extensionState.expanded.has(item.key)) extensionState.expanded.delete(item.key);
           else extensionState.expanded.add(item.key);
           renderExtensionList();
         });
-
-        const enabledLabel = document.createElement("label");
-        enabledLabel.className = "pc-ext-enabled";
-        const toggle = document.createElement("input");
-        toggle.type = "checkbox";
-        toggle.checked = item.enabled;
-        toggle.setAttribute("aria-label", `${item.enabled ? "停用" : "启用"}${item.name}`);
-        toggle.addEventListener("change", () => void toggleExtension(item, toggle));
-        const enabledText = document.createElement("span");
-        enabledText.textContent = "启用";
-        enabledLabel.append(toggle, enabledText);
-        main.append(position, copy, enabledLabel);
+        main.append(position, copy);
         row.appendChild(main);
 
         if (extensionState.expanded.has(item.key)) {
           const detail = document.createElement("div");
           detail.className = "pc-ext-detail";
+          const enabledLabel = document.createElement("label");
+          enabledLabel.className = "pc-ext-detail-enabled";
+          const toggle = document.createElement("input");
+          toggle.type = "checkbox";
+          toggle.checked = item.enabled;
+          toggle.setAttribute("aria-label", `${item.enabled ? "停用" : "启用"}${item.name}`);
+          toggle.addEventListener("change", () => void toggleExtension(item, toggle));
+          const enabledText = document.createElement("span");
+          enabledText.textContent = item.enabled ? "已启用（点此停用）" : "已停用（点此启用）";
+          enabledLabel.append(toggle, enabledText);
+          detail.appendChild(enabledLabel);
+
+          const rawLoadingOrder = item.manifest?.loading_order;
           const rows = [
-            ["内部名称", item.key], ["目录", item.dir], ["加载顺序", extensionOrder(item) ?? "未设置"],
-            ["扩展依赖 dependencies", item.dependencies.length ? item.dependencies.join("、") : "无"],
-            ["模块要求 requires", item.requires.length ? item.requires.join("、") : "无"],
-            ["JS 入口", item.manifest?.js || "无"], ["CSS 入口", item.manifest?.css || "无"],
-            ["清单问题", item.manifestError || "无"],
+            ["内部名称", item.key], ["目录", item.dir], ["类型", extensionTypeLabel(item.type)],
+            ["版本", item.version || "未知"], ["作者", item.author || "未知"],
+            ["加载顺序", Number.isFinite(Number.parseInt(rawLoadingOrder)) ? rawLoadingOrder : "未设置（按 0 排序）"],
           ];
+          if (item.dependencies.length) rows.push(["扩展依赖", item.dependencies.map((key) => namesByKey.get(key) || key).join("、")]);
+          if (item.requires.length) rows.push(["模块要求", item.requires.join("、")]);
+          rows.push(["JS 入口", item.manifest?.js || "无"], ["CSS 入口", item.manifest?.css || "无"], ["清单问题", item.manifestError || "无"]);
           rows.forEach(([label, value]) => {
             const line = document.createElement("div");
             line.textContent = `${label}：${value}`;
@@ -4761,7 +4787,7 @@
       extElements.issueBadge.textContent = issues.length ? `${errors} 个错误 · ${warnings} 个提醒` : "未发现问题";
       extElements.issueBadge.className = `mv-badge ${errors ? "bad" : warnings ? "warn" : "good"}`;
       if (!issues.length) {
-        extElements.issues.innerHTML = '<div class="pc-ext-issue ok">已启用扩展的依赖完整，当前有效排序与依赖声明不冲突。</div>';
+        extElements.issues.replaceChildren();
       } else {
         extElements.issues.replaceChildren(...issues.map((issue) => {
           const node = document.createElement("div");
@@ -4900,11 +4926,6 @@
       renderExtensionList();
     });
     extElements.refreshButton.addEventListener("click", () => void refreshExtensions({ announce: true }));
-    extElements.analyzeButton.addEventListener("click", () => {
-      if (!extensionState.loaded) { void refreshExtensions({ announce: true }); return; }
-      analyzeExtensions();
-      toast(extensionState.issues.length ? `发现 ${extensionState.issues.length} 个需要关注的点` : "依赖与顺序未发现问题");
-    });
     extElements.exportButton.addEventListener("click", exportExtensionReport);
 
     const CHAT_OPEN_SELECTOR = ".recentChat, .character_select, .group_select, .chat_file, .character-card, [data-chid], [data-chat-file], .yantai-chat-item, .yb-chat-item";
