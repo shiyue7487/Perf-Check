@@ -7,6 +7,7 @@ const PC_ATTRIB_RESULT_KEY = "perfCheck.attributionResult";
 const STARTUP_TEST_KEY = "perfCheck.startupTest";
 const STARTUP_RESULT_KEY = "perfCheck.startupResult";
 const MONITOR_CONFIG_KEY = "perfCheck.monitorConfig.v1";
+const DAILY_SESSION_KEY = "perfCheck.dailyLastSession.v1";
 const DISPLAY_NAME = "性能检测 · 测试版";
 const EXTENSION_ID = "third-party/Perf-Check";
 const CONTROLS_ID = "perf-check-extension-entry";
@@ -37,15 +38,23 @@ function isStartupTestActive() {
 function readMonitorConfig() {
   try {
     const raw = JSON.parse(localStorage.getItem(MONITOR_CONFIG_KEY) || "null");
-    return { enabled: raw?.enabled !== false };
+    return {
+      enabled: raw?.enabled !== false,
+      autoSave: raw?.autoSave !== false,
+    };
   } catch {
-    return { enabled: true };
+    return { enabled: true, autoSave: true };
   }
 }
 
-function writeMonitorConfig(cfg) {
+function writeMonitorConfig(patch) {
   try {
-    localStorage.setItem(MONITOR_CONFIG_KEY, JSON.stringify({ enabled: Boolean(cfg?.enabled) }));
+    const cur = readMonitorConfig();
+    const next = {
+      enabled: patch?.enabled !== undefined ? Boolean(patch.enabled) : cur.enabled,
+      autoSave: patch?.autoSave !== undefined ? Boolean(patch.autoSave) : cur.autoSave,
+    };
+    localStorage.setItem(MONITOR_CONFIG_KEY, JSON.stringify(next));
   } catch { /* 忽略存储异常 */ }
 }
 
@@ -154,6 +163,121 @@ function describeElementBrief(node) {
 }
 
 /**
+ * 精准描述加载失败的资源元素（标签、id/class、原始 src/href 属性值及最多 2 层父容器）
+ */
+function describeResourceElement(node) {
+  if (!node || typeof node.tagName !== "string") return "";
+  const fmtNode = (el) => {
+    if (!el || typeof el.tagName !== "string") return "";
+    const tag = el.tagName.toLowerCase();
+    const id = typeof el.id === "string" && el.id ? `#${el.id.slice(0, 40)}` : "";
+    let cls = "";
+    try {
+      cls = typeof el.className === "string" && el.className.trim()
+        ? "." + el.className.trim().split(/\s+/).slice(0, 2).join(".") : "";
+    } catch { /* 忽略 */ }
+    let extra = "";
+    try {
+      const mesid = el.getAttribute?.("mesid");
+      if (mesid != null && mesid !== "") extra = `[mesid=${mesid}]`;
+    } catch { /* 忽略 */ }
+    return `${tag}${id}${cls}${extra}`;
+  };
+  const selfDesc = fmtNode(node);
+  let rawAttr = "";
+  try {
+    if (node.tagName === "LINK") {
+      const h = node.getAttribute("href");
+      rawAttr = h === null ? "(无href属性)" : `href="${h.slice(0, 60)}"`;
+    } else {
+      const s = node.getAttribute("src");
+      rawAttr = s === null ? "(无src属性)" : `src="${s.slice(0, 60)}"`;
+    }
+  } catch { /* 忽略 */ }
+  let altPart = "";
+  try {
+    const alt = node.getAttribute?.("alt");
+    if (alt) altPart = ` alt="${alt.slice(0, 20)}"`;
+  } catch { /* 忽略 */ }
+  const parents = [];
+  try {
+    let p = node.parentElement;
+    for (let i = 0; i < 2 && p && p !== document.body && p !== document.documentElement; i++) {
+      const d = fmtNode(p);
+      if (d) parents.unshift(d);
+      p = p.parentElement;
+    }
+  } catch { /* 忽略 */ }
+  const chain = parents.length ? `${parents.join(" > ")} > ${selfDesc}` : selfDesc;
+  return `${chain} [${rawAttr}${altPart}]`;
+}
+
+/**
+ * 穿透 window.fetch 代理包装层，返回真实业务发起者并标注代理中转扩展
+ */
+function parseFetchSourceFromStack(stack) {
+  const lines = String(stack || "").split(/\r?\n/);
+  const frames = [];
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line || line === "Error") continue;
+    if (/Perf-Check|eventemitter\.js/i.test(line)) continue;
+    const extMatch = line.match(/(\/scripts\/extensions\/(?:third-party\/)?[^)\s:"']+\.(?:js|mjs)):(\d+):(\d+)/);
+    if (extMatch) {
+      const cls = classifyScriptSource(extMatch[1]);
+      frames.push({
+        url: extMatch[1],
+        line: Number(extMatch[2]),
+        col: Number(extMatch[3]),
+        extDir: cls.extDir || "",
+        shortPath: cls.shortPath,
+        isExt: true,
+        isProxyHint: /fetch|proxy|wrapper|patch|hook|intercept|turbo-suite/i.test(line),
+      });
+      continue;
+    }
+    const coreMatch = line.match(/(\/scripts\/[^)\s:"']+\.(?:js|mjs)):(\d+):(\d+)/);
+    if (coreMatch) {
+      const cls = classifyScriptSource(coreMatch[1]);
+      frames.push({
+        url: coreMatch[1],
+        line: Number(coreMatch[2]),
+        col: Number(coreMatch[3]),
+        extDir: "",
+        shortPath: cls.shortPath,
+        isExt: false,
+        isProxyHint: false,
+      });
+    }
+  }
+  if (!frames.length) return null;
+  // 若首个帧来自某扩展且具备 fetch 代理特征（或 window.fetch 非原生实现且下方存在其他扩展/核心调用者），穿透到真实业务调用者
+  const first = frames[0];
+  let fetchIsWrapped = false;
+  try {
+    const fnStr = Function.prototype.toString.call(window.fetch);
+    fetchIsWrapped = !fnStr.includes("[native code]");
+  } catch { /* 忽略 */ }
+  if (first.isExt && frames.length > 1 && (first.isProxyHint || fetchIsWrapped)) {
+    const realCaller = frames.slice(1).find((f) => !f.isExt || (f.extDir && f.extDir !== first.extDir));
+    if (realCaller) {
+      return {
+        url: realCaller.url,
+        line: realCaller.line,
+        col: realCaller.col,
+        proxiedBy: {
+          url: first.url,
+          line: first.line,
+          extDir: first.extDir,
+          shortPath: first.shortPath,
+        },
+      };
+    }
+  }
+  return { url: first.url, line: first.line, col: first.col, proxiedBy: null };
+}
+
+/**
  * 标准 LoAF 条目解析（修正 styleAndLayoutStart / renderStart / invoker）
  */
 function parseLoafEntry(entry) {
@@ -223,8 +347,19 @@ function createAlwaysOnMonitor() {
     memory: Boolean(performance?.memory),
   };
 
+  const sessionId = `daily_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+  let previousSession = null;
+  try {
+    const saved = JSON.parse(localStorage.getItem(DAILY_SESSION_KEY) || "null");
+    if (saved && saved.sessionId && saved.sessionId !== sessionId && (saved.uptimeMs >= 3000 || saved.anomalyTotal > 0 || (saved.totals?.errors || 0) > 0)) {
+      previousSession = saved;
+    }
+  } catch { previousSession = null; }
+  let lastPersistAt = 0;
+
   const state = {
     enabled: false,
+    sessionId,
     startedAt: Date.now(),
     startedPerf: performance.now(),
     loafs: [],
@@ -325,11 +460,12 @@ function createAlwaysOnMonitor() {
     }
   }
 
-  function recordError(kind, message, source = "", line = 0) {
+  function recordError(kind, message, source = "", line = 0, elementInfo = "") {
     const cls = classifyScriptSource(source);
     const nowAt = Date.now();
     const perfAt = Math.round(performance.now());
-    const cleanMsg = String(message || "未知错误").slice(0, 180);
+    const cleanMsg = String(message || "未知错误").slice(0, 220);
+    const cleanEl = String(elementInfo || "").slice(0, 140);
     const rec = {
       at: nowAt,
       perfAt,
@@ -339,13 +475,14 @@ function createAlwaysOnMonitor() {
       category: cls.category,
       categoryLabel: cls.label,
       line: Number(line || 0),
+      elementInfo: cleanEl,
     };
     state.totals.errors += 1;
     if (state.errors.length >= 100) state.totals.droppedErrors += 1;
     pushRing(state.errors, rec, 100);
 
-    // 按 (kind + source + line + message) 指纹聚合去重，保留首次/最后发生时间与次数
-    const fp = `${kind}|${cls.shortPath}|${rec.line}|${cleanMsg}`;
+    // 按 (kind + source + line + message + elementInfo) 指纹聚合去重，保留首次/最后发生时间与次数
+    const fp = `${kind}|${cls.shortPath}|${rec.line}|${cleanMsg}|${cleanEl}`;
     let grp = state.errorGroups.get(fp);
     if (!grp) {
       if (state.errorGroups.size < 120) {
@@ -354,6 +491,7 @@ function createAlwaysOnMonitor() {
           source: cls.shortPath,
           line: rec.line,
           message: cleanMsg,
+          elementInfo: cleanEl,
           category: cls.category,
           categoryLabel: cls.label,
           count: 0,
@@ -766,7 +904,8 @@ function createAlwaysOnMonitor() {
       const target = ev.target;
       if (target && target !== window && (target.tagName === "SCRIPT" || target.tagName === "LINK" || target.tagName === "IMG")) {
         const src = target.src || target.href || "";
-        recordError("resource-error", `${target.tagName} 加载失败: ${src.slice(0, 120)}`, src, 0);
+        const elDesc = describeResourceElement(target);
+        recordError("resource-error", `${target.tagName} 加载失败: ${src.slice(0, 120)}`, src, 0, elDesc);
         return;
       }
       if (ev.message || ev.error) {
@@ -785,21 +924,35 @@ function createAlwaysOnMonitor() {
         perfAt: Math.round(performance.now()),
         state: document.visibilityState,
       }, 60);
+      if (document.hidden && readMonitorConfig().autoSave) {
+        persistSession(true);
+      }
     });
+    const onPageHide = () => {
+      if (readMonitorConfig().autoSave) persistSession(true);
+    };
 
     window.addEventListener("error", onWinError, true);
     window.addEventListener("unhandledrejection", onUnhandled);
     document.addEventListener("visibilitychange", onVis);
+    window.addEventListener("pagehide", onPageHide);
     cleanups.push(() => {
       window.removeEventListener("error", onWinError, true);
       window.removeEventListener("unhandledrejection", onUnhandled);
       document.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener("pagehide", onPageHide);
     });
 
-    // 7. 低频内存与 DOM 趋势快照（每 30 秒）
+    // 7. 低频内存与 DOM 趋势快照（每 30 秒）+ 每 60 秒自动落盘兜底（防强杀进程丢失）
     const snapTimer = window.setInterval(takeSnapshot, 30000);
+    const persistTimer = window.setInterval(() => {
+      if (readMonitorConfig().autoSave) persistSession(false);
+    }, 60000);
     window.setTimeout(takeSnapshot, 4000);
-    cleanups.push(() => window.clearInterval(snapTimer));
+    cleanups.push(() => {
+      window.clearInterval(snapTimer);
+      window.clearInterval(persistTimer);
+    });
 
     // 8. 轻量 L2 酒馆事件总线追踪
     void attachEventBus();
@@ -894,8 +1047,12 @@ function createAlwaysOnMonitor() {
 
     return {
       enabled: state.enabled,
+      autoSave: readMonitorConfig().autoSave,
+      sessionId: state.sessionId,
       startedAt: state.startedAt,
+      endedAt: Date.now(),
       uptimeMs: Math.max(0, Math.round(performance.now() - state.startedPerf)),
+      hasPreviousSession: Boolean(previousSession),
       capabilities,
       anomalyTotal,
       totals: { ...state.totals },
@@ -924,12 +1081,57 @@ function createAlwaysOnMonitor() {
     };
   }
 
+  /**
+   * 将当前日常会话的紧凑摘要同步写入 localStorage，防止手机强杀进程导致数据丢失
+   */
+  function persistSession(force = false) {
+    if (!state.enabled) return false;
+    const now = Date.now();
+    if (!force && now - lastPersistAt < 15000) return false;
+    const uptimeMs = Math.max(0, Math.round(performance.now() - state.startedPerf));
+    if (!force && uptimeMs < 3000 && state.totals.loafs === 0 && state.totals.errors === 0) return false;
+    try {
+      const full = getSummary();
+      const compact = {
+        savedAt: now,
+        sessionId: full.sessionId,
+        startedAt: full.startedAt,
+        endedAt: full.endedAt,
+        uptimeMs: full.uptimeMs,
+        capabilities: full.capabilities,
+        anomalyTotal: full.anomalyTotal,
+        totals: full.totals,
+        clsTotal: full.clsTotal,
+        topLoafs: full.topLoafs.slice(0, 15),
+        interactions: full.interactions.slice(-25),
+        errorGroupRank: full.errorGroupRank.slice(0, 25),
+        snapshots: full.snapshots.slice(-30),
+        scriptRank: full.scriptRank.slice(0, 40),
+        eventRank: full.eventRank.slice(0, 20),
+        slowEventRank: full.slowEventRank.slice(0, 15),
+        repeatResources: full.repeatResources.slice(0, 20),
+        unattributedLoafCount: full.unattributedLoafCount,
+        unattributedLoafMs: full.unattributedLoafMs,
+        selfOverhead: full.selfOverhead,
+      };
+      const raw = JSON.stringify(compact);
+      if (raw.length <= 180000) {
+        localStorage.setItem(DAILY_SESSION_KEY, raw);
+        lastPersistAt = now;
+        return true;
+      }
+    } catch { /* 存储配额满时静默忽略 */ }
+    return false;
+  }
+
   return {
     capabilities,
     classifyScriptSource,
     parseLoafEntry,
     parseSourceFromStack,
+    parseFetchSourceFromStack,
     describeElementBrief,
+    describeResourceElement,
     start,
     stop,
     clear,
@@ -940,6 +1142,19 @@ function createAlwaysOnMonitor() {
       else stop();
       window.dispatchEvent(new CustomEvent("perf-check:monitor-changed", { detail: { enabled: state.enabled } }));
     },
+    isAutoSaveEnabled: () => readMonitorConfig().autoSave,
+    setAutoSaveEnabled(flag) {
+      writeMonitorConfig({ autoSave: Boolean(flag) });
+      if (flag && state.enabled) persistSession(true);
+      window.dispatchEvent(new CustomEvent("perf-check:monitor-changed", { detail: { autoSave: Boolean(flag) } }));
+    },
+    getPreviousSession: () => previousSession,
+    clearPreviousSession() {
+      previousSession = null;
+      try { localStorage.removeItem(DAILY_SESSION_KEY); } catch { /* 忽略 */ }
+      window.dispatchEvent(new CustomEvent("perf-check:monitor-changed", { detail: { hasPreviousSession: false } }));
+    },
+    persistNow: () => persistSession(true),
     setDeepEventTracing(cb) {
       deepEventCallback = typeof cb === "function" ? cb : null;
       if (deepEventCallback) void attachEventBus();

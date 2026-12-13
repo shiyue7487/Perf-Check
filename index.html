@@ -221,6 +221,14 @@
     .pc-daily-actions button { min-width: 0; min-height: 38px; padding: 0 4px; font-size: 10px; white-space: nowrap; }
     .pc-daily-summary-note { margin: 8px 0 0; color: var(--mv-faint); font-size: 10px; line-height: 1.55; }
     .pc-daily-full-report { margin-top: 10px; }
+    .pc-daily-autosave { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; padding: 8px 10px; border: 1px solid var(--mv-line); border-radius: 10px; background: var(--mv-card); font-size: 11px; }
+    .pc-daily-autosave label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+    .pc-daily-autosave small { color: var(--mv-faint); font-size: 10px; }
+    .pc-daily-prev-box { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; padding: 8px 10px; border: 1px dashed var(--mv-line); border-radius: 10px; background: var(--mv-card); font-size: 11px; }
+    .pc-daily-prev-box[hidden] { display: none !important; }
+    .pc-daily-prev-box .pc-daily-prev-meta { display: grid; gap: 2px; min-width: 0; }
+    .pc-daily-prev-box small { color: var(--mv-faint); font-size: 10px; }
+    .pc-daily-prev-box button { flex: none; min-height: 30px; padding: 0 10px; font-size: 11px; }
 
     .pc-action-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
     .pc-action-btn {
@@ -608,7 +616,18 @@
           <div class="mv-row"><span>高频脚本 / 酒馆事件</span><span id="dailyHighFreq">暂无</span></div>
           <div class="mv-row"><span>报错 / 页面跳动 / 监听开销</span><span><span id="dailyErrors">0 错 · CLS 0</span> · <span id="dailyOverhead">—</span></span></div>
           <div class="mv-row"><span>最严重卡顿</span><span id="dailyIncidentSummary">暂无</span></div>
-          <p class="pc-daily-summary-note">卡顿次数按当前保留的数据合并统计；刷新酒馆后，未保存的数据会重新开始记录。</p>
+          <div class="pc-daily-autosave">
+            <label><input type="checkbox" id="dailyAutoSaveSwitch" checked /> <span>切后台/每分钟自动落盘</span></label>
+            <small>防杀进程丢失</small>
+          </div>
+          <div class="pc-daily-prev-box" id="dailyPrevBox" hidden>
+            <div class="pc-daily-prev-meta">
+              <strong>发现上次会话自动落盘</strong>
+              <small id="dailyPrevMeta">—</small>
+            </div>
+            <button class="mv-secondary" id="dailyPrevReportButton" type="button">查看上次报告</button>
+          </div>
+          <p class="pc-daily-summary-note">卡顿次数按当前保留的数据合并统计；开启自动落盘后，切后台或杀进程再开可查看上次会话报告（不与本次混算时钟）。</p>
           <button class="mv-secondary mv-full pc-daily-full-report" id="dailyFullReportButton" type="button">查看完整报告</button>
 
           <details class="mv-details" id="envDetails">
@@ -810,6 +829,7 @@
       dailyHighFreq: byId("dailyHighFreq"), dailyErrors: byId("dailyErrors"), dailyOverhead: byId("dailyOverhead"), dailyIncidentSummary: byId("dailyIncidentSummary"),
       dailyViewButton: byId("dailyViewButton"), dailyCopyButton: byId("dailyCopyButton"),
       dailyToggleButton: byId("dailyToggleButton"), dailySaveButton: byId("dailySaveButton"), dailyClearButton: byId("dailyClearButton"),
+      dailyAutoSaveSwitch: byId("dailyAutoSaveSwitch"), dailyPrevBox: byId("dailyPrevBox"), dailyPrevMeta: byId("dailyPrevMeta"), dailyPrevReportButton: byId("dailyPrevReportButton"),
       staticInfo: byId("staticInfo"), staticScanButton: byId("staticScanButton"),
     };
 
@@ -1347,13 +1367,13 @@
             return String(raw || "").split("?")[0].slice(0, 100);
           }
         };
-        const recordReq = (kind, method, rawUrl, status, durMs, failed, source) => {
+        const recordReq = (kind, method, rawUrl, status, durMs, failed, source, proxiedBy = "") => {
           if (!state.running || deep.requests.length >= 120) return;
           const url = sanitizeUrl(rawUrl);
           if (url.includes("Perf-Check")) return;
           deep.requests.push({
             kind, method: String(method || "GET").toUpperCase(), url, status: Number(status || 0),
-            durationMs: Math.round(durMs), failed: Boolean(failed), source: source || "",
+            durationMs: Math.round(durMs), failed: Boolean(failed), source: source || "", proxiedBy: proxiedBy || "",
           });
         };
 
@@ -1363,10 +1383,13 @@
             const url = typeof input === "string" ? input : (input?.url || "");
             const method = init?.method || (typeof input === "object" && input?.method) || "GET";
             const t0 = performance.now();
-            const src = mon?.parseSourceFromStack?.(new Error().stack)?.url || "";
+            const rawStack = new Error().stack;
+            const hit = mon?.parseFetchSourceFromStack?.(rawStack) || mon?.parseSourceFromStack?.(rawStack);
+            const src = hit?.url || "";
+            const proxyLabel = hit?.proxiedBy?.url ? friendlySourceForUser(hit.proxiedBy.url) : "";
             return origFetch.apply(this, arguments).then(
-              (resp) => { recordReq("fetch", method, url, resp?.status, performance.now() - t0, !resp?.ok, src); return resp; },
-              (err) => { recordReq("fetch", method, url, 0, performance.now() - t0, true, src); throw err; }
+              (resp) => { recordReq("fetch", method, url, resp?.status, performance.now() - t0, !resp?.ok, src, proxyLabel); return resp; },
+              (err) => { recordReq("fetch", method, url, 0, performance.now() - t0, true, src, proxyLabel); throw err; }
             );
           };
           window.fetch = wrappedFetch;
@@ -1577,6 +1600,37 @@
       if (elements.adviceList) elements.adviceList.replaceChildren(...advice.map((text) => { const li = document.createElement("li"); li.textContent = text; return li; }));
       updateTargetedHint();
     }
+    function formatAbsTimeMs(epochMs) {
+      if (!Number.isFinite(epochMs)) return "—";
+      const d = new Date(epochMs);
+      const pad2 = (n) => String(n).padStart(2, "0");
+      const pad3 = (n) => String(n).padStart(3, "0");
+      return `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}.${pad3(d.getMilliseconds())}`;
+    }
+
+    function formatAbsDateTime(epochMs) {
+      if (!Number.isFinite(epochMs)) return "—";
+      const d = new Date(epochMs);
+      const pad2 = (n) => String(n).padStart(2, "0");
+      return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${formatAbsTimeMs(epochMs)}`;
+    }
+
+    function perfMsToEpoch(perfMs) {
+      const origin = typeof performance.timeOrigin === "number" && performance.timeOrigin > 0
+        ? performance.timeOrigin
+        : (Date.now() - performance.now());
+      return Math.round(origin + Number(perfMs || 0));
+    }
+
+    function formatPerfAbsTime(perfMs) {
+      return formatAbsTimeMs(perfMsToEpoch(perfMs));
+    }
+
+    function formatAbsRange(startEpoch, endEpoch) {
+      if (!Number.isFinite(startEpoch) || !Number.isFinite(endEpoch)) return "";
+      return `${formatAbsDateTime(startEpoch)} ~ ${formatAbsTimeMs(endEpoch)} (epoch=${Math.round(startEpoch)}~${Math.round(endEpoch)})`;
+    }
+
     function formatUptime(ms) {
       const totalSec = Math.max(0, Math.floor((ms || 0) / 1000));
       const h = Math.floor(totalSec / 3600);
@@ -1887,6 +1941,7 @@
         ...buildAiPromptHeader("主动定向深度检测"),
         "【性能检测 · 主动定向检测报告（AI 详细版）】",
         `检测时间：${rep.createdAt} | 模式：${rep.manualMode ? "手动起止" : `定时 ${(rep.duration / 1000).toFixed(0)}s`}`,
+        rep.startedEpoch && rep.endedEpoch ? `绝对时间范围（可与浏览器日志直接对齐）：${formatAbsRange(rep.startedEpoch, rep.endedEpoch)}` : "",
         `浏览器：${rep.browser} | DOM：${rep.domCount} 个 | 聊天楼层：${rep.messageCount} 层`,
         ...formatCapabilitiesLines(mon?.capabilities),
         "",
@@ -1907,25 +1962,25 @@
             const scDesc = (lf.scripts || []).length
               ? lf.scripts.slice(0, 3).map((s) => `${s.categoryLabel}:${s.shortPath}${s.fn ? "#" + s.fn : ""}(${s.duration}ms${s.invokerType ? "," + s.invokerType : ""})`).join(" | ")
               : "无脚本归因（无法归因）";
-            lines.push(`  #${i + 1} @+${(lf.startTime / 1000).toFixed(2)}s 总${lf.duration}ms(阻塞${lf.blockingDuration}ms,渲染${lf.renderMs}ms,布局${lf.styleAndLayoutMs}ms) -> ${scDesc}${nearby.length ? ` | 同期酒馆事件: ${nearby.join(", ")}` : ""}`);
+            lines.push(`  #${i + 1} [${lf.at ? formatAbsTimeMs(lf.at) : formatPerfAbsTime(lf.startTime)} @+${(lf.startTime / 1000).toFixed(2)}s] 总${lf.duration}ms(阻塞${lf.blockingDuration}ms,渲染${lf.renderMs}ms,布局${lf.styleAndLayoutMs}ms) -> ${scDesc}${nearby.length ? ` | 同期酒馆事件: ${nearby.join(", ")}` : ""}`);
           });
         }
         if (win.interactions.length) {
           lines.push("  [慢交互明细（Event Timing，最多 15 条）]");
           win.interactions.slice(-15).forEach((it, i) => {
-            lines.push(`  #${i + 1} [${it.name}] 总延迟 ${it.duration}ms (输入排队${it.inputDelayMs}ms, 处理${it.processingMs}ms) 目标: ${it.target || "(未知元素)"}`);
+            lines.push(`  #${i + 1} [${it.at ? formatAbsTimeMs(it.at) : formatPerfAbsTime(it.startTime)}] [${it.name}] 总延迟 ${it.duration}ms (输入排队${it.inputDelayMs}ms, 处理${it.processingMs}ms) 目标: ${it.target || "(未知元素)"}`);
           });
         }
         if (win.layoutShifts.length) {
           lines.push("  [布局抖动明细（最多 10 条）]");
           win.layoutShifts.slice(-10).forEach((ls, i) => {
-            lines.push(`  #${i + 1} @+${(ls.startTime / 1000).toFixed(2)}s shift=${ls.value} ${ls.sources?.length ? `元素: ${ls.sources.join(", ")}` : ""}`);
+            lines.push(`  #${i + 1} [${ls.at ? formatAbsTimeMs(ls.at) : formatPerfAbsTime(ls.startTime)} @+${(ls.startTime / 1000).toFixed(2)}s] shift=${ls.value} ${ls.sources?.length ? `元素: ${ls.sources.join(", ")}` : ""}`);
           });
         }
         if (win.errors.length) {
           lines.push("  [报错与资源加载失败]");
           win.errors.slice(-15).forEach((er, i) => {
-            lines.push(`  #${i + 1} [${er.kind}] (${er.categoryLabel}) ${er.source}${er.line ? ":" + er.line : ""} -> ${er.message}`);
+            lines.push(`  #${i + 1} [${er.at ? formatAbsTimeMs(er.at) : formatPerfAbsTime(er.perfAt)}] [${er.kind}] (${er.categoryLabel}) ${er.source}${er.line ? ":" + er.line : ""} -> ${er.message}${er.elementInfo ? ` | 元素=${er.elementInfo}` : ""}`);
           });
         }
       }
@@ -1948,7 +2003,7 @@
         if (deep.options.fetch) {
           lines.push(`  [Fetch/XHR 请求追踪（共 ${deep.requests.length} 条；网络耗时不计为主线程阻塞，不含正文与密钥）]`);
           deep.requests.slice(0, 20).forEach((r, i) => {
-            lines.push(`    #${i + 1} [${r.kind.toUpperCase()} ${r.method}] ${r.url} -> HTTP ${r.status} | ${r.durationMs}ms${r.failed ? " [失败]" : ""}${r.source ? ` | 来源:${r.source}` : ""}`);
+            lines.push(`    #${i + 1} [${r.kind.toUpperCase()} ${r.method}] ${r.url} -> HTTP ${r.status} | ${r.durationMs}ms${r.failed ? " [失败]" : ""}${r.source ? ` | 来源:${r.source}` : ""}${r.proxiedBy ? `（经由 ${r.proxiedBy} 的 fetch 代理转发）` : ""}`);
           });
         }
         if (deep.options.timers) {
@@ -2077,6 +2132,8 @@
         completenessScore: computeCompletenessScore(completeness),
         chatContext: state.testContext || getComparisonChatContext(),
         browser: getBrowser(),
+        startedEpoch: perfMsToEpoch(state.testStartPerf),
+        endedEpoch: perfMsToEpoch(endPerf),
         createdAt: new Date().toLocaleString("zh-CN"),
       };
       paintReport(state.report);
@@ -2829,6 +2886,14 @@
       if (elements.dailyHighFreq) elements.dailyHighFreq.textContent = hfParts.length ? hfParts.join(" · ") : "暂无明显高频";
       if (elements.dailyErrors) elements.dailyErrors.textContent = `${t.errors ?? sum.errors.length} 错 (${sum.errorGroupRank?.length || 0} 类) · CLS ${sum.clsTotal}`;
       if (elements.dailyOverhead) elements.dailyOverhead.textContent = `开销 ${sum.selfOverhead.totalMs} ms (${sum.selfOverhead.callbacks} 次)`;
+      if (elements.dailyAutoSaveSwitch) elements.dailyAutoSaveSwitch.checked = sum.autoSave !== false;
+      const prev = mon.getPreviousSession?.();
+      if (elements.dailyPrevBox) {
+        elements.dailyPrevBox.hidden = !prev;
+        if (prev && elements.dailyPrevMeta) {
+          elements.dailyPrevMeta.textContent = `${formatAbsDateTime(prev.startedAt)} ~ ${formatAbsTimeMs(prev.endedAt || prev.savedAt)} · 持续 ${formatUptimeShort(prev.uptimeMs)} · 报错 ${prev.totals?.errors ?? 0}`;
+        }
+      }
     }
 
     function aggregateDailyByExtension(scriptRank) {
@@ -2849,29 +2914,35 @@
       return [...byExt.values()].sort((a, b) => b.totalMs - a.totalMs);
     }
 
-    function createDailyUserReport() {
+    function createDailyUserReport(customSum = null, isPrevious = false) {
       const mon = getMonitor();
-      if (!mon) return "日常监听模块未初始化。";
-      const sum = mon.getSummary();
+      if (!mon && !customSum) return "日常监听模块未初始化。";
+      const sum = customSum || mon.getSummary();
       const t = sum.totals || {};
       const extTotals = aggregateDailyByExtension(sum.scriptRank);
       const errGroups = sum.errorGroupRank || [];
+      const loafsArr = sum.loafs || sum.topLoafs || [];
+      const ltArr = sum.longTasks || [];
+      const interArr = sum.interactions || [];
+      const lsArr = sum.layoutShifts || [];
+      const errArr = sum.errors || [];
       const lines = [
-        "【性能检测 · 日常全天监听报告（用户速览）】",
-        `生成时间：${new Date().toLocaleString("zh-CN")} | 已持续监听：${formatUptime(sum.uptimeMs)}（状态：${sum.enabled ? "运行中" : "已暂停"}）`,
+        isPrevious ? "【性能检测 · 上次会话日常监听报告（自动落盘找回 · 用户速览）】" : "【性能检测 · 日常全天监听报告（用户速览）】",
+        `生成时间：${new Date().toLocaleString("zh-CN")} | 绝对时间范围：${formatAbsRange(sum.startedAt, sum.endedAt || sum.savedAt || Date.now())}`,
+        `已持续监听：${formatUptime(sum.uptimeMs)}（${isPrevious ? "上次已结束会话，与本次时钟独立" : `状态：${sum.enabled ? "运行中" : "已暂停"}`}）`,
         "",
         "一、真实累计卡顿与异常总览（全程真实计数，不受缓冲截断影响）",
-        `· 画面明显掉帧/卡顿：真实累计 ${t.loafs ?? sum.loafs.length} 次（其中浏览器未说明来源 ${sum.unattributedLoafCount} 次；明细保留最近 ${sum.loafs.length} 条）`,
-        `· 界面短暂卡住不动：真实累计 ${t.longTasks ?? sum.longTasks.length} 次（明细保留最近 ${sum.longTasks.length} 条）`,
-        `· 点按钮或打字慢半拍：真实累计 ${t.interactions ?? sum.interactions.length} 次（明细保留最近 ${sum.interactions.length} 条）`,
-        `· 画面突然错位跳动：真实累计 ${t.layoutShifts ?? sum.layoutShifts.length} 次（累计偏移 CLS ${sum.clsTotal}）`,
-        `· 网页报错或资源加载失败：真实累计 ${t.errors ?? sum.errors.length} 次（归并后共 ${errGroups.length} 种不同错误）`,
+        `· 画面明显掉帧/卡顿：真实累计 ${t.loafs ?? loafsArr.length} 次（其中浏览器未说明来源 ${sum.unattributedLoafCount || 0} 次；明细保留 ${loafsArr.length} 条）`,
+        `· 界面短暂卡住不动：真实累计 ${t.longTasks ?? ltArr.length} 次（明细保留 ${ltArr.length} 条）`,
+        `· 点按钮或打字慢半拍：真实累计 ${t.interactions ?? interArr.length} 次（明细保留 ${interArr.length} 条）`,
+        `· 画面突然错位跳动：真实累计 ${t.layoutShifts ?? lsArr.length} 次（累计偏移 CLS ${sum.clsTotal ?? 0}）`,
+        `· 网页报错或资源加载失败：真实累计 ${t.errors ?? errArr.length} 次（归并后共 ${errGroups.length} 种不同错误）`,
       ];
-      const incidents = buildDailyIncidentSummary(sum, true);
+      const incidents = buildDailyIncidentSummary({ ...sum, loafs: loafsArr, longTasks: ltArr, interactions: interArr }, true);
       lines.push("", `保留样本中最严重的独立卡顿事件（合并后 ${incidents.length} 个；长任务、长帧和慢交互按时间重叠归并，不把指标数相加）`);
       if (!incidents.length) lines.push("当前保留样本中没有可归并的卡顿事件。");
       incidents.slice(0, 5).forEach((incident, index) => {
-        const at = incident.time ? new Date(incident.time).toLocaleString("zh-CN") : `performance.now ${Math.round(incident.start)}ms`;
+        const at = incident.time ? formatAbsDateTime(incident.time) : `performance.now ${Math.round(incident.start)}ms`;
         const indicators = Object.entries(incident.counts).filter(([, count]) => count).map(([label, count]) => `${label} ${count}项`).join("、");
         lines.push(`${index + 1}. ${at} · 峰值 ${formatDuration(incident.impact)} · ${indicators}${incident.source ? ` · 来源线索：${incident.source}` : ""}`);
       });
@@ -2886,11 +2957,12 @@
         lines.push("", "三、去重聚合报错 Top（相同错误已合并计数）");
         errGroups.slice(0, 6).forEach((g, i) => {
           const srcName = friendlySourceForUser(g.source, g.categoryLabel);
-          lines.push(`${i + 1}. ${srcName} (${g.source}${g.line ? ":" + g.line : ""}) -> ${g.message}【共发生 ${g.count} 次】`);
+          const elPart = g.elementInfo ? ` | 元素=${g.elementInfo}` : "";
+          lines.push(`${i + 1}. ${srcName} (${g.source}${g.line ? ":" + g.line : ""}) -> ${g.message}${elPart}【共发生 ${g.count} 次】`);
         });
       }
 
-      if (sum.snapshots.length) {
+      if (sum.snapshots?.length) {
         const first = sum.snapshots[0];
         const last = sum.snapshots[sum.snapshots.length - 1];
         const peakDom = Math.max(...sum.snapshots.map((s) => s.domCount || 0));
@@ -2902,15 +2974,22 @@
           lines.push(`· JS 堆内存：起始 ${first.memUsedMB} MB → 峰值 ${peakMem} MB → 当前 ${last.memUsedMB} MB（上限 ${last.memLimitMB} MB）`);
         }
       }
-      lines.push("", `监控器自身开销：累计 ${sum.selfOverhead.totalMs} ms（${sum.selfOverhead.callbacks} 次回调，单次最长 ${sum.selfOverhead.maxMs} ms）。`);
+      if (sum.selfOverhead) {
+        lines.push("", `监控器自身开销：累计 ${sum.selfOverhead.totalMs} ms（${sum.selfOverhead.callbacks} 次回调，单次最长 ${sum.selfOverhead.maxMs} ms）。`);
+      }
       return lines.join("\n");
     }
 
-    function createDailyAiReport() {
+    function createDailyAiReport(customSum = null, isPrevious = false) {
       const mon = getMonitor();
-      if (!mon) return "日常监听模块未初始化。";
-      const sum = mon.getSummary();
+      if (!mon && !customSum) return "日常监听模块未初始化。";
+      const sum = customSum || mon.getSummary();
       const t = sum.totals || {};
+      const loafsArr = sum.loafs || sum.topLoafs || [];
+      const ltArr = sum.longTasks || [];
+      const interArr = sum.interactions || [];
+      const lsArr = sum.layoutShifts || [];
+      const errArr = sum.errors || [];
       const droppedTotal = (t.droppedLoafs || 0) + (t.droppedLongTasks || 0) + (t.droppedInteractions || 0) + (t.droppedErrors || 0);
       const completeness = buildCompletenessChecklist({
         caps: sum.capabilities,
@@ -2919,7 +2998,7 @@
         hasFetch: false,
         hasTimers: false,
         hasLowLevel: false,
-        hasStorage: Boolean(state.storageDiag),
+        hasStorage: !isPrevious && Boolean(state.storageDiag),
         hasPreBuffer: false,
         hasTailBuffer: false,
         droppedTotal,
@@ -2930,20 +3009,21 @@
 
       const lines = [
         ...buildAiPromptHeader("日常全天监听"),
-        "【性能检测 · 日常全天监听完整实测日志】",
-        `生成时间：${new Date().toLocaleString("zh-CN")} | 监听起始：${new Date(sum.startedAt).toLocaleString("zh-CN")} | 持续：${formatUptime(sum.uptimeMs)}`,
-        `浏览器：${getBrowser()} | 逻辑处理器：${navigator.hardwareConcurrency || "未知"} 线程 | 前后台切换：${sum.visibilityEvents.length} 次`,
+        isPrevious ? "【性能检测 · 上次会话日常监听完整实测日志（自动落盘找回）】" : "【性能检测 · 日常全天监听完整实测日志】",
+        `生成时间：${new Date().toLocaleString("zh-CN")} | 持续：${formatUptime(sum.uptimeMs)}${sum.sessionId ? ` | sessionId=${sum.sessionId}` : ""}`,
+        `绝对时间范围（可与浏览器日志直接对齐）：${formatAbsRange(sum.startedAt, sum.endedAt || sum.savedAt || Date.now())}`,
+        `浏览器：${getBrowser()} | 逻辑处理器：${navigator.hardwareConcurrency || "未知"} 线程 | 前后台切换：${sum.visibilityEvents?.length ?? 0} 次`,
         ...formatCapabilitiesLines(sum.capabilities),
-        `监控器自身开销：callbacks=${sum.selfOverhead.callbacks}, totalMs=${sum.selfOverhead.totalMs}ms, maxMs=${sum.selfOverhead.maxMs}ms`,
+        sum.selfOverhead ? `监控器自身开销：callbacks=${sum.selfOverhead.callbacks}, totalMs=${sum.selfOverhead.totalMs}ms, maxMs=${sum.selfOverhead.maxMs}ms` : "",
         "",
         `一、采集完整度评分（${compScore}%）与真实计数/截断统计`,
-        `真实累计：LoAF=${t.loafs ?? sum.loafs.length}(保留${sum.loafs.length}/丢弃${t.droppedLoafs || 0}, 无法归因=${sum.unattributedLoafCount}次/${sum.unattributedLoafMs}ms) | LongTasks=${t.longTasks ?? sum.longTasks.length}(保留${sum.longTasks.length}/丢弃${t.droppedLongTasks || 0}) | EventTiming=${t.interactions ?? sum.interactions.length}(保留${sum.interactions.length}/丢弃${t.droppedInteractions || 0}) | LayoutShift=${t.layoutShifts ?? sum.layoutShifts.length}(CLS=${sum.clsTotal}) | Errors=${t.errors ?? sum.errors.length}(归并${errGroups.length}类/丢弃${t.droppedErrors || 0})`,
+        `真实累计：LoAF=${t.loafs ?? loafsArr.length}(保留${loafsArr.length}/丢弃${t.droppedLoafs || 0}, 无法归因=${sum.unattributedLoafCount || 0}次/${sum.unattributedLoafMs || 0}ms) | LongTasks=${t.longTasks ?? ltArr.length}(保留${ltArr.length}/丢弃${t.droppedLongTasks || 0}) | EventTiming=${t.interactions ?? interArr.length}(保留${interArr.length}/丢弃${t.droppedInteractions || 0}) | LayoutShift=${t.layoutShifts ?? lsArr.length}(CLS=${sum.clsTotal ?? 0}) | Errors=${t.errors ?? errArr.length}(归并${errGroups.length}类/丢弃${t.droppedErrors || 0})`,
       ];
-      const incidents = buildDailyIncidentSummary(sum, true);
+      const incidents = buildDailyIncidentSummary({ ...sum, loafs: loafsArr, longTasks: ltArr, interactions: interArr }, true);
       lines.push("", `独立卡顿事件 Top 5（当前保留样本共 ${incidents.length} 个事件；重叠指标合并，不累加重复时长）`);
       if (!incidents.length) lines.push("当前保留样本中没有可归并的卡顿事件。");
       incidents.slice(0, 5).forEach((incident, index) => {
-        const at = incident.time ? new Date(incident.time).toISOString() : `perf=${Math.round(incident.start)}ms`;
+        const at = incident.time ? `${formatAbsTimeMs(incident.time)} (epoch=${Math.round(incident.time)})` : `perf=${Math.round(incident.start)}ms`;
         const indicators = Object.entries(incident.counts).filter(([, count]) => count).map(([label, count]) => `${label}=${count}`).join(",");
         lines.push(`  #${index + 1} ${at} | peak=${incident.impact}ms | span=${Math.round(incident.end - incident.start)}ms | ${indicators}${incident.source ? ` | sourceHint=${incident.source}` : ""}`);
       });
@@ -2961,57 +3041,58 @@
       });
 
       lines.push("", "三、全程 Top 15 最严重卡顿事件（不被环形缓冲挤掉，含同期酒馆事件与内存）");
-      const topLoafs = sum.topLoafs?.length ? sum.topLoafs : sum.loafs.slice().sort((a, b) => b.duration - a.duration).slice(0, 15);
+      const topLoafs = sum.topLoafs?.length ? sum.topLoafs : loafsArr.slice().sort((a, b) => b.duration - a.duration).slice(0, 15);
       if (!topLoafs.length) lines.push("无 LoAF 卡顿记录。");
       else topLoafs.forEach((lf, i) => {
-        const nearby = lf.nearbyEvents?.length ? lf.nearbyEvents : mon.findNearbyEvents(lf.startTime);
+        const nearby = lf.nearbyEvents?.length ? lf.nearbyEvents : (isPrevious ? [] : (mon?.findNearbyEvents?.(lf.startTime) || []));
         const scDesc = lf.scripts?.length
           ? lf.scripts.slice(0, 3).map((s) => `${detailedSourceForAi(s.url || s.shortPath)}${s.fn ? "#" + s.fn : ""}(${s.duration}ms${s.forcedLayoutMs ? `,强制布局${s.forcedLayoutMs}ms` : ""}${s.invokerType ? "," + s.invokerType : ""})`).join(" | ")
           : "无法归因（浏览器未暴露脚本）";
-        const timeStr = lf.at ? new Date(lf.at).toLocaleTimeString("zh-CN", { hour12: false }) : `@+${(lf.startTime / 1000).toFixed(2)}s`;
+        const timeStr = lf.at ? `${formatAbsTimeMs(lf.at)} @+${(lf.startTime / 1000).toFixed(2)}s` : `@+${(lf.startTime / 1000).toFixed(2)}s`;
         lines.push(`  #${i + 1} [${timeStr}] 总${lf.duration}ms (阻塞${lf.blockingDuration}ms, 渲染${lf.renderMs}ms, 布局${lf.styleAndLayoutMs}ms)${lf.memUsedMB ? ` [堆${lf.memUsedMB}MB]` : ""} -> ${scDesc}${nearby.length ? ` | 同期事件: ${nearby.join(", ")}` : ""}`);
       });
 
       lines.push("", "四、慢交互明细（Event Timing ≥40ms，三段拆解：输入排队 + 处理 + 渲染等待）");
-      if (!sum.interactions.length) lines.push("无慢交互记录。");
-      else sum.interactions.slice(-20).forEach((it, i) => {
-        const nearby = mon.findNearbyEvents(it.startTime);
-        const timeStr = it.at ? new Date(it.at).toLocaleTimeString("zh-CN", { hour12: false }) : `@+${(it.startTime / 1000).toFixed(2)}s`;
+      if (!interArr.length) lines.push("无慢交互记录。");
+      else interArr.slice(-20).forEach((it, i) => {
+        const nearby = isPrevious ? [] : (mon?.findNearbyEvents?.(it.startTime) || []);
+        const timeStr = it.at ? formatAbsTimeMs(it.at) : `@+${(it.startTime / 1000).toFixed(2)}s`;
         lines.push(`  #${i + 1} [${timeStr}] [${it.name}] 总${it.duration}ms (排队${it.inputDelayMs}ms + 处理${it.processingMs}ms + 绘制等待${it.renderWaitMs ?? 0}ms) 目标=${it.target || "(未知)"}${nearby.length ? ` | 同期事件: ${nearby.join(", ")}` : ""}`);
       });
 
       lines.push("", "五、酒馆事件排行（高频 Top 15 + 最慢 Top 10）");
-      if (!sum.eventRank.length) lines.push("无事件记录。");
+      if (!sum.eventRank?.length) lines.push("无事件记录。");
       else {
         lines.push("  [高频事件]");
         sum.eventRank.slice(0, 15).forEach((e, i) => lines.push(`    #${i + 1} ${e.name} | count=${e.count}, avg=${e.avgMs}ms, max=${e.maxTotalMs}ms`));
         lines.push("  [最慢事件]");
-        sum.slowEventRank.slice(0, 10).forEach((e, i) => lines.push(`    #${i + 1} ${e.name} | max=${e.maxTotalMs}ms, avg=${e.avgMs}ms, count=${e.count}`));
+        (sum.slowEventRank || []).slice(0, 10).forEach((e, i) => lines.push(`    #${i + 1} ${e.name} | max=${e.maxTotalMs}ms, avg=${e.avgMs}ms, count=${e.count}`));
       }
 
-      if (sum.repeatResources.length) {
+      if (sum.repeatResources?.length) {
         lines.push("", "六、高频重复 / 慢速 / 异常资源 Top 15");
         sum.repeatResources.slice(0, 15).forEach((r, i) => {
           lines.push(`  #${i + 1} ${detailedSourceForAi(r.url, r.label)} | count=${r.count}, max=${r.maxMs}ms, avg=${Math.round(r.totalMs / r.count)}ms${r.statusErrorCount ? `, errStatus=${r.statusErrorCount}` : ""}`);
         });
       }
 
-      lines.push("", `七、报错指纹聚合排行（共 ${t.errors ?? sum.errors.length} 次，归并为 ${errGroups.length} 类）`);
+      lines.push("", `七、报错指纹聚合排行（共 ${t.errors ?? errArr.length} 次，归并为 ${errGroups.length} 类）`);
       if (!errGroups.length) lines.push("无 JS 报错或资源加载失败记录。");
       else errGroups.slice(0, 20).forEach((g, i) => {
-        const fStr = new Date(g.firstAt).toLocaleTimeString("zh-CN", { hour12: false });
-        const lStr = new Date(g.lastAt).toLocaleTimeString("zh-CN", { hour12: false });
-        lines.push(`  #${i + 1} [${g.kind}] ×${g.count}次 (${fStr} ~ ${lStr}) | ${detailedSourceForAi(g.source, g.categoryLabel)}${g.line ? ":" + g.line : ""} -> ${g.message}${g.nearbyEvents?.length ? ` | 同期事件: ${g.nearbyEvents.join(", ")}` : ""}`);
+        const fStr = formatAbsTimeMs(g.firstAt);
+        const lStr = formatAbsTimeMs(g.lastAt);
+        const elPart = g.elementInfo ? ` | 元素=${g.elementInfo}` : "";
+        lines.push(`  #${i + 1} [${g.kind}] ×${g.count}次 (${fStr} ~ ${lStr}) | ${detailedSourceForAi(g.source, g.categoryLabel)}${g.line ? ":" + g.line : ""} -> ${g.message}${elPart}${g.nearbyEvents?.length ? ` | 同期事件: ${g.nearbyEvents.join(", ")}` : ""}`);
       });
 
-      if (sum.snapshots.length) {
+      if (sum.snapshots?.length) {
         const first = sum.snapshots[0];
         const last = sum.snapshots[sum.snapshots.length - 1];
         const peakDom = Math.max(...sum.snapshots.map((s) => s.domCount || 0));
         const memList = sum.snapshots.map((s) => s.memUsedMB).filter((v) => v != null);
         const peakMem = memList.length ? Math.max(...memList) : null;
         lines.push("", "八、内存与 DOM 节点趋势（每 30 秒采样一次）");
-        lines.push(`  采样点数：${sum.snapshots.length} | 起始 ${new Date(first.at).toLocaleTimeString("zh-CN", { hour12: false })} → 结束 ${new Date(last.at).toLocaleTimeString("zh-CN", { hour12: false })}`);
+        lines.push(`  采样点数：${sum.snapshots.length} | 起始 ${formatAbsTimeMs(first.at)} → 结束 ${formatAbsTimeMs(last.at)}`);
         lines.push(`  DOM 节点：起始 ${first.domCount} → 峰值 ${peakDom} → 当前 ${last.domCount}（聊天楼层 ${first.mesCount} → ${last.mesCount}）`);
         if (first.memUsedMB != null && last.memUsedMB != null) {
           lines.push(`  JS 堆内存：起始 ${first.memUsedMB} MB → 峰值 ${peakMem} MB → 当前 ${last.memUsedMB} MB（上限 ${last.memLimitMB} MB；整页内存不可归因给单一扩展）`);
@@ -3020,7 +3101,7 @@
         }
       }
 
-      if (state.storageDiag) {
+      if (!isPrevious && state.storageDiag) {
         const st = state.storageDiag;
         lines.push("", "九、本地存储与缓存体检（只读，不含聊天正文；HTTP 磁盘缓存大小网页无法直接读取）");
         lines.push(`  浏览器存储配额：已用 ${st.usageMB ?? "未知"} MB / 配额 ${st.quotaMB ?? "未知"} MB${st.usagePercent != null ? ` (${st.usagePercent}%)` : ""}`);
@@ -3031,14 +3112,17 @@
       return lines.join("\n");
     }
 
-    function buildUnifiedDailyReport() {
-      return `${createDailyUserReport()}\n\n${createDailyAiReport()}`;
+    function buildUnifiedDailyReport(customSum = null, isPrevious = false) {
+      return `${createDailyUserReport(customSum, isPrevious)}\n\n${createDailyAiReport(customSum, isPrevious)}`;
     }
 
+    let dailyLayerOpenedAt = 0;
+
     function openDailyMonitorPanel() {
-      const layer = byId("dailyLayer");
+      const layer = document.getElementById("dailyLayer") || byId("dailyLayer");
       if (!layer) { toast("日常监听详情未加载"); return; }
       if (!layer.hidden) return;
+      dailyLayerOpenedAt = performance.now();
       layer.hidden = false;
       try {
         refreshEnvironment();
@@ -3047,7 +3131,21 @@
         console.warn("[性能检测] 日常监听详情部分数据未能刷新。", error);
         toast("详情已打开，部分数据暂不可用");
       }
-      requestAnimationFrame(() => byId("dailyCloseButton")?.focus());
+      requestAnimationFrame(() => (document.getElementById("dailyCloseButton") || byId("dailyCloseButton"))?.focus());
+    }
+
+    function openPreviousDailyReport() {
+      const mon = getMonitor();
+      const prev = mon?.getPreviousSession?.();
+      if (!prev) { toast("没有上次会话的落盘数据"); return; }
+      const fullText = buildUnifiedDailyReport(prev, true);
+      openReport({
+        type: "日常监听（上次会话）",
+        createdAt: formatAbsDateTime(prev.endedAt || prev.savedAt || Date.now()),
+        text: fullText,
+        userText: fullText,
+        aiText: fullText,
+      });
     }
 
     async function openDailyReport() {
@@ -3582,10 +3680,11 @@
           if (!dup) {
             const rawStack = new Error().stack;
             const mon = getMonitor();
-            const hit = mon?.parseSourceFromStack?.(rawStack);
+            const hit = mon?.parseFetchSourceFromStack?.(rawStack) || mon?.parseSourceFromStack?.(rawStack);
             const srcLabel = hit?.url ? detailedSourceForAi(hit.url) : "";
+            const proxyLabel = hit?.proxiedBy?.url ? friendlySourceForUser(hit.proxiedBy.url) : "";
             const compactStack = extractCompactStack(rawStack, 4);
-            const rec = { method, url: cleanUrl, startTime: tNow, durationMs: 0, status: 0, bytes: 0, failed: false, source: srcLabel, stack: compactStack };
+            const rec = { method, url: cleanUrl, startTime: tNow, durationMs: 0, status: 0, bytes: 0, failed: false, source: srcLabel, proxiedBy: proxyLabel, stack: compactStack };
             card.requests.push(rec);
             if (p && typeof p.then === "function") {
               p.then(
@@ -3885,6 +3984,7 @@
         ...buildAiPromptHeader("启动深度检测"),
         "【性能检测 · 酒馆启动专项报告（AI 详细日志版）】",
         `报告时间：${new Date().toLocaleString("zh-CN")}`,
+        res?.startedAt && res?.finishedAt ? `绝对时间范围（可与浏览器日志直接对齐）：${formatAbsRange(res.startedAt, res.finishedAt)}` : "",
         `浏览器：${getBrowser()} | 逻辑处理器：${navigator.hardwareConcurrency || "未知"} 线程 | JS 堆内存：${getMemory() ? `${getMemory().used.toFixed(0)} / ${getMemory().limit.toFixed(0)} MB` : "浏览器未提供"}`,
         ...formatCapabilitiesLines(res?.capabilities || mon?.capabilities),
         "",
@@ -3902,19 +4002,19 @@
       const stLtTotal = ltList.reduce((acc, t) => acc + (t.duration || 0), 0);
       lines.push("", `三、启动期长任务阻塞（按耗时降序，共 ${ltList.length} 次，累计 ${formatDuration(stLtTotal)}）`);
       ltList.slice(0, 12).forEach((lt, i) => {
-        lines.push(`  #${i + 1} @+${(lt.startTime / 1000).toFixed(2)}s: 阻塞 ${lt.duration} ms${lt.attribution ? ` (${lt.attribution})` : ""}`);
+        lines.push(`  #${i + 1} [${formatPerfAbsTime(lt.startTime)} @+${(lt.startTime / 1000).toFixed(2)}s]: 阻塞 ${lt.duration} ms${lt.attribution ? ` (${lt.attribution})` : ""}`);
       });
 
       lines.push("", `四、启动期长动画帧 LoAF 归因（按耗时降序，共 ${loafList.length} 次）`);
       loafList.slice(0, 15).forEach((lf, i) => {
         const sc = (lf.scripts || []).slice(0, 3).map((s) => `${detailedSourceForAi(s.url || s.shortPath)}(${s.duration}ms${s.invokerType ? "," + s.invokerType : ""})`).join(" | ") || "无法归因";
-        lines.push(`  #${i + 1} @+${(lf.startTime / 1000).toFixed(2)}s 总${lf.duration}ms(渲染${lf.renderMs || 0}ms,布局${lf.styleAndLayoutMs || 0}ms) -> ${sc}`);
+        lines.push(`  #${i + 1} [${lf.at ? formatAbsTimeMs(lf.at) : formatPerfAbsTime(lf.startTime)} @+${(lf.startTime / 1000).toFixed(2)}s] 总${lf.duration}ms(渲染${lf.renderMs || 0}ms,布局${lf.styleAndLayoutMs || 0}ms) -> ${sc}`);
       });
 
       if (errList.length) {
         lines.push("", `五、启动期报错与资源加载失败（共 ${errList.length} 次）`);
         errList.slice(0, 15).forEach((er, i) => {
-          lines.push(`  #${i + 1} [${er.kind}] ${detailedSourceForAi(er.source, er.categoryLabel)} -> ${er.message}`);
+          lines.push(`  #${i + 1} [${er.at ? formatAbsTimeMs(er.at) : formatPerfAbsTime(er.perfAt)}] [${er.kind}] ${detailedSourceForAi(er.source, er.categoryLabel)} -> ${er.message}${er.elementInfo ? ` | 元素=${er.elementInfo}` : ""}`);
         });
       }
 
@@ -4053,6 +4153,7 @@
         ...buildAiPromptHeader("打开聊天深度检测"),
         "【性能检测 · 打开聊天专项报告（AI 详细日志版）】",
         `检测时间：${card.createdAt || new Date().toLocaleString("zh-CN")} | 聊天：${card.name} | 结算方式：${card.source}`,
+        card.startedEpoch && card.endedEpoch ? `绝对时间范围（可与浏览器日志直接对齐）：${formatAbsRange(card.startedEpoch, card.endedEpoch)}` : "",
         `浏览器：${getBrowser()} | 逻辑处理器：${navigator.hardwareConcurrency || "未知"} 线程 | JS 堆内存：${ctx.memory ? `${ctx.memory.used.toFixed(0)} / ${ctx.memory.limit.toFixed(0)} MB` : "浏览器未提供"}`,
         ...formatCapabilitiesLines(mon?.capabilities),
         "",
@@ -4078,7 +4179,8 @@
         lines.push("", `四、切聊期网络请求 Top（共 ${card.requests.length} 条；网络等待不等于主线程阻塞）`);
         card.requests.slice().sort((a, b) => b.durationMs - a.durationMs).slice(0, 12).forEach((r, i) => {
           const stackNote = ((r.durationMs >= 300 || r.failed) && r.stack?.length) ? ` | 栈: ${r.stack.join(" ← ")}` : "";
-          lines.push(`  #${i + 1} [${r.method}] ${r.url} | ${r.durationMs}ms | HTTP ${r.status || "?"} | 体积 ${formatBytes(r.bytes)}${r.source ? ` | 发起方: ${r.source}` : ""}${stackNote}${r.failed ? " [失败]" : ""}`);
+          const proxyNote = r.proxiedBy ? `（经由 ${r.proxiedBy} 的 fetch 代理转发）` : "";
+          lines.push(`  #${i + 1} [${r.method}] ${r.url} | ${r.durationMs}ms | HTTP ${r.status || "?"} | 体积 ${formatBytes(r.bytes)}${r.source ? ` | 发起方: ${r.source}` : ""}${proxyNote}${stackNote}${r.failed ? " [失败]" : ""}`);
         });
       }
 
@@ -4103,16 +4205,17 @@
           lines.push(`  · LoAF #${i + 1}: 总${lf.duration}ms (渲染${lf.renderMs}ms, 布局${lf.styleAndLayoutMs}ms) -> ${sc}`);
         });
         (win.errors || []).slice(0, 8).forEach((er, i) => {
-          lines.push(`  · 报错 #${i + 1} [${er.kind}] ${detailedSourceForAi(er.source, er.categoryLabel)} -> ${er.message}`);
+          lines.push(`  · 报错 #${i + 1} [${er.at ? formatAbsTimeMs(er.at) : formatPerfAbsTime(er.perfAt)}] [${er.kind}] ${detailedSourceForAi(er.source, er.categoryLabel)} -> ${er.message}${er.elementInfo ? ` | 元素=${er.elementInfo}` : ""}`);
         });
       }
 
       const trace = buildCardTrace(card);
       if (trace.length) {
-        lines.push("", `六、切聊统一时间轴 Trace（共 ${trace.length} 条关键轨迹，按相对起点排序）`);
+        lines.push("", `六、切聊统一时间轴 Trace（共 ${trace.length} 条关键轨迹，含绝对时间与相对起点偏移）`);
         trace.forEach((ev) => {
+          const absStr = Number.isFinite(card.startedEpoch) ? formatAbsTimeMs(card.startedEpoch + ev.at) : formatPerfAbsTime((card.startedAt || 0) + ev.at);
           const tStr = ev.at >= 1000 ? `+${(ev.at / 1000).toFixed(2)}s` : `+${ev.at}ms`;
-          lines.push(`  ${tStr} ${ev.icon} [${ev.stage}] ${ev.text}`);
+          lines.push(`  ${absStr} (${tStr}) ${ev.icon} [${ev.stage}] ${ev.text}`);
         });
       }
 
@@ -4170,6 +4273,8 @@
         duration,
         source,
         startedAt,
+        startedEpoch: perfMsToEpoch(startedAt),
+        endedEpoch: perfMsToEpoch(tPaint),
         tPreEmit,
         tEvent,
         tPaint,
@@ -5127,24 +5232,26 @@
       if (btn && !state.running) applyModePreset(btn.dataset.mode);
     });
     elements.exportJsonButton?.addEventListener("click", downloadJsonPacket);
-    const dailyDetailsButton = elements.dailyViewButton;
+    const dailyDetailsButton = elements.dailyViewButton || document.getElementById("dailyViewButton");
     if (dailyDetailsButton) {
-      const openFromButton = (event) => {
+      dailyDetailsButton.addEventListener("click", (event) => {
         event.preventDefault();
         event.stopPropagation();
         openDailyMonitorPanel();
-      };
-      dailyDetailsButton.addEventListener("pointerup", (event) => {
-        if (!event.isPrimary || event.button !== 0) return;
-        openFromButton(event);
       });
-      dailyDetailsButton.addEventListener("click", openFromButton);
     }
     document.getElementById("dailyCloseButton")?.addEventListener("click", () => { document.getElementById("dailyLayer").hidden = true; });
     document.getElementById("dailyLayer")?.addEventListener("click", (event) => {
+      if (performance.now() - dailyLayerOpenedAt < 250) return;
       if (event.target === document.getElementById("dailyLayer")) document.getElementById("dailyLayer").hidden = true;
     });
     document.getElementById("dailyFullReportButton")?.addEventListener("click", () => void openDailyReport());
+    elements.dailyPrevReportButton?.addEventListener("click", openPreviousDailyReport);
+    elements.dailyAutoSaveSwitch?.addEventListener("change", (event) => {
+      const mon = getMonitor();
+      mon?.setAutoSaveEnabled?.(Boolean(event.target.checked));
+      toast(event.target.checked ? "已开启自动落盘（切后台/每分钟保存）" : "已关闭自动落盘");
+    });
     elements.dailyCopyButton?.addEventListener("click", copyDailyReport);
     elements.dailyToggleButton?.addEventListener("click", toggleDailyMonitor);
     elements.dailySaveButton?.addEventListener("click", saveDailySnapshot);
