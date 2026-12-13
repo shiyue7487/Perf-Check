@@ -187,51 +187,53 @@
     .mv-details-body { padding: 0 15px 14px; }
 
     .pc-daily-bar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
+      display: grid;
+      gap: 10px;
       margin-bottom: 12px;
-      padding: 9px 11px;
+      padding: 12px 13px;
       border: 1px solid var(--mv-line);
-      border-radius: 13px;
+      border-radius: 15px;
       background: var(--mv-card);
     }
+    .pc-daily-bar-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
     .pc-daily-bar-main { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
     .pc-daily-dot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--mv-faint); }
     .pc-daily-dot.running { background: var(--mv-good); animation: mv-pulse 2s ease infinite; }
     .pc-daily-bar-copy { display: grid; min-width: 0; gap: 2px; }
-    .pc-daily-title { font-size: 11px; font-weight: 550; }
+    .pc-daily-title { font-size: 12px; font-weight: 600; }
     .pc-daily-title strong { color: var(--mv-good); font-weight: 650; }
     .pc-daily-bar.paused .pc-daily-title strong { color: var(--mv-muted); }
     .pc-daily-bar-note { min-width: 0; overflow: hidden; color: var(--mv-faint); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
-    .pc-daily-controls { display: flex; flex: none; align-items: center; gap: 6px; }
-    .pc-switch { position: relative; display: inline-flex; align-items: center; width: 34px; height: 20px; flex: none; cursor: pointer; }
+    .pc-daily-bar-btns { display: grid; grid-template-columns: 2fr 1fr; gap: 8px; }
+    .pc-switch { position: relative; display: inline-flex; align-items: center; width: 38px; height: 22px; flex: none; cursor: pointer; }
     .pc-switch input { position: absolute; opacity: 0; width: 0; height: 0; }
     .pc-switch-track {
-      position: relative; width: 34px; height: 20px; border-radius: 999px;
+      position: relative; width: 38px; height: 22px; border-radius: 999px;
       background: var(--mv-soft); border: 1px solid var(--mv-line);
       transition: background 160ms ease, border-color 160ms ease;
     }
     .pc-switch-track::after {
-      content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px;
+      content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px;
       border-radius: 50%; background: var(--mv-text); transition: transform 160ms ease;
     }
     .pc-switch input:checked + .pc-switch-track { background: color-mix(in srgb, var(--mv-good) 32%, var(--mv-soft)); border-color: var(--mv-good); }
-    .pc-switch input:checked + .pc-switch-track::after { transform: translateX(14px); background: var(--mv-good); }
+    .pc-switch input:checked + .pc-switch-track::after { transform: translateX(16px); background: var(--mv-good); }
     .pc-daily-report-btn {
-      flex: none; min-height: 30px; padding: 0 11px; border: 1px solid var(--mv-accent);
-      border-radius: 999px; color: var(--mv-accent); background: var(--mv-accent-dark);
-      font-size: 11px; font-weight: 600; cursor: pointer; white-space: nowrap;
+      min-height: 34px; padding: 0 12px; border: 1px solid var(--mv-accent);
+      border-radius: 10px; color: var(--mv-accent); background: var(--mv-accent-dark);
+      font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap;
     }
     .pc-daily-report-btn:hover { filter: brightness(1.08); }
     .pc-daily-view-btn {
-      flex: none; display: inline-flex; align-items: center; justify-content: center;
-      min-width: 30px; min-height: 30px; padding: 0 7px; border: 1px solid var(--mv-line);
-      border-radius: 999px; color: var(--mv-muted); background: var(--mv-soft);
-      font-size: 13px; font-weight: 700; letter-spacing: 1px; cursor: pointer;
+      min-height: 34px; padding: 0 10px; border: 1px solid var(--mv-line);
+      border-radius: 10px; color: var(--mv-muted); background: var(--mv-soft);
+      font-size: 12px; font-weight: 550; cursor: pointer; white-space: nowrap;
     }
     .pc-daily-view-btn:hover { border-color: var(--mv-accent); color: var(--mv-text); }
+    .pc-rec-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-bottom: 10px; padding: 4px; border: 1px solid var(--mv-line); border-radius: 11px; background: var(--mv-soft); }
+    .pc-rec-tab { min-height: 32px; border: 0; border-radius: 8px; background: transparent; color: var(--mv-muted); font-size: 11px; font-weight: 600; cursor: pointer; transition: background 140ms ease, color 140ms ease; }
+    .pc-rec-tab.active { background: var(--mv-panel); color: var(--mv-text); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.22); }
+    .pc-rec-tag { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 999px; background: color-mix(in srgb, var(--mv-good) 20%, transparent); color: var(--mv-good); font-size: 10px; font-weight: 600; vertical-align: middle; }
 
     .pc-mode-note { margin: 0 0 10px; color: var(--mv-muted); font-size: 10px; line-height: 1.6; }
     .pc-daily-layer {
@@ -508,20 +510,22 @@
         <main class="mv-content">
           <div class="mv-page" id="mvPerformance">
             <div class="pc-daily-bar" id="dailyBar">
-              <div class="pc-daily-bar-main">
-                <span class="pc-daily-dot running" id="dailyDot" aria-hidden="true"></span>
-                <div class="pc-daily-bar-copy">
-                  <span class="pc-daily-title">日常监听 <strong id="dailyStatusText">运行中</strong></span>
-                  <span class="pc-daily-bar-note">已监听 <span id="dailyUptime">—</span> · 卡顿 <span id="dailyAnomalies">0</span></span>
+              <div class="pc-daily-bar-top">
+                <div class="pc-daily-bar-main">
+                  <span class="pc-daily-dot running" id="dailyDot" aria-hidden="true"></span>
+                  <div class="pc-daily-bar-copy">
+                    <span class="pc-daily-title">日常监听 <strong id="dailyStatusText">运行中</strong></span>
+                    <span class="pc-daily-bar-note">固定低开销 · 已监听 <span id="dailyUptime">—</span> · 卡顿 <span id="dailyAnomalies">0</span></span>
+                  </div>
                 </div>
-              </div>
-              <div class="pc-daily-controls">
                 <label class="pc-switch" title="开启或暂停日常低开销监听">
                   <input type="checkbox" id="dailySwitchInput" checked aria-label="开启或暂停日常监听" />
                   <span class="pc-switch-track"></span>
                 </label>
-                <button class="pc-daily-report-btn" id="dailyReportButton" type="button">日常报告</button>
-                <button class="pc-daily-view-btn" id="dailyViewButton" type="button" aria-label="日常监听更多设置与设备详情" title="更多设置与设备详情">···</button>
+              </div>
+              <div class="pc-daily-bar-btns">
+                <button class="pc-daily-report-btn" id="dailyReportButton" type="button">查看日常报告</button>
+                <button class="pc-daily-view-btn" id="dailyViewButton" type="button" aria-label="日常监听更多设置与设备详情">更多</button>
               </div>
             </div>
 
@@ -590,8 +594,12 @@
 
             <section class="mv-card">
               <div class="mv-card-head"><h2>检测记录</h2><span class="mv-badge" id="recordCountBadge">0 条</span></div>
+              <div class="pc-rec-tabs" id="recordGroupTabs" role="tablist" aria-label="记录分类">
+                <button class="pc-rec-tab active" type="button" role="tab" aria-selected="true" data-rec-group="special" id="recTabSpecial">专项检测 (0)</button>
+                <button class="pc-rec-tab" type="button" role="tab" aria-selected="false" data-rec-group="dailyAuto" id="recTabDailyAuto">日常落盘 (0/10)</button>
+              </div>
               <div class="mv-records" id="recordList"><div class="mv-record-empty">每次定向检测、开机检测、打开聊天和静态扫描都会单独保存一份报告。</div></div>
-              <p class="mv-button-note">记录保存在本机浏览器，最多保留 30 条；点「查看」只看当次报告，不会和其他检测混在一起。</p>
+              <p class="mv-button-note" id="recordGroupNote">专项检测最多保留 30 条；日常自动落盘独立保存最近 10 次会话，与专项检测分开存放、互不混杂。</p>
             </section>
           </div>
 
@@ -856,6 +864,7 @@
       saveReportRecordButton: byId("saveReportRecordButton"),
       shareReportButton: byId("shareReportButton"), exportJsonButton: byId("exportJsonButton"),
       reportStamp: byId("reportStamp"), recordList: byId("recordList"), recordCountBadge: byId("recordCountBadge"),
+      recordGroupTabs: byId("recordGroupTabs"), recTabSpecial: byId("recTabSpecial"), recTabDailyAuto: byId("recTabDailyAuto"), recordGroupNote: byId("recordGroupNote"),
       startupTestButton: byId("startupTestButton"),
       p95Detail: byId("p95Detail"), maxFrameDetail: byId("maxFrameDetail"), blockingDetail: byId("blockingDetail"),
       maxTaskDetail: byId("maxTaskDetail"), slowFrameDetail: byId("slowFrameDetail"), durationDetail: byId("durationDetail"), adviceList: byId("adviceList"),
@@ -896,7 +905,7 @@
       },
       extNameMap: new Map(),
       staticScanResult: null,
-      tavernEvents: null, reportTab: "user", records: [], viewRecord: null,
+      tavernEvents: null, reportTab: "user", records: [], viewRecord: null, recordGroup: "special",
       dailyUiTimer: 0,
     };
 
@@ -4380,13 +4389,110 @@
       if (!record) return currentReportText();
       return record.text || record.aiText || record.userText || "";
     }
+    function buildAutoHistoryRecord(sum, isCurrent = false) {
+      const t = sum.totals || {};
+      const endTs = sum.endedAt || sum.savedAt || Date.now();
+      const fullText = buildUnifiedDailyReport(sum, !isCurrent);
+      return {
+        id: `auto_${sum.sessionId}`,
+        sessionId: sum.sessionId,
+        type: isCurrent ? "日常自动落盘（本次）" : "日常自动落盘",
+        title: `日常监听 · ${formatUptime(sum.uptimeMs)}`,
+        createdAt: `${formatAbsDateTime(sum.startedAt)} ~ ${formatAbsTimeMs(endTs)}`,
+        summary: `卡顿：LoAF ${t.loafs ?? 0} 次 · 长任务 ${t.longTasks ?? 0} 次 · 慢交互 ${t.interactions ?? 0} 次 · 报错 ${t.errors ?? 0} 次`,
+        data: sum,
+        text: fullText,
+        userText: fullText,
+        aiText: fullText,
+        isCurrentSession: isCurrent,
+      };
+    }
+
     function renderRecords() {
       const list = elements.recordList;
+      const mon = getMonitor();
+      const autoList = mon?.getAutoHistory?.() || [];
+      const curSid = mon?.getSummary?.()?.sessionId || "";
+      const totalCount = state.records.length + autoList.length;
+
       if (elements.recordsPageTab) {
-        elements.recordsPageTab.textContent = state.records.length ? `记录 (${state.records.length})` : "记录";
+        elements.recordsPageTab.textContent = totalCount ? `记录 (${totalCount})` : "记录";
+      }
+      if (elements.recTabSpecial) {
+        elements.recTabSpecial.textContent = `专项检测 (${state.records.length})`;
+        elements.recTabSpecial.classList.toggle("active", state.recordGroup === "special");
+        elements.recTabSpecial.setAttribute("aria-selected", String(state.recordGroup === "special"));
+      }
+      if (elements.recTabDailyAuto) {
+        elements.recTabDailyAuto.textContent = `日常落盘 (${autoList.length}/10)`;
+        elements.recTabDailyAuto.classList.toggle("active", state.recordGroup === "dailyAuto");
+        elements.recTabDailyAuto.setAttribute("aria-selected", String(state.recordGroup === "dailyAuto"));
       }
       if (!list) return;
+
+      if (state.recordGroup === "dailyAuto") {
+        if (elements.recordCountBadge) elements.recordCountBadge.textContent = `${autoList.length} / 10 条`;
+        if (elements.recordGroupNote) elements.recordGroupNote.textContent = "开启自动落盘后，切后台或每分钟自动保存最近 10 次独立日常会话；刷新或杀进程都不会覆盖之前的记录。";
+        if (!autoList.length) {
+          list.innerHTML = '<div class="mv-record-empty">暂无自动落盘记录。开启日常监听与自动落盘后，切后台或每分钟会自动保存在这里（最多 10 条）。</div>';
+          return;
+        }
+        list.replaceChildren(...autoList.map((sum) => {
+          const isCur = Boolean(curSid && sum.sessionId === curSid);
+          const wrap = document.createElement("div");
+          wrap.className = "mv-record";
+
+          const head = document.createElement("div");
+          head.className = "mv-record-head";
+          const title = document.createElement("span");
+          title.className = "mv-record-title";
+          title.textContent = `日常监听 · ${formatUptime(sum.uptimeMs)}`;
+          if (isCur) {
+            const tag = document.createElement("span");
+            tag.className = "pc-rec-tag";
+            tag.textContent = "本次";
+            title.appendChild(tag);
+          }
+          const time = document.createElement("span");
+          time.className = "mv-record-time";
+          time.textContent = `${formatAbsDateTime(sum.startedAt)} ~ ${formatAbsTimeMs(sum.endedAt || sum.savedAt)}`;
+          head.append(title, time);
+
+          const t = sum.totals || {};
+          const summary = document.createElement("div");
+          summary.className = "mv-record-summary";
+          summary.textContent = `LoAF ${t.loafs ?? 0} 次 · 长任务 ${t.longTasks ?? 0} 次 · 慢交互 ${t.interactions ?? 0} 次 · 报错 ${t.errors ?? 0} 次 (${sum.errorGroupRank?.length || 0} 类)`;
+
+          const actions = document.createElement("div");
+          actions.className = "mv-record-actions";
+          const viewBtn = document.createElement("button");
+          viewBtn.type = "button"; viewBtn.textContent = "查看";
+          viewBtn.addEventListener("click", () => openReport(buildAutoHistoryRecord(sum, isCur)));
+          const copyBtn = document.createElement("button");
+          copyBtn.type = "button"; copyBtn.textContent = "复制";
+          copyBtn.addEventListener("click", () => void copyText(buildUnifiedDailyReport(sum, !isCur)));
+          const shareBtn = document.createElement("button");
+          shareBtn.type = "button"; shareBtn.textContent = "分享";
+          shareBtn.addEventListener("click", () => void shareRecord(buildAutoHistoryRecord(sum, isCur)));
+          const delBtn = document.createElement("button");
+          delBtn.type = "button"; delBtn.className = "danger"; delBtn.textContent = "删除";
+          delBtn.addEventListener("click", () => {
+            if (!window.confirm("删除这条日常自动落盘记录？")) return;
+            mon?.deleteAutoHistory?.(sum.sessionId);
+            renderRecords();
+            if (state.viewRecord?.sessionId === sum.sessionId) closeReport();
+            toast("自动落盘记录已删除");
+          });
+          actions.append(viewBtn, copyBtn, shareBtn, delBtn);
+
+          wrap.append(head, summary, actions);
+          return wrap;
+        }));
+        return;
+      }
+
       if (elements.recordCountBadge) elements.recordCountBadge.textContent = `${state.records.length} 条`;
+      if (elements.recordGroupNote) elements.recordGroupNote.textContent = "专项检测最多保留 30 条（开机、打开聊天、定向检测、静态扫描与手动存的快照）；日常自动落盘在右侧独立存放最近 10 条。";
       if (!state.records.length) {
         list.innerHTML = '<div class="mv-record-empty">每次定向检测、开机检测、打开聊天和静态扫描都会单独保存一份报告。</div>';
         return;
@@ -4810,7 +4916,11 @@
         storage: state.storageDiag || null,
       };
 
-      if (mon) files["daily-monitor.json"] = mon.getSummary();
+      if (mon) {
+        files["daily-monitor.json"] = mon.getSummary();
+        const autoHist = mon.getAutoHistory?.() || [];
+        if (autoHist.length) files["daily-auto-history.json"] = autoHist;
+      }
       if (eventAudit?.available) files["extension-events.json"] = eventAudit;
 
       const latestStartup = state.records.find((r) => r.type === "启动检测");
@@ -5338,7 +5448,17 @@
     });
     elements.dailySaveButton?.addEventListener("click", saveDailySnapshot);
     elements.dailyClearButton?.addEventListener("click", clearDailyMonitor);
-    window.addEventListener("perf-check:monitor-changed", updateDailyUI);
+    window.addEventListener("perf-check:monitor-changed", () => { updateDailyUI(); renderRecords(); });
+    window.addEventListener("perf-check:auto-history-changed", renderRecords);
+    elements.recordGroupTabs?.addEventListener("click", (event) => {
+      const tab = event.target.closest?.("[data-rec-group]");
+      if (!tab) return;
+      const next = tab.dataset.recGroup;
+      if (next && next !== state.recordGroup) {
+        state.recordGroup = next;
+        renderRecords();
+      }
+    });
     state.dailyUiTimer = window.setInterval(() => {
       if (!stage.hidden) updateDailyUI();
     }, 2000);

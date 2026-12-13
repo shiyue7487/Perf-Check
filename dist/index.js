@@ -8,6 +8,8 @@ const STARTUP_TEST_KEY = "perfCheck.startupTest";
 const STARTUP_RESULT_KEY = "perfCheck.startupResult";
 const MONITOR_CONFIG_KEY = "perfCheck.monitorConfig.v1";
 const DAILY_SESSION_KEY = "perfCheck.dailyLastSession.v1";
+const DAILY_HISTORY_KEY = "perfCheck.dailyAutoHistory.v1";
+const DAILY_HISTORY_LIMIT = 10;
 const DISPLAY_NAME = "性能检测 · 测试版";
 const EXTENSION_ID = "third-party/Perf-Check";
 const CONTROLS_ID = "perf-check-extension-entry";
@@ -348,13 +350,43 @@ function createAlwaysOnMonitor() {
   };
 
   const sessionId = `daily_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-  let previousSession = null;
-  try {
-    const saved = JSON.parse(localStorage.getItem(DAILY_SESSION_KEY) || "null");
-    if (saved && saved.sessionId && saved.sessionId !== sessionId && (saved.uptimeMs >= 3000 || saved.anomalyTotal > 0 || (saved.totals?.errors || 0) > 0)) {
-      previousSession = saved;
+
+  function readAutoHistoryRaw() {
+    let list = [];
+    try {
+      const parsed = JSON.parse(localStorage.getItem(DAILY_HISTORY_KEY) || "[]");
+      if (Array.isArray(parsed)) {
+        list = parsed.filter((x) => x && x.sessionId && (x.uptimeMs >= 3000 || x.anomalyTotal > 0 || (x.totals?.errors || 0) > 0));
+      }
+    } catch { list = []; }
+    // 兼容迁移旧版单条落盘键 perfCheck.dailyLastSession.v1
+    try {
+      const legacy = JSON.parse(localStorage.getItem(DAILY_SESSION_KEY) || "null");
+      if (legacy && legacy.sessionId && !list.some((x) => x.sessionId === legacy.sessionId)) {
+        if (legacy.uptimeMs >= 3000 || legacy.anomalyTotal > 0 || (legacy.totals?.errors || 0) > 0) {
+          list.unshift(legacy);
+          list = list.slice(0, DAILY_HISTORY_LIMIT);
+          localStorage.setItem(DAILY_HISTORY_KEY, JSON.stringify(list));
+        }
+      }
+      if (legacy) localStorage.removeItem(DAILY_SESSION_KEY);
+    } catch { /* 忽略旧键迁移异常 */ }
+    return list.slice(0, DAILY_HISTORY_LIMIT);
+  }
+
+  function writeAutoHistoryRaw(list) {
+    const trimmed = list.slice(0, DAILY_HISTORY_LIMIT);
+    for (let len = trimmed.length; len >= 1; len--) {
+      try {
+        localStorage.setItem(DAILY_HISTORY_KEY, JSON.stringify(trimmed.slice(0, len)));
+        return true;
+      } catch { /* 配额紧张时自动淘汰最旧条目重试 */ }
     }
-  } catch { previousSession = null; }
+    return false;
+  }
+
+  let autoHistory = readAutoHistoryRaw();
+  let previousSession = autoHistory.find((x) => x.sessionId !== sessionId) || null;
   let lastPersistAt = 0;
 
   const state = {
@@ -1082,7 +1114,7 @@ function createAlwaysOnMonitor() {
   }
 
   /**
-   * 将当前日常会话的紧凑摘要同步写入 localStorage，防止手机强杀进程导致数据丢失
+   * 将当前日常会话的紧凑摘要同步写入 10 条历史队列，防止手机强杀进程导致数据丢失
    */
   function persistSession(force = false) {
     if (!state.enabled) return false;
@@ -1102,22 +1134,25 @@ function createAlwaysOnMonitor() {
         anomalyTotal: full.anomalyTotal,
         totals: full.totals,
         clsTotal: full.clsTotal,
-        topLoafs: full.topLoafs.slice(0, 15),
-        interactions: full.interactions.slice(-25),
-        errorGroupRank: full.errorGroupRank.slice(0, 25),
-        snapshots: full.snapshots.slice(-30),
-        scriptRank: full.scriptRank.slice(0, 40),
-        eventRank: full.eventRank.slice(0, 20),
-        slowEventRank: full.slowEventRank.slice(0, 15),
-        repeatResources: full.repeatResources.slice(0, 20),
+        topLoafs: full.topLoafs.slice(0, 10).map((lf) => ({ ...lf, scripts: (lf.scripts || []).slice(0, 2) })),
+        interactions: full.interactions.slice(-15),
+        errorGroupRank: full.errorGroupRank.slice(0, 15),
+        snapshots: full.snapshots.slice(-15),
+        scriptRank: full.scriptRank.slice(0, 25),
+        eventRank: full.eventRank.slice(0, 15),
+        slowEventRank: full.slowEventRank.slice(0, 10),
+        repeatResources: full.repeatResources.slice(0, 12),
         unattributedLoafCount: full.unattributedLoafCount,
         unattributedLoafMs: full.unattributedLoafMs,
         selfOverhead: full.selfOverhead,
       };
-      const raw = JSON.stringify(compact);
-      if (raw.length <= 180000) {
-        localStorage.setItem(DAILY_SESSION_KEY, raw);
+      const curList = readAutoHistoryRaw().filter((x) => x.sessionId !== compact.sessionId);
+      curList.unshift(compact);
+      if (writeAutoHistoryRaw(curList)) {
+        autoHistory = curList.slice(0, DAILY_HISTORY_LIMIT);
+        previousSession = autoHistory.find((x) => x.sessionId !== sessionId) || null;
         lastPersistAt = now;
+        window.dispatchEvent(new CustomEvent("perf-check:auto-history-changed"));
         return true;
       }
     } catch { /* 存储配额满时静默忽略 */ }
@@ -1149,9 +1184,27 @@ function createAlwaysOnMonitor() {
       window.dispatchEvent(new CustomEvent("perf-check:monitor-changed", { detail: { autoSave: Boolean(flag) } }));
     },
     getPreviousSession: () => previousSession,
+    getAutoHistory: () => {
+      autoHistory = readAutoHistoryRaw();
+      previousSession = autoHistory.find((x) => x.sessionId !== sessionId) || null;
+      return autoHistory.slice();
+    },
+    deleteAutoHistory(targetSessionId) {
+      const next = readAutoHistoryRaw().filter((x) => x.sessionId !== targetSessionId);
+      try { localStorage.setItem(DAILY_HISTORY_KEY, JSON.stringify(next)); } catch { /* 忽略 */ }
+      autoHistory = next;
+      previousSession = autoHistory.find((x) => x.sessionId !== sessionId) || null;
+      window.dispatchEvent(new CustomEvent("perf-check:auto-history-changed"));
+      window.dispatchEvent(new CustomEvent("perf-check:monitor-changed", { detail: { hasPreviousSession: Boolean(previousSession) } }));
+    },
     clearPreviousSession() {
+      autoHistory = [];
       previousSession = null;
-      try { localStorage.removeItem(DAILY_SESSION_KEY); } catch { /* 忽略 */ }
+      try {
+        localStorage.removeItem(DAILY_HISTORY_KEY);
+        localStorage.removeItem(DAILY_SESSION_KEY);
+      } catch { /* 忽略 */ }
+      window.dispatchEvent(new CustomEvent("perf-check:auto-history-changed"));
       window.dispatchEvent(new CustomEvent("perf-check:monitor-changed", { detail: { hasPreviousSession: false } }));
     },
     persistNow: () => persistSession(true),
