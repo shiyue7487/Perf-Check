@@ -22,14 +22,14 @@
       --mv-bad: #d46870;
     }
 
-    .mv-stage, .mv-stage *, .mv-report-layer, .mv-report-layer *, .mv-fab, .perf-check-external-entry { box-sizing: border-box; }
-    .mv-stage, .mv-report-layer, .mv-fab {
+    .mv-stage, .mv-stage *, .pc-daily-layer, .pc-daily-layer *, .mv-report-layer, .mv-report-layer *, .mv-fab, .perf-check-external-entry { box-sizing: border-box; }
+    .mv-stage, .pc-daily-layer, .mv-report-layer, .mv-fab {
       color: var(--mv-text);
       font-family: Inter, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
       -webkit-font-smoothing: antialiased;
     }
-    .mv-app button, .mv-app select, .mv-app input, .mv-report-sheet button, .mv-fab { font: inherit; }
-    .mv-app button, .mv-report-sheet button, .mv-fab { color: inherit; }
+    .mv-app button, .mv-app select, .mv-app input, .pc-daily-sheet button, .pc-daily-sheet select, .mv-report-sheet button, .mv-fab { font: inherit; }
+    .mv-app button, .pc-daily-sheet button, .mv-report-sheet button, .mv-fab { color: inherit; }
     .mv-stage[hidden], .mv-fab[hidden], .mv-report-layer[hidden], .mv-progress[hidden] { display: none !important; }
 
     .mv-stage {
@@ -197,14 +197,30 @@
       border-radius: 13px;
       background: var(--mv-card);
     }
-    .pc-daily-bar-main { display: flex; align-items: center; gap: 7px; min-width: 0; flex: 1; }
-    .pc-daily-dot { width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--mv-faint); }
+    .pc-daily-bar-main { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
+    .pc-daily-dot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--mv-faint); }
     .pc-daily-dot.running { background: var(--mv-good); animation: mv-pulse 2s ease infinite; }
-    .pc-daily-bar-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--mv-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
-    .pc-daily-bar-text strong { color: var(--mv-good); font-weight: 600; }
-    .pc-daily-bar.paused .pc-daily-bar-text strong { color: var(--mv-muted); }
-    .pc-daily-view-btn { flex: none; min-height: 26px; padding: 0 10px; border: 1px solid var(--mv-line); border-radius: 8px; color: var(--mv-text); background: var(--mv-soft); font-size: 11px; font-weight: 600; cursor: pointer; }
+    .pc-daily-bar-copy { display: grid; min-width: 0; gap: 2px; }
+    .pc-daily-title { font-size: 11px; font-weight: 550; }
+    .pc-daily-title strong { color: var(--mv-good); font-weight: 650; }
+    .pc-daily-bar.paused .pc-daily-title strong { color: var(--mv-muted); }
+    .pc-daily-bar-note { min-width: 0; overflow: hidden; color: var(--mv-faint); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .pc-daily-view-btn { flex: none; min-height: 32px; padding: 0 12px; border: 1px solid var(--mv-line); border-radius: 9px; color: var(--mv-text); background: var(--mv-soft); font-size: 11px; font-weight: 600; cursor: pointer; }
     .pc-daily-view-btn:hover { border-color: var(--mv-accent); }
+
+    .pc-mode-note { margin: 0 0 10px; color: var(--mv-muted); font-size: 10px; line-height: 1.6; }
+    .pc-daily-layer { position: fixed; inset: 0; z-index: 10010; display: flex; align-items: flex-end; justify-content: center; background: rgba(5, 5, 9, 0.74); }
+    .pc-daily-layer[hidden] { display: none !important; }
+    .pc-daily-sheet { display: flex; width: min(100%, 430px); max-height: 90dvh; flex-direction: column; overflow: hidden; border: 1px solid var(--mv-line); border-radius: 22px 22px 0 0; background: var(--mv-panel); }
+    .pc-daily-sheet > header { display: flex; flex: none; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 16px 15px 12px; border-bottom: 1px solid var(--mv-line); }
+    .pc-daily-sheet h2 { margin: 0; font-size: 15px; }
+    .pc-daily-sheet header p { margin: 4px 0 0; color: var(--mv-muted); font-size: 10px; line-height: 1.5; }
+    .pc-daily-sheet-body { min-height: 0; overflow-y: auto; padding: 12px 15px; overscroll-behavior: contain; }
+    .pc-daily-sheet-body .mv-details { margin: 12px 0 0; }
+    .pc-daily-actions { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; flex: none; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--mv-line); background: var(--mv-panel); }
+    .pc-daily-actions button { min-width: 0; min-height: 38px; padding: 0 4px; font-size: 10px; white-space: nowrap; }
+    .pc-daily-summary-note { margin: 8px 0 0; color: var(--mv-faint); font-size: 10px; line-height: 1.55; }
+    .pc-daily-full-report { margin-top: 10px; }
 
     .pc-action-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
     .pc-action-btn {
@@ -257,7 +273,7 @@
       width: 100vw;
       height: 100vh;
       height: 100dvh;
-      z-index: 10010;
+      z-index: 10030;
       display: flex;
       align-items: flex-end;
       justify-content: center;
@@ -462,27 +478,30 @@
             <div class="pc-daily-bar" id="dailyBar">
               <div class="pc-daily-bar-main">
                 <span class="pc-daily-dot running" id="dailyDot" aria-hidden="true"></span>
-                <span class="pc-daily-bar-text">日常监听 <strong id="dailyStatusText">运行中</strong> · 已监听 <span id="dailyUptime">—</span> · 近况卡顿 <span id="dailyAnomalies">0</span></span>
+                <div class="pc-daily-bar-copy">
+                  <span class="pc-daily-title">日常监听 <strong id="dailyStatusText">运行中</strong></span>
+                  <span class="pc-daily-bar-note">固定低开销 · 已监听 <span id="dailyUptime">—</span> · 卡顿 <span id="dailyAnomalies">0</span></span>
+                </div>
               </div>
-              <button class="pc-daily-view-btn" id="dailyViewButton" type="button">查看</button>
+              <button class="pc-daily-view-btn" id="dailyViewButton" type="button">详情</button>
             </div>
 
             <div class="pc-action-grid">
-              <button class="pc-action-btn" id="startupTestButton" type="button">
+              <button class="pc-action-btn" id="startupTestButton" type="button" title="点击后会刷新酒馆，加载完成后自动显示启动报告">
                 <span class="pc-action-title">开机检测</span>
-                <span class="pc-action-sub" id="startupInfo">读取中</span>
+                <span class="pc-action-sub" id="startupInfo">点后会刷新酒馆</span>
               </button>
               <button class="pc-action-btn" id="cardTimingButton" type="button">
                 <span class="pc-action-title" id="cardTimingTitle">打开聊天</span>
-                <span class="pc-action-sub" id="cardOpenInfo">点后切聊测速</span>
+                <span class="pc-action-sub" id="cardOpenInfo">点后再切换聊天</span>
               </button>
-              <button class="pc-action-btn primary" id="startButton" type="button">
+              <button class="pc-action-btn primary" id="startButton" type="button" title="标准、深度、极限三档只影响定向检测">
                 <span class="pc-action-title" id="buttonText">定向检测</span>
-                <span class="pc-action-sub" id="targetedInfo">极限 · 手动停止</span>
+                <span class="pc-action-sub" id="targetedInfo">极限 · 手动停止 · 仅此项可切档</span>
               </button>
               <button class="pc-action-btn" id="staticScanButton" type="button">
                 <span class="pc-action-title">静态扫描</span>
-                <span class="pc-action-sub" id="staticInfo">查脚本与正则隐患</span>
+                <span class="pc-action-sub" id="staticInfo">查找脚本风险提示</span>
               </button>
             </div>
 
@@ -495,11 +514,12 @@
             </div>
 
             <details class="mv-details" id="advancedDetails">
-              <summary>⚙ 高级 <span class="pc-details-hint" id="advancedHint">极限 · 手动停止</span></summary>
+              <summary>定向检测设置 <span class="pc-details-hint" id="advancedHint">极限 · 手动停止</span></summary>
               <div class="mv-details-body">
+                <p class="pc-mode-note">标准、深度、极限只改定向检测。开机检测和打开聊天固定完整（极限）采集；日常监听固定低开销。静态扫描不分档。</p>
                 <div class="mv-row" style="padding-top: 2px;">
                   <span>检测时长</span>
-                  <select class="mv-select" id="duration" aria-label="检测模式">
+                  <select class="mv-select" id="duration" aria-label="定向检测时长">
                     <option value="0" selected>手动停止</option>
                     <option value="10000">10 秒</option>
                     <option value="20000">20 秒</option>
@@ -507,57 +527,19 @@
                   </select>
                 </div>
                 <div class="pc-deep-box" style="margin-top: 8px;">
-                  <div class="pc-deep-title"><span>定向检测档位与探针（含前置15秒+尾部1.2秒缓冲，停止即卸载）</span></div>
+                  <div class="pc-deep-title"><span>检测项目（停止后自动关闭）</span></div>
                   <div class="pc-preset-row" id="pcModePresets">
-                    <button class="pc-preset-btn" type="button" data-mode="standard">标准（低开销）</button>
+                    <button class="pc-preset-btn" type="button" data-mode="standard">标准（少追踪）</button>
                     <button class="pc-preset-btn" type="button" data-mode="deep">深度</button>
-                    <button class="pc-preset-btn active" type="button" data-mode="extreme">极限（全开）</button>
+                    <button class="pc-preset-btn active" type="button" data-mode="extreme">极限（全部）</button>
                   </div>
                   <div class="pc-deep-opts">
-                    <label class="pc-deep-opt"><input type="checkbox" id="optTraceEvents" checked /><span>酒馆事件与慢监听</span></label>
-                    <label class="pc-deep-opt"><input type="checkbox" id="optTraceDom" checked /><span>聊天区/外部 DOM 变化</span></label>
-                    <label class="pc-deep-opt"><input type="checkbox" id="optTraceFetch" checked /><span>网络请求 Fetch/XHR</span></label>
-                    <label class="pc-deep-opt"><input type="checkbox" id="optTraceTimers" checked /><span>高频定时器追踪</span></label>
-                    <label class="pc-deep-opt" style="grid-column: span 2;"><input type="checkbox" id="optTraceLowLevel" checked /><span>底层探针（JSON.parse / IndexedDB / 样式注入）</span></label>
+                    <label class="pc-deep-opt"><input type="checkbox" id="optTraceEvents" checked /><span>酒馆事件和慢监听</span></label>
+                    <label class="pc-deep-opt"><input type="checkbox" id="optTraceDom" checked /><span>页面改动（DOM）</span></label>
+                    <label class="pc-deep-opt"><input type="checkbox" id="optTraceFetch" checked /><span>网络请求（Fetch/XHR）</span></label>
+                    <label class="pc-deep-opt"><input type="checkbox" id="optTraceTimers" checked /><span>高频定时器</span></label>
+                    <label class="pc-deep-opt" style="grid-column: span 2;"><input type="checkbox" id="optTraceLowLevel" checked /><span>底层操作（JSON、数据库、样式）</span></label>
                   </div>
-                </div>
-              </div>
-            </details>
-
-            <details class="mv-details" id="envDetails">
-              <summary>环境与能力 <span class="pc-details-hint" id="envHint">读取中</span></summary>
-              <div class="mv-details-body">
-                <div class="pc-subhead">运行环境与浏览器能力</div>
-                <div class="mv-row"><span>浏览器</span><span id="browserInfo">读取中</span></div>
-                <div class="mv-row"><span>逻辑处理器</span><span id="cpuInfo">—</span></div>
-                <div class="mv-row"><span>页面 DOM / 聊天楼层</span><span><span id="domValue">—</span> / <span id="messageInfo">0 层</span></span></div>
-                <div class="mv-row"><span>JS 堆内存</span><span id="memoryInfo">—</span></div>
-                <div class="mv-row"><span>页面 DOM 就绪</span><span id="domReadyInfo">—</span></div>
-                <div class="mv-row" id="cardBreakdownRow" hidden><span>最近切聊拆解</span><span id="cardBreakdownInfo">—</span></div>
-                <div class="mv-row"><span>切聊监听器</span><span id="listenerCountInfo">—</span></div>
-                <div class="mv-row"><span>长任务 / 长动画帧(LoAF)</span><span><span id="longtaskInfo">—</span> / <span id="loafInfo">—</span></span></div>
-                <div class="mv-row"><span>交互延迟 / 布局抖动(CLS)</span><span><span id="eventTimingInfo">—</span> / <span id="clsInfo">—</span></span></div>
-
-                <div class="pc-subhead" style="margin-top: 12px;">最近一次定向检测指标</div>
-                <div class="mv-detail-grid">
-                  <div class="mv-detail-item"><span>平均帧率</span><strong id="fpsValue">—</strong><small id="fpsNote">等待检测</small></div>
-                  <div class="mv-detail-item"><span>长任务</span><strong id="taskValue">—</strong><small id="taskNote">超过 50 ms</small></div>
-                  <div class="mv-detail-item"><span>主线程延迟</span><strong id="delayValue">—</strong><small id="delayNote">平均 / 峰值</small></div>
-                  <div class="mv-detail-item"><span>95% 帧间隔</span><strong id="p95Detail">—</strong><small>采样 <span id="durationDetail">—</span></small></div>
-                  <div class="mv-detail-item"><span>最长帧 / 掉帧</span><strong id="maxFrameDetail">—</strong><small id="slowFrameDetail">—</small></div>
-                  <div class="mv-detail-item"><span>阻塞总计 / 最长</span><strong id="blockingDetail">—</strong><small id="maxTaskDetail">—</small></div>
-                </div>
-                <ul class="mv-advice" id="adviceList"><li>完成一次定向检测后生成建议。</li></ul>
-
-                <div class="pc-subhead" style="margin-top: 12px;">日常监听详情与控制</div>
-                <div class="mv-row"><span>高频脚本 / 酒馆事件</span><span id="dailyHighFreq">暂无</span></div>
-                <div class="mv-row"><span>报错 / 布局 / 自身开销</span><span><span id="dailyErrors">0 错 · CLS 0</span> · <span id="dailyOverhead">—</span></span></div>
-                <div class="mv-row"><span>最严重卡顿事件</span><span id="dailyIncidentSummary">暂无</span></div>
-                <div class="pc-daily-sub">
-                  <button class="mv-secondary" id="dailyToggleButton" type="button">暂停监听</button>
-                  <button class="mv-secondary" id="dailySaveButton" type="button">保存快照</button>
-                  <button class="mv-secondary" id="dailyClearButton" type="button">清空缓冲</button>
-                  <button class="mv-secondary" id="dailyCopyButton" type="button">复制</button>
                 </div>
               </div>
             </details>
@@ -631,6 +613,60 @@
             </details>
           </div>
         </main>
+      </section>
+    </div>
+
+    <div class="pc-daily-layer" id="dailyLayer" hidden>
+      <section class="pc-daily-sheet" role="dialog" aria-modal="true" aria-labelledby="dailyDialogTitle">
+        <header>
+          <div>
+            <h2 id="dailyDialogTitle">日常监听</h2>
+            <p>固定低开销：记录页面卡住、掉帧、慢点按、页面跳动和报错。</p>
+          </div>
+          <button class="mv-icon-button" id="dailyCloseButton" type="button" aria-label="关闭日常监听详情">×</button>
+        </header>
+        <div class="pc-daily-sheet-body">
+          <div class="mv-row"><span>监听状态 / 已监听</span><span><strong id="dailyDialogStatus">运行中</strong> · <span id="dailyDialogUptime">—</span></span></div>
+          <div class="pc-subhead">最近情况</div>
+          <div class="mv-row"><span>高频脚本 / 酒馆事件</span><span id="dailyHighFreq">暂无</span></div>
+          <div class="mv-row"><span>报错 / 页面跳动 / 监听开销</span><span><span id="dailyErrors">0 错 · CLS 0</span> · <span id="dailyOverhead">—</span></span></div>
+          <div class="mv-row"><span>最严重卡顿</span><span id="dailyIncidentSummary">暂无</span></div>
+          <p class="pc-daily-summary-note">卡顿次数按当前保留的数据合并统计；刷新酒馆后，未保存的数据会重新开始记录。</p>
+          <button class="mv-secondary mv-full pc-daily-full-report" id="dailyFullReportButton" type="button">查看完整报告</button>
+
+          <details class="mv-details" id="envDetails">
+            <summary>设备和检测详情 <span class="pc-details-hint" id="envHint">读取中</span></summary>
+            <div class="mv-details-body">
+              <div class="pc-subhead">当前设备</div>
+              <div class="mv-row"><span>浏览器</span><span id="browserInfo">读取中</span></div>
+              <div class="mv-row"><span>逻辑处理器</span><span id="cpuInfo">—</span></div>
+              <div class="mv-row"><span>页面元素 / 聊天楼层</span><span><span id="domValue">—</span> / <span id="messageInfo">0 层</span></span></div>
+              <div class="mv-row"><span>JS 内存</span><span id="memoryInfo">—</span></div>
+              <div class="mv-row"><span>页面加载状态</span><span id="domReadyInfo">—</span></div>
+              <div class="mv-row" id="cardBreakdownRow" hidden><span>最近打开聊天耗时</span><span id="cardBreakdownInfo">—</span></div>
+              <div class="mv-row"><span>切换聊天的监听器</span><span id="listenerCountInfo">—</span></div>
+              <div class="mv-row"><span>长任务 / 长动画帧</span><span><span id="longtaskInfo">—</span> / <span id="loafInfo">—</span></span></div>
+              <div class="mv-row"><span>慢交互 / 页面跳动</span><span><span id="eventTimingInfo">—</span> / <span id="clsInfo">—</span></span></div>
+
+              <div class="pc-subhead" style="margin-top: 12px;">最近一次定向检测</div>
+              <div class="mv-detail-grid">
+                <div class="mv-detail-item"><span>平均画面流畅度</span><strong id="fpsValue">—</strong><small id="fpsNote">等待检测</small></div>
+                <div class="mv-detail-item"><span>长任务</span><strong id="taskValue">—</strong><small id="taskNote">超过 50 毫秒</small></div>
+                <div class="mv-detail-item"><span>主线程延迟</span><strong id="delayValue">—</strong><small id="delayNote">平均 / 峰值</small></div>
+                <div class="mv-detail-item"><span>95% 画面间隔</span><strong id="p95Detail">—</strong><small>采样 <span id="durationDetail">—</span></small></div>
+                <div class="mv-detail-item"><span>最慢画面 / 掉帧</span><strong id="maxFrameDetail">—</strong><small id="slowFrameDetail">—</small></div>
+                <div class="mv-detail-item"><span>卡顿阻塞总计 / 最长</span><strong id="blockingDetail">—</strong><small id="maxTaskDetail">—</small></div>
+              </div>
+              <ul class="mv-advice" id="adviceList"><li>完成一次定向检测后显示建议。</li></ul>
+            </div>
+          </details>
+        </div>
+        <footer class="pc-daily-actions">
+          <button class="mv-secondary" id="dailyToggleButton" type="button" aria-label="暂停日常监听">暂停</button>
+          <button class="mv-secondary" id="dailySaveButton" type="button">保存快照</button>
+          <button class="mv-secondary" id="dailyClearButton" type="button" title="只清空当前暂存数据，不删除已保存报告">清空缓冲</button>
+          <button class="mv-secondary" id="dailyCopyButton" type="button">复制报告</button>
+        </footer>
       </section>
     </div>
 
@@ -753,10 +789,6 @@
 
     fab.addEventListener("click", openPanel);
     document.getElementById("pcClose").addEventListener("click", closePanel);
-    document.addEventListener("click", (event) => {
-      const trigger = event.target.closest?.("[data-perf-check-open]");
-      if (trigger) openPanel();
-    }, true);
 
     if (location.protocol !== "file:") {
       const entryObserver = new MutationObserver(() => ensureQuickReplyEntry());
@@ -799,6 +831,7 @@
       optTraceLowLevel: byId("optTraceLowLevel"),
       dailyBar: byId("dailyBar"), dailyDot: byId("dailyDot"), dailyStatusText: byId("dailyStatusText"),
       dailyUptime: byId("dailyUptime"), dailyAnomalies: byId("dailyAnomalies"),
+      dailyDialogStatus: byId("dailyDialogStatus"), dailyDialogUptime: byId("dailyDialogUptime"),
       dailyHighFreq: byId("dailyHighFreq"), dailyErrors: byId("dailyErrors"), dailyOverhead: byId("dailyOverhead"), dailyIncidentSummary: byId("dailyIncidentSummary"),
       dailyViewButton: byId("dailyViewButton"), dailyCopyButton: byId("dailyCopyButton"),
       dailyToggleButton: byId("dailyToggleButton"), dailySaveButton: byId("dailySaveButton"), dailyClearButton: byId("dailyClearButton"),
@@ -968,11 +1001,11 @@
       if (elements.domReadyInfo) elements.domReadyInfo.textContent = formatDuration(startup.domReady);
       if (elements.startupInfo) {
         if (startup.appReady !== null) {
-          elements.startupInfo.textContent = `上次 ${formatDuration(startup.appReady)}`;
+          elements.startupInfo.textContent = `上次 ${formatDuration(startup.appReady)} · 点后刷新`;
         } else if (startup.loaded !== null) {
-          elements.startupInfo.textContent = `上次 ${formatDuration(startup.loaded)} (load)`;
+          elements.startupInfo.textContent = `上次 ${formatDuration(startup.loaded)} · 点后刷新`;
         } else {
-          elements.startupInfo.textContent = "自动刷新测启动";
+          elements.startupInfo.textContent = "点后刷新酒馆";
         }
       }
     }
@@ -1182,8 +1215,8 @@
       if (elements.advancedHint) elements.advancedHint.textContent = label;
       if (elements.targetedInfo && !state.running && !state.finalizing) {
         elements.targetedInfo.textContent = state.report
-          ? `上次 ${(state.report.elapsed / 1000).toFixed(1)} 秒 · ${getPresetLabel(matched)}`
-          : `${label} · 点后开始`;
+          ? `上次 ${(state.report.elapsed / 1000).toFixed(1)} 秒 · ${getPresetLabel(matched)}档`
+          : `${label} · 本项可切档`;
       }
     }
     function applyModePreset(mode) {
@@ -2798,16 +2831,21 @@
       if (elements.dailyDot) elements.dailyDot.classList.toggle("running", Boolean(sum.enabled));
       if (elements.dailyStatusText) elements.dailyStatusText.textContent = sum.enabled ? "运行中" : "已暂停";
       if (elements.dailyUptime) elements.dailyUptime.textContent = formatUptimeShort(sum.uptimeMs);
+      if (elements.dailyDialogStatus) elements.dailyDialogStatus.textContent = sum.enabled ? "运行中" : "已暂停";
+      if (elements.dailyDialogUptime) elements.dailyDialogUptime.textContent = formatUptimeShort(sum.uptimeMs);
       if (elements.dailyAnomalies) {
         elements.dailyAnomalies.textContent = String(incidents.length);
-        elements.dailyAnomalies.title = "近况数字按当前保留的时间重叠事件合并，长任务、长帧和慢交互不会重复计数。";
+        elements.dailyAnomalies.title = "按当前保留的数据合并统计，长任务、长帧和慢交互不会重复计数。";
       }
       if (elements.dailyIncidentSummary) {
         const top = topIncidents.slice(0, 3).map((incident, index) => `#${index + 1} ${formatDuration(incident.impact)}（${incident.types.join("+")}）${incident.source ? ` · ${incident.source}` : ""}`);
         elements.dailyIncidentSummary.textContent = top.length ? top.join("；") : "暂无";
-        elements.dailyIncidentSummary.title = "同一时间段内重叠的长任务、长帧和慢交互已合并；计数基于当前保留的监控明细。";
+        elements.dailyIncidentSummary.title = "重叠的长任务、长帧和慢交互已合并；只统计当前保留的数据。";
       }
-      if (elements.dailyToggleButton) elements.dailyToggleButton.textContent = sum.enabled ? "暂停监听" : "开启监听";
+      if (elements.dailyToggleButton) {
+        elements.dailyToggleButton.textContent = sum.enabled ? "暂停" : "开启";
+        elements.dailyToggleButton.setAttribute("aria-label", sum.enabled ? "暂停日常监听" : "开启日常监听");
+      }
       const topScript = sum.scriptRank[0];
       const topEv = sum.eventRank[0];
       const hfParts = [];
@@ -3020,6 +3058,12 @@
 
     function buildUnifiedDailyReport() {
       return `${createDailyUserReport()}\n\n${createDailyAiReport()}`;
+    }
+
+    function openDailyMonitorPanel() {
+      refreshEnvironment();
+      updateDailyUI();
+      document.getElementById("dailyLayer").hidden = false;
     }
 
     async function openDailyReport() {
@@ -5197,7 +5241,11 @@
       if (elements.liveStatusText) elements.liveStatusText.textContent = document.hidden ? "后台已暂停帧采样" : "已恢复采样";
     };
     const onPageHide = () => { if (state.running) stopSamplers(); clearCardSamplers(); };
-    const onKeydown = (event) => { if (event.key === "Escape" && !elements.reportLayer.hidden) closeReport(); };
+    const onKeydown = (event) => {
+      if (event.key !== "Escape") return;
+      if (!elements.reportLayer.hidden) closeReport();
+      else if (!document.getElementById("dailyLayer").hidden) document.getElementById("dailyLayer").hidden = true;
+    };
     const onLoad = () => readNavigationTiming();
 
     elements.startButton.addEventListener("click", () => state.running ? void finishTest(false) : startTest());
@@ -5212,7 +5260,12 @@
       if (btn && !state.running) applyModePreset(btn.dataset.mode);
     });
     elements.exportJsonButton?.addEventListener("click", downloadJsonPacket);
-    elements.dailyViewButton?.addEventListener("click", openDailyReport);
+    elements.dailyViewButton?.addEventListener("click", openDailyMonitorPanel);
+    document.getElementById("dailyCloseButton")?.addEventListener("click", () => { document.getElementById("dailyLayer").hidden = true; });
+    document.getElementById("dailyLayer")?.addEventListener("click", (event) => {
+      if (event.target === document.getElementById("dailyLayer")) document.getElementById("dailyLayer").hidden = true;
+    });
+    document.getElementById("dailyFullReportButton")?.addEventListener("click", () => void openDailyReport());
     elements.dailyCopyButton?.addEventListener("click", copyDailyReport);
     elements.dailyToggleButton?.addEventListener("click", toggleDailyMonitor);
     elements.dailySaveButton?.addEventListener("click", saveDailySnapshot);
