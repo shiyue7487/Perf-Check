@@ -3038,6 +3038,7 @@
     function openDailyMonitorPanel() {
       const layer = byId("dailyLayer");
       if (!layer) { toast("日常监听详情未加载"); return; }
+      if (!layer.hidden) return;
       layer.hidden = false;
       try {
         refreshEnvironment();
@@ -5126,7 +5127,19 @@
       if (btn && !state.running) applyModePreset(btn.dataset.mode);
     });
     elements.exportJsonButton?.addEventListener("click", downloadJsonPacket);
-    elements.dailyViewButton?.addEventListener("click", openDailyMonitorPanel);
+    const dailyDetailsButton = elements.dailyViewButton;
+    if (dailyDetailsButton) {
+      const openFromButton = (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        openDailyMonitorPanel();
+      };
+      dailyDetailsButton.addEventListener("pointerup", (event) => {
+        if (!event.isPrimary || event.button !== 0) return;
+        openFromButton(event);
+      });
+      dailyDetailsButton.addEventListener("click", openFromButton);
+    }
     document.getElementById("dailyCloseButton")?.addEventListener("click", () => { document.getElementById("dailyLayer").hidden = true; });
     document.getElementById("dailyLayer")?.addEventListener("click", (event) => {
       if (event.target === document.getElementById("dailyLayer")) document.getElementById("dailyLayer").hidden = true;
