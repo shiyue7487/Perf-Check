@@ -7,7 +7,7 @@
 ## 当前状态（2026-12-13）
 
 - 本地项目路径 = `d:\tavern_extension_template-main\性能检测Perf-Check`（2026-12-12 迁入；旧 `性能检测` 目录已删，仓库历史与远端不变）。
-- main = c3c85ee（1.0.0 正式版，未动）；当前 dev = 1.0.0-dev.21（#20261213-10），真实 SillyTavern 1.18.0 Chrome 4/4 实测通过并已推送 origin/dev。
+- main = c3c85ee（1.0.0 正式版，未动）；当前 dev = 1.0.0-dev.22（#20261213-11），已修复手机端 `html` transform 下 `.pc-daily-layer` 缺 `100vw/100dvh` 导致点「详情」看不见且后续点击死锁的问题，已推送 origin/dev，待手机端复测。
 - #20261213-10（dev.21）：彻底修复日常监听点「详情」穿透闪闭根因（去掉与全屏遮罩冲突的 `pointerup` + 增加 250ms 遮罩防穿透保护）；新增日常监听自动落盘（`perfCheck.dailyLastSession.v1`，切后台/`pagehide`/每 60 秒同步落盘 + 弹窗开关 + 独立「上次会话报告」）；全报告新增绝对时间戳（`HH:mm:ss.SSS` + `epoch`）与相对耗时并列对齐浏览器日志；新增 `window.fetch` 第三方代理穿透标注与 `resource-error` DOM 元素路径归因（真机实测直接定位到 `IMG 加载失败: http://127.0.0.1:8000/` 为酒馆自身 `img#expression-image.expression [src=""]`）。
 - 1.0.0-dev.17（#20261213-06）仍按酒馆 comparator 模拟缺失 `loading_order`（不默认 0）；含外部扩展筛选、依赖/顺序问题视图、记录对比、日常卡顿时间聚类和 Android WebView/Chromium 识别。PC Chrome 与 Node 仿真通过；Android WebView 真机及当前清单没有覆盖的依赖彩色分支未实测。
 - #20261213-07：区分固定低开销的日常监听与定向检测三档；日常详情改为独立弹窗并把操作固定在底部，设备与最近检测详情放入弹窗；开机检测按钮直接提示会刷新酒馆；移除快捷回复入口重复触发的面板打开路径。版本 dev.18 已推送并核验（`651e57e`）。
@@ -70,3 +70,4 @@
 - Qoder（2026-12-13）：#20261213-06 纠正缺失 `loading_order` 的模拟，加入外部扩展筛选、依赖/顺序问题视图、同类记录复测对比、长任务/长帧/慢交互独立事件合并、Android WebView / Chromium 区分；PC Chrome UI 与 Node 仿真通过，版本 1.0.0-dev.17 已推送 origin/dev。
 - Qoder（2026-12-13）：#20261213-07 区分固定低开销日常监听与定向检测三档；日常详情改为独立弹窗，底部操作固定显示，设备与最近检测详情收进弹窗；开机检测入口明示刷新酒馆；移除快捷回复入口重复打开路径；同步用户手册第四章。Chrome 连接器本轮无响应，实际页面渲染待复核。
 - Antigravity（2026-12-13）：#20261213-10 修复日常详情穿透闪闭 + 落地日常监听自动落盘（`perfCheck.dailyLastSession.v1` 与开关/上次报告）、全报告绝对时间戳（`HH:mm:ss.SSS` + `epoch`）、`window.fetch` 代理穿透与资源失败 DOM 元素归因；真实 SillyTavern 1.18.0 Chrome 4/4 实测通过并还原目录，版本升 `1.0.0-dev.21`，已同步手册并推送 `origin/dev`。
+- Antigravity（2026-12-13）：#20261213-11 借用户手机端实测日志定位日常「详情」在手机端无反应的真实 CSS 根因（`.pc-daily-layer` 缺 `width: 100vw; height: 100vh; height: 100dvh;` 叠加 `if (!layer.hidden) return;` 死锁），补齐视口宽高、去死锁并清理重复 `.pc-daily-actions` 样式冲突；版本升 `1.0.0-dev.22` 并推送 `origin/dev`，待手机端复测。

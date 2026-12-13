@@ -209,9 +209,20 @@
     .pc-daily-view-btn:hover { border-color: var(--mv-accent); }
 
     .pc-mode-note { margin: 0 0 10px; color: var(--mv-muted); font-size: 10px; line-height: 1.6; }
-    .pc-daily-layer { position: fixed; inset: 0; z-index: 10010; display: flex; align-items: flex-end; justify-content: center; background: rgba(5, 5, 9, 0.74); }
+    .pc-daily-layer {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      height: 100dvh;
+      z-index: 10025;
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      background: rgba(5, 5, 9, 0.74);
+    }
     .pc-daily-layer[hidden] { display: none !important; }
-    .pc-daily-sheet { display: flex; width: min(100%, 430px); max-height: 90dvh; flex-direction: column; overflow: hidden; border: 1px solid var(--mv-line); border-radius: 22px 22px 0 0; background: var(--mv-panel); }
+    .pc-daily-sheet { display: flex; width: min(100%, 430px); max-height: 90vh; max-height: 90dvh; flex-direction: column; overflow: hidden; border: 1px solid var(--mv-line); border-radius: 22px 22px 0 0; background: var(--mv-panel); }
     .pc-daily-sheet > header { display: flex; flex: none; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 16px 15px 12px; border-bottom: 1px solid var(--mv-line); }
     .pc-daily-sheet h2 { margin: 0; font-size: 15px; }
     .pc-daily-sheet header p { margin: 4px 0 0; color: var(--mv-muted); font-size: 10px; line-height: 1.5; }
@@ -405,8 +416,6 @@
     .pc-preset-btn.active { color: var(--mv-accent); border-color: var(--mv-accent); background: var(--mv-accent-dark); font-weight: 600; }
     .pc-report-foot { display: flex; gap: 8px; margin-top: 10px; }
     .pc-report-foot > button { flex: 1; }
-    .pc-daily-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
-    .pc-daily-actions button { min-height: 36px; font-size: 11px; }
     .pc-daily-sub { display: flex; gap: 8px; margin-top: 8px; }
     .pc-daily-sub button { flex: 1; min-height: 32px; font-size: 10px; }
     .mv-manual-dock {
@@ -3121,7 +3130,9 @@
     function openDailyMonitorPanel() {
       const layer = document.getElementById("dailyLayer") || byId("dailyLayer");
       if (!layer) { toast("日常监听详情未加载"); return; }
-      if (!layer.hidden) return;
+      if (root.parentElement === document.body && document.body.lastElementChild !== root) {
+        document.body.appendChild(root);
+      }
       dailyLayerOpenedAt = performance.now();
       layer.hidden = false;
       try {
