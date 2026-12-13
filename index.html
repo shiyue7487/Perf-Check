@@ -27,20 +27,20 @@
       color-scheme: dark;
     }
     #perf-check-root[data-pc-theme="light"] {
-      --mv-bg: #efe9dc;
-      --mv-panel: #f4efe4;
-      --mv-appbar: #ece5f1;
-      --mv-card: #fbf8f2;
-      --mv-soft: #ebe5da;
-      --mv-line: rgba(126, 110, 134, 0.14);
-      --mv-text: #4a3e54;
-      --mv-muted: #796c82;
-      --mv-faint: #9d92a4;
-      --mv-accent: #7f6999;
-      --mv-accent-line: rgba(139, 118, 164, 0.30);
-      --mv-accent-dark: #eee7f4;
-      --mv-card-shadow: 0 2px 8px rgba(108, 92, 116, 0.06);
-      --mv-good: #689c7c;
+      --mv-bg: #f1ede5;
+      --mv-panel: #f6f3ec;
+      --mv-appbar: #f6f3ec;
+      --mv-card: #fdfcf9;
+      --mv-soft: #eaf0eb;
+      --mv-line: rgba(114, 102, 124, 0.13);
+      --mv-text: #453c4f;
+      --mv-muted: #766d80;
+      --mv-faint: #9a93a3;
+      --mv-accent: #7a6494;
+      --mv-accent-line: rgba(132, 110, 158, 0.28);
+      --mv-accent-dark: #ede6f4;
+      --mv-card-shadow: 0 2px 8px rgba(96, 86, 108, 0.05);
+      --mv-good: #5a8f70;
       --mv-warn: #c49258;
       --mv-bad: #c47384;
       color-scheme: light;
@@ -68,7 +68,16 @@
     }
     #perf-check-root .pc-action-btn.primary {
       border-color: var(--mv-accent-line) !important;
-      background: color-mix(in srgb, var(--mv-accent-dark) 62%, var(--mv-card)) !important;
+      background: color-mix(in srgb, var(--mv-accent-dark) 48%, var(--mv-card)) !important;
+    }
+    #perf-check-root[data-pc-theme="light"] .pc-page-tab:not(.active) {
+      background: #fdfcf9 !important;
+      color: var(--mv-muted) !important;
+    }
+    #perf-check-root[data-pc-theme="light"] .pc-daily-view-btn {
+      background: #eaf0eb !important;
+      border-color: rgba(90, 143, 112, 0.24) !important;
+      color: #4f755f !important;
     }
     #perf-check-root .mv-logo {
       border-color: var(--mv-accent-line) !important;
