@@ -480,24 +480,73 @@
     .mv-report-tab.active { color: var(--mv-accent); border-color: var(--mv-accent); background: var(--mv-accent-dark); }
     .mv-report-preview { min-height: 160px; margin: 14px 0; overflow: auto; padding: 13px; border-radius: 12px; color: var(--mv-muted); background: var(--mv-card); font: 11px/1.75 "SFMono-Regular", Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
 
-    .mv-fab {
+    #perf-check-root .mv-fab {
       position: fixed;
-      right: max(16px, env(safe-area-inset-right));
-      top: calc(100vh - 138px - env(safe-area-inset-bottom));
-      top: calc(100dvh - 138px - env(safe-area-inset-bottom));
+      right: max(14px, env(safe-area-inset-right));
+      top: calc(100vh - 132px - env(safe-area-inset-bottom));
+      top: calc(100dvh - 132px - env(safe-area-inset-bottom));
       z-index: 9997;
       display: grid;
-      width: 52px;
-      height: 52px;
+      width: clamp(22px, 4.4vw, 48px);
+      height: clamp(22px, 4.4vw, 48px);
+      min-width: 0 !important;
+      min-height: 0 !important;
+      padding: 0 !important;
       place-items: center;
-      border: 1px solid var(--mv-accent);
-      border-radius: 50%;
-      color: var(--mv-accent);
-      background: var(--mv-accent-dark);
-      box-shadow: 0 8px 28px color-mix(in srgb, var(--SmartThemeBlurTintColor, #000) 60%, transparent);
+      border-radius: 50% !important;
+      border: 1px solid rgba(255, 255, 255, 0.58) !important;
+      color: var(--mv-accent) !important;
+      background: radial-gradient(circle at 30% 24%, rgba(255, 255, 255, 0.72) 0%, rgba(244, 236, 245, 0.34) 50%, rgba(162, 128, 158, 0.22) 100%) !important;
+      backdrop-filter: blur(14px) saturate(165%);
+      -webkit-backdrop-filter: blur(14px) saturate(165%);
+      box-shadow:
+        inset 0 1px 2px rgba(255, 255, 255, 0.78),
+        inset 0 -2px 5px rgba(136, 104, 134, 0.18),
+        0 6px 18px rgba(78, 58, 76, 0.18) !important;
       cursor: pointer;
+      overflow: visible !important;
+      transition: transform 180ms ease, box-shadow 180ms ease;
     }
-    .mv-fab.testing::after { position: absolute; top: 1px; right: 1px; width: 9px; height: 9px; border: 2px solid var(--mv-accent-dark); border-radius: 50%; background: var(--mv-warn); content: ""; }
+    #perf-check-root[data-pc-theme="dark"] .mv-fab {
+      border-color: rgba(255, 255, 255, 0.26) !important;
+      background: radial-gradient(circle at 30% 24%, rgba(255, 255, 255, 0.28) 0%, rgba(183, 166, 214, 0.16) 52%, rgba(26, 29, 44, 0.38) 100%) !important;
+      box-shadow:
+        inset 0 1px 2px rgba(255, 255, 255, 0.36),
+        inset 0 -2px 6px rgba(10, 12, 22, 0.38),
+        0 8px 22px rgba(0, 0, 0, 0.36) !important;
+    }
+    #perf-check-root .mv-fab:active { transform: scale(0.92); }
+    #perf-check-root .mv-fab svg { width: 56%; height: 56%; display: block; filter: drop-shadow(0 1px 1px rgba(255, 255, 255, 0.35)); }
+    /* 手机小尺寸下用透明热区保证手指好点，不改变玻璃球本身秀气尺寸 */
+    #perf-check-root .mv-fab::before {
+      content: "";
+      position: absolute;
+      inset: -8px;
+      border-radius: 50%;
+      pointer-events: auto;
+    }
+    /* 检测进行中：360° 柔和旋转流光外框 + 玻璃水波纹呼吸光环 */
+    #perf-check-root .mv-fab.testing::before {
+      inset: -4px;
+      padding: 2px;
+      background: conic-gradient(from 0deg, transparent 0deg, rgba(183, 146, 178, 0.28) 80deg, var(--mv-accent) 200deg, rgba(255, 255, 255, 0.92) 295deg, transparent 360deg);
+      -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+      -webkit-mask-composite: xor;
+      mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+      mask-composite: exclude;
+      animation: pc-fab-spin 2.1s linear infinite;
+      pointer-events: none;
+    }
+    #perf-check-root .mv-fab.testing::after {
+      content: "";
+      position: absolute;
+      inset: -3px;
+      border-radius: 50%;
+      border: 1.5px solid var(--mv-accent);
+      opacity: 0;
+      animation: pc-fab-ripple 2.1s ease-out infinite;
+      pointer-events: none;
+    }
 
     .mv-toast { position: fixed; top: calc(100vh - 64px - env(safe-area-inset-bottom)); top: calc(100dvh - 64px - env(safe-area-inset-bottom)); left: 50%; z-index: 10020; max-width: calc(100% - 32px); padding: 10px 14px; border: 1px solid var(--mv-line); border-radius: 11px; color: var(--mv-text); background: var(--mv-panel); box-shadow: 0 10px 32px color-mix(in srgb, var(--SmartThemeBlurTintColor, #000) 50%, transparent); font-size: 11px; opacity: 0; transform: translate(-50%, 10px); pointer-events: none; transition: 160ms ease; }
     .mv-toast.visible { opacity: 1; transform: translate(-50%, 0); }
@@ -608,6 +657,11 @@
     .mv-manual-dock button.stop { background: var(--mv-bad); color: #16161b; border-color: transparent; font-weight: 600; }
 
     @keyframes mv-pulse { 50% { opacity: 0.3; } }
+    @keyframes pc-fab-spin { to { transform: rotate(360deg); } }
+    @keyframes pc-fab-ripple {
+      0% { transform: scale(1); opacity: 0.62; }
+      100% { transform: scale(1.62); opacity: 0; }
+    }
 
     @media (max-width: 520px) {
       .mv-stage { padding: 0; }
@@ -948,8 +1002,11 @@
       const next = cur === "light" ? "dark" : "light";
       try { localStorage.setItem(THEME_KEY, next); } catch { /* 忽略 */ }
       applyPerfTheme(next);
-      toast(next === "light" ? "已切换为独立浅色皮肤" : "已切换为独立深色皮肤");
     });
+    function syncFabState() {
+      const active = Boolean(state?.running || state?.card?.armed || state?.card?.active);
+      fab?.classList.toggle("testing", active);
+    }
 
     let toastTimer = 0;
     function toast(message) {
@@ -1305,7 +1362,6 @@
         userText: fullStartupText,
         aiText: fullStartupText,
       });
-      toast("启动检测完成，已生成独立报告");
       if (rec) openReport(rec);
     }
 
@@ -1775,9 +1831,9 @@
         manualDockText.textContent = "检测中 0.0秒 · 异常 0次";
       }
       state.rafId = requestAnimationFrame(tick);
+      syncFabState();
       if (state.manualMode) {
         closePanel();
-        toast("已开始主动检测，请去操作觉得卡的地方，完成后点右下角「停止并出报告」");
       }
     }
     function stopSamplers() {
@@ -1788,6 +1844,7 @@
         try { fn(); } catch { /* 忽略清理异常 */ }
       }
       if (manualDock) manualDock.hidden = true;
+      syncFabState();
     }
     function resetControls() {
       elements.duration.disabled = false;
@@ -2319,7 +2376,6 @@
 
       elements.buttonText.textContent = "收尾整理中…";
       setBadge("收尾采集 1.2s", "running");
-      toast("已卸载深度钩子，正在采集 1.2 秒尾部恢复数据与存储体检…");
 
       const mon = getMonitor();
       const windowSummary = mon ? mon.getWindowSummary(state.testStartPerf, endPerf) : null;
@@ -2397,7 +2453,7 @@
       });
       state.finalizing = false;
       resetControls();
-      toast("定向检测完成，已生成完整诊断报告");
+      syncFabState();
       if (autoOpenReport && rec) {
         openPanel();
         openReport(rec);
@@ -3059,7 +3115,6 @@
         userText: fullText,
         aiText: fullText,
       });
-      toast(`静态扫描完成：共扫描 ${verified.length} 个脚本与 ${regex.total} 条正则`);
       openReport(rec);
     }
     function buildDailyIncidentSummary(sum, includeProtectedTop = false) {
@@ -3434,7 +3489,7 @@
         userText: fullText,
         aiText: fullText,
       });
-      toast("日常监听完整快照已保存到检测记录");
+      toast("已存到「记录」页");
     }
 
     function toggleDailyMonitor() {
@@ -3442,7 +3497,6 @@
       if (!mon) return;
       mon.setEnabled(!mon.isEnabled());
       updateDailyUI();
-      toast(mon.isEnabled() ? "已开启日常全天监听" : "已暂停日常全天监听并释放观察器");
     }
 
     function clearDailyMonitor() {
@@ -3451,7 +3505,6 @@
       if (!confirm("确定清空当前日常监听的缓冲数据吗？（不会删除已保存的检测记录）")) return;
       mon.clear();
       updateDailyUI();
-      toast("已清空日常监听缓冲");
     }
 
     function updateCardUI() {
@@ -3522,7 +3575,7 @@
       }
     }
 
-    function showTimerDock(show) { timerDock.hidden = !show; }
+    function showTimerDock(show) { timerDock.hidden = !show; syncFabState(); }
 
     function updateTimerDock() {
       if (!state.card.armed && !state.card.active) return;
@@ -3544,7 +3597,7 @@
       state.card.active = false;
       showTimerDock(false);
       updateCardUI();
-      if (!silent) toast("计时已取消");
+      syncFabState();
     }
 
     function findScriptLocationInTree(tree, scriptId, scriptName, scopeLabel, folderPath = []) {
@@ -4559,22 +4612,46 @@
       toast(`打开聊天 ${formatDuration(duration)}（首帧画面已渲染）`);
     }
 
-    // ---------- 检测记录：每次检测单独保存一份报告 ----------
+    // ---------- 检测记录：每次检测单独保存一份报告（单份 text 去重存储，省 66% 空间） ----------
+    function slimRecordItem(item) {
+      if (!item || typeof item !== "object") return item;
+      const unifiedText = item.text || item.aiText || item.userText || "";
+      const clean = { ...item, text: unifiedText };
+      delete clean.userText;
+      delete clean.aiText;
+      return clean;
+    }
     function loadRecords() {
       try {
         const saved = JSON.parse(localStorage.getItem(RECORDS_KEY) || "[]");
-        state.records = Array.isArray(saved) ? saved.filter((item) => item && item.id && (item.text || item.userText || item.aiText)) : [];
+        const rawList = Array.isArray(saved) ? saved.filter((item) => item && item.id && (item.text || item.userText || item.aiText)) : [];
+        const hadDup = rawList.some((x) => "userText" in x || "aiText" in x);
+        state.records = rawList.map(slimRecordItem);
+        if (hadDup) persistRecords();
       } catch { state.records = []; }
     }
     function persistRecords() {
-      try { localStorage.setItem(RECORDS_KEY, JSON.stringify(state.records.slice(0, 30))); } catch { /* 存储不可用时仅保留内存 */ }
+      const MAX_BYTES = 1500000; // 1.5MB 容量上限保护，避免挤爆手机 localStorage
+      const list = state.records.slice(0, 30).map(slimRecordItem);
+      for (let len = list.length; len >= 1; len--) {
+        try {
+          const str = JSON.stringify(list.slice(0, len));
+          if (str.length > MAX_BYTES && len > 1) continue;
+          localStorage.setItem(RECORDS_KEY, str);
+          if (len < state.records.length) state.records = list.slice(0, len);
+          return;
+        } catch { /* 配额紧张时自动淘汰最旧记录重试 */ }
+      }
+      if (!list.length) {
+        try { localStorage.setItem(RECORDS_KEY, "[]"); } catch { /* 忽略 */ }
+      }
     }
     function addRecord(record) {
-      const item = {
+      const item = slimRecordItem({
         id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         createdAt: new Date().toLocaleString("zh-CN"),
         ...record,
-      };
+      });
       state.records.unshift(item);
       state.records = state.records.slice(0, 30);
       persistRecords();
@@ -4677,7 +4754,6 @@
             mon?.deleteAutoHistory?.(sum.sessionId);
             renderRecords();
             if (state.viewRecord?.sessionId === sum.sessionId) closeReport();
-            toast("自动落盘记录已删除");
           });
           actions.append(viewBtn, copyBtn, shareBtn, delBtn);
 
@@ -4730,7 +4806,6 @@
           persistRecords();
           renderRecords();
           if (state.viewRecord?.id === record.id) closeReport();
-          toast("记录已删除");
         });
         actions.append(viewBtn, copyBtn, shareBtn, delBtn);
 
@@ -5068,16 +5143,15 @@
           const file = new File([blob], fileName, { type: blob.type || "application/octet-stream" });
           if (typeof navigator.canShare === "function" && navigator.canShare({ files: [file] })) {
             await navigator.share({ files: [file], title });
-            toast("已调用系统分享面板");
             return "shared-file";
           }
         }
       } catch (err) {
-        if (err?.name === "AbortError") { toast("已取消分享"); return "cancelled"; }
+        if (err?.name === "AbortError") return "cancelled";
       }
       // 降级 1：直接下载打包文件
       triggerBlobDownload(blob, fileName);
-      toast(`当前浏览器不支持直接分享文件，已自动下载 ${fileName}`);
+      toast(`当前浏览器不支持直接分享，已自动下载 ${fileName}`);
       return "downloaded";
     }
 
@@ -5502,7 +5576,6 @@
         extElements.sourceNote.textContent = "数据源：酒馆当前 extensionNames、manifest、disabledExtensions 和 modules；未读取聊天内容。";
         renderExtensionCounts();
         analyzeExtensions();
-        if (announce) toast(`已读取 ${entries.length} 个扩展`);
       } catch (error) {
         console.error("[性能检测] 扩展清单读取失败。", error);
         extElements.stateBadge.textContent = "读取失败";
@@ -5632,7 +5705,6 @@
       const next = elements.dailyAutoSaveSwitch.getAttribute("aria-checked") !== "true";
       mon.setAutoSaveEnabled?.(next);
       elements.dailyAutoSaveSwitch.setAttribute("aria-checked", String(next));
-      toast(next ? "已开启自动落盘（切后台/每分钟保存）" : "已关闭自动落盘");
     });
     elements.dailyReportButton?.addEventListener("click", () => void openDailyReport());
     elements.dailySwitchInput?.addEventListener("click", () => {
@@ -5641,7 +5713,6 @@
       const next = !mon.isEnabled();
       mon.setEnabled(next);
       updateDailyUI();
-      toast(next ? "已开启日常低开销监听" : "已暂停日常监听并释放观察器");
     });
     elements.dailySaveButton?.addEventListener("click", saveDailySnapshot);
     elements.dailyClearButton?.addEventListener("click", clearDailyMonitor);
