@@ -85,6 +85,7 @@ function createCheckpointJournal() {
       return id;
     },
     save,
+    hasFailure: () => warned,
     finish(id) {
       if (!id) return true;
       const ok = write(read().filter((x) => x.id !== id));
@@ -101,7 +102,7 @@ function createCheckpointJournal() {
       channel.postMessage({ ping });
       await new Promise((resolve) => window.setTimeout(resolve, 500));
       channel.removeEventListener("message", listener);
-      return pending.filter((x) => x.tabId === tabId || (!alive.has(x.owner) && Date.now() - x.savedAt > 30000));
+      return pending.filter((x) => !alive.has(x.owner) && (x.tabId === tabId || Date.now() - x.savedAt > 30000));
     },
   };
 }

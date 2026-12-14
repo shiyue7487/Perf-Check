@@ -1372,6 +1372,16 @@
     };
 
     const checkpoints = globalThis.__perfCheckCheckpoints;
+    function getCheckpointRuntime(startPerf) {
+      const sum = getMonitor()?.getWindowSummary(startPerf, performance.now());
+      if (!sum) return null;
+      return {
+        loafs: (sum.loafs || []).slice(-8),
+        longTasks: (sum.longTasks || []).slice(-15),
+        errors: (sum.errors || []).slice(-15),
+        interactions: (sum.interactions || []).slice(-10),
+      };
+    }
     function checkpointInterruptedRecord(item) {
       const savedAt = Number(item.savedAt || item.startedAt || Date.now());
       const fullText = [
@@ -1385,6 +1395,7 @@
       ].join("\n\n");
       return {
         id: `interrupted-${item.id}`,
+        checkpointId: item.id,
         type: `${item.type || "检测"}（中断）`,
         title: `${item.title || item.type || "检测"} · 中断快照`,
         summary: `未完成 · ${item.phase || "已保存部分数据"} · 最近保存 ${new Date(savedAt).toLocaleTimeString("zh-CN")}`,
@@ -1398,6 +1409,10 @@
       const pending = await checkpoints?.interrupted?.() || [];
       if (!pending.length) return;
       const recoverable = pending.filter((item) => {
+        if (state.records.some((record) => record.checkpointId === item.id)) {
+          checkpoints.finish(item.id);
+          return false;
+        }
         if (item.type !== "开机检测") return true;
         try {
           const completed = JSON.parse(localStorage.getItem(STARTUP_RESULT_KEY) || "null");
@@ -2045,7 +2060,7 @@
     function saveTargetedCheckpoint(phase = "定向检测采集中", force = false) {
       if (!state.testCheckpointId || !state.running || !checkpoints) return;
       const deep = state.deepData;
-      checkpoints.save(state.testCheckpointId, {
+      checkpoints.save(state.testCheckpointId, () => ({
         elapsedMs: Math.round(performance.now() - state.testStartPerf),
         sampledMs: Math.round(state.elapsed),
         progress: state.duration ? Math.min(1, state.elapsed / state.duration) : null,
@@ -2064,7 +2079,8 @@
           requests: deep.requests.slice(-20),
           timerSlow: deep.timerSlow.slice(-20),
         } : null,
-      }, phase, force);
+        runtime: getCheckpointRuntime(state.testStartPerf),
+      }), phase, force);
     }
 
     function startTest() {
@@ -2075,6 +2091,7 @@
       state.duration = durVal;
       state.elapsed = 0; state.testStartPerf = performance.now();
       state.sessionId = `pc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      state.testCheckpointId = checkpoints?.begin("主动定向检测", `定向检测(${getPresetLabel(state.modePreset)})`, { elapsedMs: 0, mode: state.modePreset, startedEpoch: perfMsToEpoch(state.testStartPerf) }, "检测已开始") || null;
       state.testContext = getComparisonChatContext();
       const mon = getMonitor();
       // 保存开始前 15 秒的前置缓冲证据，防止“卡了才点开始”错过起因
@@ -2111,7 +2128,6 @@
         state.lastLagTick = now;
       }, 100);
       installManualDeepHooks(state.deepOptions);
-      state.testCheckpointId = checkpoints?.begin("主动定向检测", `定向检测(${getPresetLabel(state.modePreset)})`, { elapsedMs: 0, mode: state.modePreset }, "检测已开始") || null;
       state.testCheckpointTimer = window.setInterval(() => saveTargetedCheckpoint(), 5000);
       if (manualDock) {
         manualDock.hidden = false;
@@ -2733,6 +2749,7 @@
       paintReport(state.report);
       const fullText = buildUnifiedManualReport(state.report);
       const rec = addRecord({
+        checkpointId: state.testCheckpointId,
         type: "主动定向检测",
         title: `定向检测(${getPresetLabel(state.modePreset)}) · ${(state.report.elapsed / 1000).toFixed(1)} 秒`,
         summary: `${state.report.level}；平均 ${state.report.fps.toFixed(1)} FPS，长任务 ${supportsLongTasks ? `${state.report.taskCount} 次` : "不支持"}，完整度 ${state.report.completenessScore}%`,
@@ -3400,11 +3417,11 @@
         const progress = state.staticScanProgress || { total: 0, done: 0, findings: [] };
         const data = { scriptsFound: progress.total, scriptsAnalyzed: progress.done, findings: progress.findings.slice(-20), error: String(error?.message || error).slice(0, 500) };
         const text = `静态扫描中断快照（非完整报告）\n\n已分析 ${data.scriptsAnalyzed}/${data.scriptsFound} 个脚本。\n\n${JSON.stringify(data, null, 2)}`;
-        const rec = addRecord({ type: "静态风险扫描（中断）", title: "静态扫描 · 中断快照", summary: `未完成 · 已分析 ${data.scriptsAnalyzed}/${data.scriptsFound} 个脚本`, data, text });
+        const rec = addRecord({ checkpointId: state.staticCheckpointId, incomplete: true, type: "静态风险扫描（中断）", title: "静态扫描 · 中断快照", summary: `未完成 · 已分析 ${data.scriptsAnalyzed}/${data.scriptsFound} 个脚本`, data, text });
         if (rec?.persisted && state.staticCheckpointId) checkpoints?.finish(state.staticCheckpointId);
         state.staticCheckpointId = rec?.persisted ? null : state.staticCheckpointId;
         console.warn("[性能检测] 静态扫描未完成。", error);
-        toast("扫描未完成，已保存中途快照");
+        toast(rec?.persisted ? "扫描未完成，已保存中途快照" : "扫描未完成，记录未能保存，请检查浏览器存储空间");
       } finally {
         window.clearInterval(state.staticCheckpointTimer);
         state.staticCheckpointTimer = 0;
@@ -3451,6 +3468,7 @@
 
       const fullText = buildUnifiedStaticScanReport(scan);
       const rec = addRecord({
+        checkpointId: state.staticCheckpointId,
         type: "静态风险扫描",
         title: `静态扫描 · ${verified.length} 脚本 / ${regex.enabledCount} 正则`,
         summary: `运行中高风险 ${highRunning} 个，双重实锤 ${confirmedCount} 个，高危正则 ${regex.riskyEnabled.length} 条`,
@@ -4367,7 +4385,7 @@
     function saveCardCheckpoint(phase = "打开聊天计时中", force = false) {
       const card = state.card;
       if (!state.cardCheckpointId || !checkpoints) return;
-      checkpoints.save(state.cardCheckpointId, {
+      checkpoints.save(state.cardCheckpointId, () => ({
         armed: card.armed,
         active: card.active,
         elapsedMs: card.active ? Math.round(performance.now() - card.startedAt) : 0,
@@ -4377,7 +4395,8 @@
         longTasks: card.longTasks.slice(-30),
         requests: card.requests.slice(-20),
         bodyMutations: card.bodyMutations.slice(-20),
-      }, phase, force);
+        runtime: getCheckpointRuntime(card.startedAt || performance.now()),
+      }), phase, force);
     }
 
     function armCardTiming() {
@@ -4433,6 +4452,7 @@
       if (target) card.name = nameFromTarget(target);
       if (!card.name) card.name = "当前聊天";
       logCardDebug(`begin target=${target ? (target.className || target.tagName) : "none"} name=${card.name} start=${Math.round(card.startedAt)}`);
+      saveCardCheckpoint("读盘解析中", true);
       clearTimeout(card.timeout);
       updateCardUI();
       updateTimerDock();
@@ -4972,6 +4992,7 @@
       const slowText = slowListeners.length ? `；最慢监听：${slowListeners[0].friendlyName || slowListeners[0].name} ${slowListeners[0].totalMs} ms` : "";
       const fullCardText = `${createCardUserReport(card.lastResult)}\n\n${createCardAiReport(card.lastResult)}`;
       const cardRecord = addRecord({
+        checkpointId: state.cardCheckpointId,
         type: "打开聊天",
         title: `打开聊天 · ${card.lastResult.name}`,
         summary: `${formatDuration(duration)}${phaseText ? `（${phaseText}）` : ""}${slowText}${source !== "首帧绘制与DOM稳定" ? `；来源：${source}` : ""}`,
@@ -6131,11 +6152,19 @@
     document.addEventListener("visibilitychange", onVisibilityChange);
     window.addEventListener("pagehide", onPageHide);
     window.addEventListener("keydown", onKeydown);
+    const warnCheckpointFailure = () => toast("中途快照未能保存，请检查浏览器存储空间");
+    window.addEventListener("perf-check:checkpoint-failed", warnCheckpointFailure);
+    if (checkpoints?.hasFailure?.()) setTimeout(warnCheckpointFailure, 800);
 
     refreshEnvironment();
     readNavigationTiming();
     loadRecords();
-    void restoreInterruptedCheckpoints().then(renderRecords);
+    const recoverCheckpointRecords = () => restoreInterruptedCheckpoints().then(renderRecords).catch((error) => {
+      console.warn("[性能检测] 中断快照恢复失败，保留原快照供下次重试。", error);
+    });
+    void recoverCheckpointRecords();
+    // 新标签刚打开时，给旧标签留出确认存活的时间，再补查一次。
+    if (checkpoints) window.setTimeout(recoverCheckpointRecords, 31000);
     restoreLastResults();
     renderRecords();
     if (state.report) paintReport(state.report);
