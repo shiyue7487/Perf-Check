@@ -50,6 +50,31 @@ function createCheckpointJournal() {
     try { localStorage.setItem(key, JSON.stringify(list)); return true; }
     catch (error) { warn(error); return false; }
   };
+  const markPageExit = (persisted = false) => {
+    const list = read();
+    let changed = false;
+    const now = Date.now();
+    list.forEach((entry) => {
+      if (entry.owner !== owner) return;
+      entry.pageExit = !persisted;
+      entry.pageHiddenAt = now;
+      changed = true;
+    });
+    if (changed) write(list);
+  };
+  const clearPageExit = () => {
+    const list = read();
+    let changed = false;
+    list.forEach((entry) => {
+      if (entry.owner !== owner || !entry.pageExit) return;
+      delete entry.pageExit;
+      changed = true;
+    });
+    if (changed) write(list);
+  };
+  // 刷新/关闭时先留下退出标记。这样同一标签的新页面不会因旧页面仍能短暂回应 ping 而延迟恢复。
+  window.addEventListener("pagehide", (event) => markPageExit(Boolean(event.persisted)));
+  window.addEventListener("pageshow", clearPageExit);
   const compact = (value, depth = 0) => {
     if (depth > 7) return "[层级截断]";
     if (typeof value === "string") return value.slice(0, 1500);
@@ -102,7 +127,10 @@ function createCheckpointJournal() {
       channel.postMessage({ ping });
       await new Promise((resolve) => window.setTimeout(resolve, 500));
       channel.removeEventListener("message", listener);
-      return pending.filter((x) => !alive.has(x.owner) && (x.tabId === tabId || Date.now() - x.savedAt > 30000));
+      return pending.filter((x) => {
+        if (x.pageExit && x.tabId === tabId) return true;
+        return !alive.has(x.owner) && (x.tabId === tabId || Date.now() - x.savedAt > 30000);
+      });
     },
   };
 }
