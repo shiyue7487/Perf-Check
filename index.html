@@ -3393,6 +3393,26 @@
       state.staticScanProgress = { total: 0, done: 0, findings: [] };
       state.staticCheckpointId = checkpoints?.begin("静态风险扫描", "静态风险扫描", { scriptsFound: 0, scriptsAnalyzed: 0 }, "准备扫描脚本") || null;
       state.staticCheckpointTimer = window.setInterval(() => saveStaticCheckpoint(), 5000);
+      try {
+        await runStaticRiskScanBatch();
+      } catch (error) {
+        saveStaticCheckpoint("扫描报错中断，保留已有部分证据", true);
+        const progress = state.staticScanProgress || { total: 0, done: 0, findings: [] };
+        const data = { scriptsFound: progress.total, scriptsAnalyzed: progress.done, findings: progress.findings.slice(-20), error: String(error?.message || error).slice(0, 500) };
+        const text = `静态扫描中断快照（非完整报告）\n\n已分析 ${data.scriptsAnalyzed}/${data.scriptsFound} 个脚本。\n\n${JSON.stringify(data, null, 2)}`;
+        const rec = addRecord({ type: "静态风险扫描（中断）", title: "静态扫描 · 中断快照", summary: `未完成 · 已分析 ${data.scriptsAnalyzed}/${data.scriptsFound} 个脚本`, data, text });
+        if (rec?.persisted && state.staticCheckpointId) checkpoints?.finish(state.staticCheckpointId);
+        state.staticCheckpointId = rec?.persisted ? null : state.staticCheckpointId;
+        console.warn("[性能检测] 静态扫描未完成。", error);
+        toast("扫描未完成，已保存中途快照");
+      } finally {
+        window.clearInterval(state.staticCheckpointTimer);
+        state.staticCheckpointTimer = 0;
+        state.staticScanning = false;
+      }
+    }
+
+    async function runStaticRiskScanBatch() {
       const rawScripts = collectAllTavernHelperScripts();
       const analyzed = [];
       state.staticScanProgress.total = rawScripts.length;
@@ -3439,12 +3459,9 @@
         userText: fullText,
         aiText: fullText,
       });
-      openReport(rec);
-      window.clearInterval(state.staticCheckpointTimer);
-      state.staticCheckpointTimer = 0;
       if (rec?.persisted && state.staticCheckpointId) checkpoints?.finish(state.staticCheckpointId);
       state.staticCheckpointId = rec?.persisted ? null : state.staticCheckpointId;
-      state.staticScanning = false;
+      openReport(rec);
     }
     function buildDailyIncidentSummary(sum, includeProtectedTop = false) {
       const events = [];
