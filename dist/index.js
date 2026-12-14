@@ -16,6 +16,99 @@ const CONTROLS_ID = "perf-check-extension-entry";
 const ENTRY_KEY = "perfCheck.entries.v1";
 const DEFAULT_ENTRIES = { fab: true, quickReply: false };
 
+// 专项检测中途快照：与完整报告隔离，限频、限体积；不承诺捕获主线程卡死后的数据。
+function createCheckpointJournal() {
+  const key = "perfCheck.inflight.v1";
+  const owner = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const lastWrites = new Map();
+  let warned = false;
+  let channel = null;
+  try {
+    channel = new BroadcastChannel("perfCheck.checkpointOwners.v1");
+    channel.addEventListener("message", ({ data }) => {
+      if (data?.ping) channel.postMessage({ pong: data.ping, owner });
+    });
+  } catch { /* 不支持跨标签通信时，仅恢复同一标签的历史快照 */ }
+  let tabId = owner;
+  try {
+    tabId = sessionStorage.getItem("perfCheck.checkpointTab.v1") || owner;
+    sessionStorage.setItem("perfCheck.checkpointTab.v1", tabId);
+  } catch { /* sessionStorage 不可用时用本页标识 */ }
+  const warn = (error) => {
+    if (warned) return;
+    warned = true;
+    console.warn("[性能检测] 中途快照无法保存，本轮防丢记录可能不完整。", error);
+    window.dispatchEvent(new CustomEvent("perf-check:checkpoint-failed"));
+  };
+  const read = () => {
+    try {
+      const list = JSON.parse(localStorage.getItem(key) || "[]");
+      return Array.isArray(list) ? list.filter((x) => x?.id && x.owner && x.type) : [];
+    } catch (error) { warn(error); return []; }
+  };
+  const write = (list) => {
+    try { localStorage.setItem(key, JSON.stringify(list)); return true; }
+    catch (error) { warn(error); return false; }
+  };
+  const compact = (value, depth = 0) => {
+    if (depth > 7) return "[层级截断]";
+    if (typeof value === "string") return value.slice(0, 1500);
+    if (Array.isArray(value)) return value.slice(-30).map((x) => compact(x, depth + 1));
+    if (value && typeof value === "object") {
+      return Object.fromEntries(Object.entries(value).slice(0, 60).map(([k, v]) => [k, compact(v, depth + 1)]));
+    }
+    return value;
+  };
+  function save(id, data, phase, force = false) {
+    const now = Date.now();
+    if (!force && now - (lastWrites.get(id) || 0) < 5000) return false;
+    const list = read();
+    const entry = list.find((x) => x.id === id && x.owner === owner);
+    if (!entry) return false;
+    try {
+      const raw = typeof data === "function" ? data() : data;
+      let payload = compact(raw);
+      if (JSON.stringify(payload).length > 100000) payload = { note: "样本过大，仅保留阶段和进度", elapsedMs: raw?.elapsedMs, progress: raw?.progress, metrics: raw?.metrics };
+      Object.assign(entry, { savedAt: now, phase, data: payload });
+      if (!write(list)) return false;
+      lastWrites.set(id, now);
+      return true;
+    } catch (error) { warn(error); return false; }
+  }
+  return {
+    begin(type, title, data = {}, phase = "已开始") {
+      const id = `checkpoint-${owner}-${Math.random().toString(36).slice(2, 8)}`;
+      const list = read();
+      list.push({ id, owner, tabId, type, title, phase, startedAt: Date.now(), savedAt: Date.now(), data: {} });
+      if (!write(list.slice(-8))) return null;
+      save(id, data, phase, true);
+      return id;
+    },
+    save,
+    finish(id) {
+      if (!id) return true;
+      const ok = write(read().filter((x) => x.id !== id));
+      if (ok) lastWrites.delete(id);
+      return ok;
+    },
+    async interrupted() {
+      const pending = read().filter((x) => x.owner !== owner);
+      if (!channel) return pending.filter((x) => x.tabId === tabId);
+      const ping = `${owner}-${Date.now()}`;
+      const alive = new Set();
+      const listener = ({ data }) => { if (data?.pong === ping) alive.add(data.owner); };
+      channel.addEventListener("message", listener);
+      channel.postMessage({ ping });
+      await new Promise((resolve) => window.setTimeout(resolve, 500));
+      channel.removeEventListener("message", listener);
+      return pending.filter((x) => x.tabId === tabId || (!alive.has(x.owner) && Date.now() - x.savedAt > 30000));
+    },
+  };
+}
+const checkpoints = createCheckpointJournal();
+globalThis.__perfCheckCheckpoints = checkpoints;
+
+
 globalThis.__perfCheckListenerMeta = globalThis.__perfCheckListenerMeta || new WeakMap();
 globalThis.__perfCheckAttribution = [];
 globalThis.__perfCheckStartupEvents = [];
@@ -1232,8 +1325,30 @@ if (readMonitorConfig().enabled) {
 // 启动期条件化深度追踪（仅点击“开始启动检测”的刷新轮次生效）
 // ============================================================
 const STARTUP_ACTIVE = isStartupTestActive();
+let startupCheckpoint = null;
+let startupCheckpointTimer = 0;
+let startupTestFlag = null;
+function saveStartupCheckpoint(force = false) {
+  if (!startupCheckpoint) return;
+  checkpoints.save(startupCheckpoint, {
+    startupStartedAt: startupTestFlag?.startedAt || null,
+    elapsedMs: Math.round(performance.now()),
+    appReadyMs: globalThis.__perfCheckAppReady ?? null,
+    slowListeners: globalThis.__perfCheckStartupListeners.slice(-30),
+    longTasks: globalThis.__perfCheckStartupLongTasks.slice(-30),
+    loaf: globalThis.__perfCheckStartupLoaf.slice(-10),
+    errors: globalThis.__perfCheckStartupErrors.slice(-20),
+    events: globalThis.__perfCheckStartupEvents.slice(-30),
+  }, globalThis.__perfCheckAppReady == null ? "等待酒馆启动完成" : "启动完成，补充尾部数据", force);
+}
 
 if (STARTUP_ACTIVE) {
+  startupTestFlag = null;
+  try { startupTestFlag = JSON.parse(localStorage.getItem(STARTUP_TEST_KEY) || "null"); } catch { /* 忽略 */ }
+  startupCheckpoint = checkpoints.begin("开机检测", "开机检测", { elapsedMs: Math.round(performance.now()), startupStartedAt: startupTestFlag?.startedAt || null }, "扩展已加载，等待酒馆启动");
+  startupCheckpointTimer = window.setInterval(saveStartupCheckpoint, 5000);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) saveStartupCheckpoint(true); });
+  window.addEventListener("pagehide", () => saveStartupCheckpoint(true));
   const cleanups = [];
 
   // 1) 控件绑定归属挂钩（按单文件配额限流，防止单一核心文件占满 600 条）
@@ -1565,11 +1680,13 @@ function persistStartupData(flag) {
     errors: (globalThis.__perfCheckStartupErrors || []).slice(0, 60),
     attribution: (globalThis.__perfCheckAttribution || []).slice(0, 600),
   };
+  let saved = false;
   try {
     localStorage.setItem(STARTUP_RESULT_KEY, JSON.stringify(result));
+    saved = true;
     localStorage.setItem(PC_ATTRIB_RESULT_KEY, JSON.stringify(result.attribution));
-  } catch { /* 存储不可用时仅保留内存结果 */ }
-  return result;
+  } catch { /* 存储不可用时保留中途快照 */ }
+  return saved;
 }
 
 async function completeStartupTest() {
@@ -1584,7 +1701,12 @@ async function completeStartupTest() {
   window.setTimeout(() => {
     try { startupHooksCleanup?.(); } catch { /* 忽略 */ }
     startupHooksCleanup = null;
-    persistStartupData(flag);
+    const saved = persistStartupData(flag);
+    window.clearInterval(startupCheckpointTimer);
+    if (saved) {
+      checkpoints.finish(startupCheckpoint);
+      startupCheckpoint = null;
+    }
     window.dispatchEvent(new CustomEvent("perf-check:startup-updated"));
   }, 3000);
 

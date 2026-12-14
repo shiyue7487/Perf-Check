@@ -22,7 +22,7 @@
 - 文件：`manifest.json` / `index.html`（面板全部：样式+DOM+内联脚本）/ `dist/index.js`（扩展页入口、挂载、启动检测）
 - 审计与测试：`docs/SOURCE_AUDIT.md`（最新 release 为 1.19.1，PC 实测环境为 1.18.0）/ `docs/TEST_REPORT.md`
 - 用户文档：根目录 `用户手册.md`（安装/测试版分支/使用/更新/卸载/限制全在里面，不再单列安装教程）
-- 存储键：`perfCheck.entries.v1`（fab/quickReply）、`perfCheck.monitorConfig.v1`（日常监听开关）、`perfCheck.startupTest`、`perfCheck.startupResult`、`perfCheck.attributionResult`、`perfCheck.records.v1`（检测记录，≤30 条）、`perfCheck.staticHistory.v1`（静态扫描历史快照，≤8 次）
+- 存储键：`perfCheck.entries.v1`（fab/quickReply）、`perfCheck.monitorConfig.v1`（日常监听开关）、`perfCheck.startupTest`、`perfCheck.startupResult`、`perfCheck.attributionResult`、`perfCheck.inflight.v1`（专项检测中途快照，≤8 条）、`perfCheck.records.v1`（检测记录，≤30 条）、`perfCheck.staticHistory.v1`（静态扫描历史快照，≤8 次）
 - 入口：**悬浮球 + 快捷回复**（用户明确不要魔法棒，勿加回）
 
 ## 实测流程（PC）
@@ -90,3 +90,4 @@
 - Antigravity（2026-12-14）：#20261214-12 落地响应式液态玻璃悬浮球 + 检测流光外框动画、清理 15 处冗余 toast、`perfCheck.records.v1` 去重瘦身 66% + 1.5MB 保护；真实 SillyTavern 1.18.0 Chrome 全项实测通过并还原目录，版本 1.0.0-dev.36 已推送 origin/dev 并核验。
 - Antigravity（2026-12-14）：#20261214-13 悬浮球升级为 88% 半透明平面奶黄紫线/暗色双皮肤（带内虚线边）并支持上下左右自由拖拽与位置记忆（`perfCheck.fabPos.v1`），修复暗色皮肤「手动停止」下拉框亮底；同步手册第六/八章，版本 1.0.0-dev.37 已推送 origin/dev 并核验。
 - Antigravity（2026-12-14）：#20261214-14 悬浮球四边自动贴边、顶栏三态皮肤切换（跟随主题/白天/黑夜）、快捷回复入口全场景注入与兜底修复；真实 SillyTavern 1.18.0 Chrome 4/4 实测通过并还原目录，同步手册第四章，版本 1.0.0-dev.38 已推送 origin/dev 并核验。
+- Qoder（2026-12-15）：#20261215-01 为定向、开机、打开聊天与静态扫描加入限频中途快照，恢复时生成独立「中断快照」记录；同步用户手册、进度表和记忆。语法与静态结构检查通过；尚未在真实 SillyTavern 页面验证，dev.39 待提交推送。
