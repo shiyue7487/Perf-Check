@@ -7,7 +7,7 @@
 ## 当前状态（2026-12-13）
 
 - 本地项目路径 = `d:\tavern_extension_template-main\性能检测Perf-Check`（2026-12-12 迁入；旧 `性能检测` 目录已删，仓库历史与远端不变）。
-- main = c3c85ee（1.0.0 正式版，未动）；当前工作版本 dev = 1.0.0-dev.40（#20261215-02），修复同标签刷新时旧页面短暂回应 BroadcastChannel 导致中断快照延迟恢复：pagehide 写入 pageExit，重载后立即恢复；代码待提交、推送和远端核验。dev.39 功能提交 `b150422` 已完整推送 origin/dev 并通过 ls-remote 核验。真实 SillyTavern 与手机强退尚未实测。
+- main = c3c85ee（1.0.0 正式版，未动）；dev.40 提交 `b087163` 已推送并经 ls-remote 核验。真实 SillyTavern 1.18.0 Chrome 实测时发现本机安装副本实际为 dev.38（`ff50d96`），不含专项中途快照；安装目录通过 `pull --ff-only origin dev` 更新至 dev.40 后，手动定向检测运行约 6.3 秒刷新及开始后立即刷新均恢复为「中断快照」，第一条已打开核对含采样数据；旧记录保留。`pageExit` 是同标签立即恢复的防御性优化，本轮原始问题为版本未更新。其它专项场景和手机强退未测。
 - #20261213-10（dev.21）：彻底修复日常监听点「详情」穿透闪闭根因（去掉与全屏遮罩冲突的 `pointerup` + 增加 250ms 遮罩防穿透保护）；新增日常监听自动落盘（`perfCheck.dailyLastSession.v1`，切后台/`pagehide`/每 60 秒同步落盘 + 弹窗开关 + 独立「上次会话报告」）；全报告新增绝对时间戳（`HH:mm:ss.SSS` + `epoch`）与相对耗时并列对齐浏览器日志；新增 `window.fetch` 第三方代理穿透标注与 `resource-error` DOM 元素路径归因（真机实测直接定位到 `IMG 加载失败: http://127.0.0.1:8000/` 为酒馆自身 `img#expression-image.expression [src=""]`）。
 - 1.0.0-dev.17（#20261213-06）仍按酒馆 comparator 模拟缺失 `loading_order`（不默认 0）；含外部扩展筛选、依赖/顺序问题视图、记录对比、日常卡顿时间聚类和 Android WebView/Chromium 识别。PC Chrome 与 Node 仿真通过；Android WebView 真机及当前清单没有覆盖的依赖彩色分支未实测。
 - #20261213-07：区分固定低开销的日常监听与定向检测三档；日常详情改为独立弹窗并把操作固定在底部，设备与最近检测详情放入弹窗；开机检测按钮直接提示会刷新酒馆；移除快捷回复入口重复触发的面板打开路径。版本 dev.18 已推送并核验（`651e57e`）。
