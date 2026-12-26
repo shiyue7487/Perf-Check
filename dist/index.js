@@ -3,7 +3,7 @@
 // 1. 常驻监控（L0/L1/轻量L2）默认开启、低开销、环形缓冲、可随时关闭并彻底释放。
 // 2. 不原地篡改 eventSource.events[name] 数组，彻底保留 once / removeListener / this / autoFireAfterEmit 语义。
 // 3. 深度 Hook（启动期控件归属、逐监听器追踪）仅在启动检测或用户手动开启时生效，结束立即卸载。
-const PERF_CHECK_VERSION = "1.0.0-dev.46";
+const PERF_CHECK_VERSION = "1.0.0-dev.47";
 globalThis.__perfCheckVersion = PERF_CHECK_VERSION;
 const PC_ATTRIB_RESULT_KEY = "perfCheck.attributionResult";
 const STARTUP_TEST_KEY = "perfCheck.startupTest";
@@ -16,7 +16,7 @@ const DISPLAY_NAME = "性能检测 · 测试版";
 const EXTENSION_ID = "third-party/Perf-Check";
 const CONTROLS_ID = "perf-check-extension-entry";
 const ENTRY_KEY = "perfCheck.entries.v1";
-const DEFAULT_ENTRIES = { fab: true, quickReply: false };
+const DEFAULT_ENTRIES = { fab: true, quickReply: false, magicWand: false };
 
 // 专项检测中途快照：与完整报告隔离，限频、限体积；不承诺捕获主线程卡死后的数据。
 function createCheckpointJournal() {
@@ -1629,18 +1629,30 @@ function ensureExtensionControls() {
   const updateButton = document.createElement("button");
   updateButton.type = "button";
   updateButton.className = "menu_button perf-check-external-entry";
-  updateButton.textContent = "检查并更新";
+  updateButton.textContent = "更新";
   updateButton.addEventListener("click", () => updateExtension(updateButton));
 
-  const status = document.createElement("div");
-  status.className = "perf-check-update-status";
-  status.style.cssText = "margin: 6px 4px; font-size: 0.85em; line-height: 1.5; opacity: 0.75;";
-  status.textContent = "打开后可查看日常全天监控、启动/打开聊天计时与主动定向检测。";
+  const footer = document.createElement("div");
+  footer.style.cssText = "display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 4px 2px;";
+  const version = document.createElement("span");
+  version.textContent = PERF_CHECK_VERSION;
+  version.style.cssText = "font-size: 0.8em; opacity: 0.75;";
+  const actions = document.createElement("div");
+  actions.style.cssText = "display: inline-flex; align-items: center; gap: 6px;";
+  [updateButton, openButton].forEach((button) => {
+    button.style.width = "auto";
+    button.style.flex = "0 0 auto";
+    button.style.minHeight = "28px";
+    button.style.padding = "3px 10px";
+    button.style.fontSize = "0.9em";
+    actions.appendChild(button);
+  });
+  footer.append(version, actions);
 
   const entriesRow = document.createElement("div");
   entriesRow.style.cssText = "margin: 10px 4px 4px; display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 0.9em;";
   const entriesTitle = document.createElement("div");
-  entriesTitle.textContent = "打开方式";
+  entriesTitle.textContent = "放置位置";
   entriesTitle.style.cssText = "width: 100%; margin-bottom: 2px; opacity: 0.75;";
   entriesRow.appendChild(entriesTitle);
 
@@ -1648,6 +1660,7 @@ function ensureExtensionControls() {
   [
     ["fab", "悬浮球"],
     ["quickReply", "快捷回复"],
+    ["magicWand", "魔法棒"],
   ].forEach(([key, label]) => {
     const wrapper = document.createElement("label");
     wrapper.style.cssText = "display: inline-flex; align-items: center; gap: 6px; cursor: pointer;";
@@ -1658,7 +1671,6 @@ function ensureExtensionControls() {
       const entries = readEntries();
       entries[key] = input.checked;
       writeEntries(entries);
-      setExtensionStatus(`已${input.checked ? "开启" : "关闭"}${label}入口。`);
     });
     const text = document.createElement("span");
     text.textContent = label;
@@ -1666,21 +1678,7 @@ function ensureExtensionControls() {
     entriesRow.appendChild(wrapper);
   });
 
-  const entriesNote = document.createElement("div");
-  entriesNote.style.cssText = "width: 100%; margin-top: 2px; font-size: 0.85em; opacity: 0.6; line-height: 1.5;";
-  entriesNote.textContent = "两项都能关。关掉后可用上方的“打开性能检测”按钮进入。";
-  entriesRow.appendChild(entriesNote);
-
-  const actionRow = document.createElement("div");
-  actionRow.style.cssText = "display: flex; justify-content: flex-end; gap: 6px; margin: 4px;";
-  [openButton, updateButton].forEach((button) => {
-    button.style.width = "auto";
-    button.style.flex = "0 0 auto";
-    button.style.padding = "0 12px";
-    actionRow.appendChild(button);
-  });
-
-  content.append(actionRow, status, entriesRow);
+  content.append(footer, entriesRow);
   section.append(head, content);
   host.appendChild(section);
   controlsObserver?.disconnect();

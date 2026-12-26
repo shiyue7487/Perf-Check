@@ -1023,7 +1023,7 @@
     const ENTRIES_KEY = "perfCheck.entries.v1";
     const THEME_KEY = "perfCheck.theme.v1";
     const FAB_POS_KEY = "perfCheck.fabPos.v1";
-    const DEFAULT_ENTRIES = { fab: true, quickReply: false };
+    const DEFAULT_ENTRIES = { fab: true, quickReply: false, magicWand: false };
 
     const root = document.getElementById("perf-check-root");
     const stage = document.getElementById("pcStage");
@@ -1193,10 +1193,39 @@
         }
       }
     }
+    const WAND_ENTRY_ID = "perf-check-wand-entry";
+    function ensureWandEntry() {
+      const menu = document.getElementById("extensionsMenu");
+      const existing = document.getElementById(WAND_ENTRY_ID);
+      if (!entries.magicWand) {
+        existing?.remove();
+        return;
+      }
+      if (!menu) return;
+      if (existing && existing.parentElement === menu) return;
+      existing?.remove();
+      const item = document.createElement("div");
+      item.id = WAND_ENTRY_ID;
+      item.className = "list-group-item flex-container flexGap5 interactable perf-check-wand-entry";
+      item.tabIndex = 0;
+      item.setAttribute("role", "button");
+      item.innerHTML = `<i class="fa-solid fa-gauge-high extensionsMenuExtensionButton"></i><span>性能检测</span>`;
+      item.addEventListener("click", (event) => {
+        event.preventDefault();
+        openPanel();
+      });
+      item.addEventListener("keydown", (event) => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        event.preventDefault();
+        openPanel();
+      });
+      menu.appendChild(item);
+    }
     function applyEntries(patch) {
       if (patch) Object.assign(entries, patch);
       fab.hidden = !entries.fab;
       ensureQuickReplyEntry();
+      ensureWandEntry();
     }
     applyEntries();
     globalThis.__perfCheckApplyEntries = applyEntries;
@@ -1329,9 +1358,10 @@
       if (sendForm) entryObserver.observe(sendForm, { childList: true, subtree: true });
       const bodyPopObserver = new MutationObserver(() => {
         if (entries.quickReply && document.getElementById("qr--popout")) ensureQuickReplyEntry();
+        ensureWandEntry();
       });
       bodyPopObserver.observe(document.body, { childList: true });
-      window.setInterval(ensureQuickReplyEntry, 2000);
+      window.setInterval(() => { ensureQuickReplyEntry(); ensureWandEntry(); }, 2000);
     }
 
     // ---------- 自检 ----------
@@ -5738,7 +5768,7 @@
       const packet = {
         manifest: {
           tool: "Perf-Check (SillyTavern Deep Trace Profiler)",
-          version: globalThis.__perfCheckVersion || "1.0.0-dev.46",
+          version: globalThis.__perfCheckVersion || "1.0.0-dev.47",
           exportedAt: new Date().toISOString(),
           reportType: rec?.type || "检测报告",
         },
@@ -5891,7 +5921,7 @@
 
       files["overview.json"] = {
         tool: "Perf-Check",
-        version: globalThis.__perfCheckVersion || "1.0.0-dev.46",
+        version: globalThis.__perfCheckVersion || "1.0.0-dev.47",
         exportedAt: new Date().toISOString(),
         environment: {
           browser: getBrowser(),
@@ -6511,14 +6541,14 @@
 
     // 最小受控编程式门面：供 ST星馆独立通信适配器调用，不改变独立运行行为
     globalThis.__perfCheckController = {
-      getVersion: () => globalThis.__perfCheckVersion || "1.0.0-dev.46",
+      getVersion: () => globalThis.__perfCheckVersion || "1.0.0-dev.47",
       isMounted: () => true,
       openPanel: () => openPanel(),
       getStatus() {
         const mon = getMonitor();
         const monSummary = mon?.getSummary?.() || null;
         return {
-          pluginVersion: globalThis.__perfCheckVersion || "1.0.0-dev.46",
+          pluginVersion: globalThis.__perfCheckVersion || "1.0.0-dev.47",
           mounted: true,
           traceState: state.finalizing ? "stopping" : (state.running ? "running" : "idle"),
           cardState: state.card.active ? "active" : (state.card.armed ? "armed" : "idle"),
