@@ -3,7 +3,7 @@
 // 1. 常驻监控（L0/L1/轻量L2）默认开启、低开销、环形缓冲、可随时关闭并彻底释放。
 // 2. 不原地篡改 eventSource.events[name] 数组，彻底保留 once / removeListener / this / autoFireAfterEmit 语义。
 // 3. 深度 Hook（启动期控件归属、逐监听器追踪）仅在启动检测或用户手动开启时生效，结束立即卸载。
-const PERF_CHECK_VERSION = "1.0.0-dev.42";
+const PERF_CHECK_VERSION = "1.0.0-dev.43";
 globalThis.__perfCheckVersion = PERF_CHECK_VERSION;
 const PC_ATTRIB_RESULT_KEY = "perfCheck.attributionResult";
 const STARTUP_TEST_KEY = "perfCheck.startupTest";
@@ -1610,13 +1610,14 @@ function ensureExtensionControls() {
 
   const head = document.createElement("div");
   head.className = "inline-drawer-toggle inline-drawer-header";
+  const icon = document.createElement("div");
+  icon.className = "fa-solid fa-circle-chevron-down inline-drawer-icon down";
   const title = document.createElement("b");
   title.textContent = DISPLAY_NAME;
-  head.appendChild(title);
+  head.append(icon, title);
 
   const content = document.createElement("div");
   content.className = "inline-drawer-content";
-  content.style.display = "block";
 
   const openButton = document.createElement("button");
   openButton.type = "button";
