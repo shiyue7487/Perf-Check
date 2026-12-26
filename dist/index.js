@@ -3,6 +3,8 @@
 // 1. 常驻监控（L0/L1/轻量L2）默认开启、低开销、环形缓冲、可随时关闭并彻底释放。
 // 2. 不原地篡改 eventSource.events[name] 数组，彻底保留 once / removeListener / this / autoFireAfterEmit 语义。
 // 3. 深度 Hook（启动期控件归属、逐监听器追踪）仅在启动检测或用户手动开启时生效，结束立即卸载。
+const PERF_CHECK_VERSION = "1.0.0-dev.41";
+globalThis.__perfCheckVersion = PERF_CHECK_VERSION;
 const PC_ATTRIB_RESULT_KEY = "perfCheck.attributionResult";
 const STARTUP_TEST_KEY = "perfCheck.startupTest";
 const STARTUP_RESULT_KEY = "perfCheck.startupResult";
@@ -204,6 +206,9 @@ function classifyScriptSource(rawUrl) {
   }
   if (/^(?:blob:|about:srcdoc|data:)/i.test(url) || isExternalOrigin) {
     return { category: "browser-ext", label: "外部/动态脚本", extDir: "", shortPath: url.slice(0, 80) };
+  }
+  if (/__st[A-Z]|AndroidSaver|StDiagBridge|ST星馆/i.test(url)) {
+    return { category: "host-shell", label: "ST星馆壳", extDir: "", shortPath: url.slice(0, 80) };
   }
 
   const tpMatch = pathname.match(/\/scripts\/extensions\/third-party\/([^/?#]+)(?:\/(.*))?/i);
@@ -1346,6 +1351,16 @@ function createAlwaysOnMonitor() {
 const monitor = createAlwaysOnMonitor();
 globalThis.__perfCheckMonitor = monitor;
 
+function initStDiagAdapter() {
+  try {
+    if (!window.StDiagBridge || typeof window.StDiagBridge.postMessage !== "function") return;
+    import("./st-diag-adapter.js").catch((err) => {
+      console.warn("[性能检测] 星馆诊断适配器加载失败，不影响独立运行。", err);
+    });
+  } catch { /* 隔离异常，绝不影响 Perf-Check 独立使用 */ }
+}
+initStDiagAdapter();
+
 if (readMonitorConfig().enabled) {
   monitor.start();
 }
@@ -1804,6 +1819,7 @@ async function mountPerfCheck() {
     throw error;
   }
 }
+globalThis.__perfCheckMount = mountPerfCheck;
 
 async function initializePerfCheck() {
   try { performance.setResourceTimingBufferSize?.(2000); } catch { /* 浏览器不支持时忽略 */ }

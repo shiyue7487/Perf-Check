@@ -1361,6 +1361,8 @@
       staticScanResult: null,
       tavernEvents: null, reportTab: "user", records: [], viewRecord: null, recordGroup: "special",
       dailyUiTimer: 0,
+      remoteControl: null,
+      remoteProgressTimer: 0,
       testCheckpointId: null,
       testCheckpointTimer: 0,
       staticCheckpointId: null,
@@ -2083,14 +2085,181 @@
       }), phase, force);
     }
 
-    function startTest() {
-      if (state.finalizing) return;
-      const durVal = Number(elements.duration.value || 0);
+    const TARGETED_PRESETS = {
+      standard: { events: true, dom: false, fetch: false, timers: false, lowLevel: false },
+      deep: { events: true, dom: true, fetch: true, timers: true, lowLevel: false },
+      extreme: { events: true, dom: true, fetch: true, timers: true, lowLevel: true },
+    };
+
+    function buildBlindSpots(caps) {
+      const c = caps || getMonitor()?.capabilities || {};
+      const spots = [];
+      if (!c.loaf) spots.push("当前内核不支持 LoAF（长动画帧脚本归因不可用）");
+      if (!c.longTask) spots.push("当前内核不支持 LongTasks");
+      if (!c.eventTiming) spots.push("当前内核不支持 Event Timing（慢交互拆解不可用）");
+      if (!c.layoutShift) spots.push("当前内核不支持 Layout Shift（CLS 不可用）");
+      if (!c.memory) spots.push("当前内核未暴露 performance.memory");
+      if (typeof BroadcastChannel !== "function") spots.push("当前环境不支持 BroadcastChannel（多标签协调受限）");
+      spots.push("纯前端无法直接观测 Node.js 内部函数、Android 帧率与温控（需星馆协同采集）");
+      return spots;
+    }
+
+    function buildStructuredTraceSummary(rep, rec) {
+      if (!rep) return null;
+      const win = rep.windowSummary || {};
+      const deep = rep.deepSummary || null;
+      const suspects = [];
+      const scriptMap = new Map();
+      (win.loafs || []).forEach((lf) => {
+        (lf.scripts || []).forEach((s) => {
+          const isHostShell = s.category === "host-shell" || /__st[A-Z]|AndroidSaver|StDiagBridge|ST星馆/i.test(`${s.url || ""} ${s.shortPath || ""} ${s.invoker || ""}`);
+          const display = isHostShell
+            ? "[ST星馆壳] 注入脚本"
+            : friendlySourceForUser(s.url || s.shortPath, s.categoryLabel);
+          const key = `${display}|${s.shortPath || ""}`;
+          const cur = scriptMap.get(key) || {
+            name: display,
+            source: s.shortPath || s.url || "",
+            category: isHostShell ? "host-shell" : (s.category || "unknown"),
+            fnName: s.fn || "",
+            count: 0,
+            totalMs: 0,
+            maxMs: 0,
+            forcedLayoutMs: 0,
+          };
+          cur.count += 1;
+          cur.totalMs += Number(s.duration || 0);
+          if (Number(s.duration || 0) > cur.maxMs) cur.maxMs = Number(s.duration || 0);
+          cur.forcedLayoutMs += Number(s.forcedLayoutMs || 0);
+          if (!cur.fnName && s.fn) cur.fnName = s.fn;
+          scriptMap.set(key, cur);
+        });
+      });
+      [...scriptMap.values()]
+        .sort((a, b) => b.totalMs - a.totalMs)
+        .slice(0, 8)
+        .forEach((it) => {
+          suspects.push({
+            confidence: it.category === "unknown" ? "无法判断" : "已确认",
+            kind: "LoAF脚本",
+            name: it.name,
+            source: it.source,
+            fnName: it.fnName,
+            count: it.count,
+            totalMs: Math.round(it.totalMs),
+            maxMs: Math.round(it.maxMs),
+            forcedLayoutMs: Math.round(it.forcedLayoutMs),
+          });
+        });
+
+      const slowListeners = (deep?.slowListeners || []).slice(0, 8).map((lr) => ({
+        confidence: "已确认",
+        eventName: lr.eventName,
+        name: lr.name,
+        categoryLabel: lr.categoryLabel,
+        sourcePath: lr.sourcePath || "",
+        fnName: lr.fnName || "",
+        syncMs: lr.syncMs,
+        totalMs: lr.totalMs,
+      }));
+
+      const slowTimers = (deep?.timerSlow || []).slice(0, 6).map((t) => ({
+        kind: t.kind,
+        source: friendlySourceForUser(t.src, t.src),
+        rawSource: t.src,
+        delay: t.delay,
+        durationMs: t.durationMs,
+      }));
+
+      const slowRequests = (deep?.requests || [])
+        .filter((r) => r.failed || r.durationMs >= 300)
+        .slice(0, 8)
+        .map((r) => ({
+          kind: r.kind,
+          method: r.method,
+          url: r.url,
+          status: r.status,
+          durationMs: r.durationMs,
+          failed: r.failed,
+          source: r.source ? friendlySourceForUser(r.source, r.source) : "",
+          note: "网络等待不等于主线程 CPU 阻塞",
+        }));
+
+      return {
+        reportId: rec?.id || "",
+        sessionId: rep.sessionId || "",
+        createdAt: rep.createdAt || "",
+        startedEpoch: rep.startedEpoch || 0,
+        endedEpoch: rep.endedEpoch || 0,
+        elapsedMs: Math.round(rep.elapsed || 0),
+        modePreset: rep.modePreset || state.modePreset,
+        manualMode: Boolean(rep.manualMode),
+        score: rep.score,
+        level: rep.level,
+        completenessScore: rep.completenessScore,
+        fps: Number((rep.fps || 0).toFixed(1)),
+        p95Ms: Number((rep.p95 || 0).toFixed(1)),
+        maxFrameMs: Number((rep.maxFrame || 0).toFixed(1)),
+        slowFrames: rep.slowFrames || 0,
+        frameCount: rep.frameCount || 0,
+        taskCount: rep.taskCount || 0,
+        totalBlockingMs: Math.round(rep.totalBlocking || 0),
+        maxTaskMs: Math.round(rep.maxTask || 0),
+        averageDelayMs: Number((rep.averageDelay || 0).toFixed(1)),
+        maxDelayMs: Math.round(rep.maxDelay || 0),
+        domCount: rep.domCount || 0,
+        messageCount: rep.messageCount || 0,
+        loafCount: win.loafs?.length || 0,
+        interactionCount: win.interactions?.length || 0,
+        layoutShiftCount: win.layoutShifts?.length || 0,
+        errorCount: win.errors?.length || 0,
+        domMutations: deep?.domMutations || 0,
+        timerCalls: deep?.timerCalls || 0,
+        timerSlowCount: deep?.timerSlow?.length || 0,
+        requestCount: deep?.requests?.length || 0,
+        lowLevel: deep?.lowLevel || null,
+        suspects,
+        slowListeners,
+        slowTimers,
+        slowRequests,
+        unattributedLoafs: (win.loafs || []).filter((lf) => !lf.scripts || !lf.scripts.length).length,
+        capabilities: getMonitor()?.capabilities || null,
+        blindSpots: buildBlindSpots(getMonitor()?.capabilities),
+      };
+    }
+
+    function startTest(options = null) {
+      const isRemote = Boolean(options && typeof options === "object");
+      if (state.running || state.finalizing) {
+        return {
+          ok: false,
+          code: state.finalizing ? "ALREADY_STOPPING" : "ALREADY_RUNNING",
+          message: state.finalizing ? "上一轮检测正在收尾整理中，请稍候" : "已有定向检测正在运行",
+          sessionId: state.sessionId || "",
+        };
+      }
+      const presetKey = isRemote && typeof options.preset === "string" && TARGETED_PRESETS[options.preset]
+        ? options.preset
+        : (isRemote ? "extreme" : state.modePreset);
+      const durVal = isRemote
+        ? Math.max(0, Math.min(3600, Number(options.durationSec || 0))) * 1000
+        : Number(elements.duration.value || 0);
+      const silentUi = Boolean(isRemote && options.silentUi);
+
       state.running = true;
       state.manualMode = durVal === 0;
       state.duration = durVal;
+      state.modePreset = presetKey;
       state.elapsed = 0; state.testStartPerf = performance.now();
-      state.sessionId = `pc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      state.sessionId = (isRemote && typeof options.externalSessionId === "string" && options.externalSessionId.trim())
+        ? options.externalSessionId.trim().slice(0, 64)
+        : `pc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      state.remoteControl = isRemote ? {
+        source: options.source || "st-host",
+        silentUi,
+        onProgress: typeof options.onProgress === "function" ? options.onProgress : null,
+        onCompleted: typeof options.onCompleted === "function" ? options.onCompleted : null,
+      } : null;
       state.testCheckpointId = checkpoints?.begin("主动定向检测", `定向检测(${getPresetLabel(state.modePreset)})`, { elapsedMs: 0, mode: state.modePreset, startedEpoch: perfMsToEpoch(state.testStartPerf) }, "检测已开始") || null;
       state.testContext = getComparisonChatContext();
       const mon = getMonitor();
@@ -2098,13 +2267,15 @@
       state.preBuffer = mon ? mon.getWindowSummary(Math.max(0, state.testStartPerf - 15000), state.testStartPerf) : null;
       state.lastFrame = null; state.lastPaint = 0; state.lastLagTick = performance.now();
       state.frames = []; state.longTasks = []; state.delays = []; state.report = null;
-      state.deepOptions = {
-        events: Boolean(elements.optTraceEvents?.checked),
-        dom: Boolean(elements.optTraceDom?.checked),
-        fetch: Boolean(elements.optTraceFetch?.checked),
-        timers: Boolean(elements.optTraceTimers?.checked),
-        lowLevel: Boolean(elements.optTraceLowLevel?.checked),
-      };
+      state.deepOptions = isRemote
+        ? { ...TARGETED_PRESETS[presetKey] }
+        : {
+            events: Boolean(elements.optTraceEvents?.checked),
+            dom: Boolean(elements.optTraceDom?.checked),
+            fetch: Boolean(elements.optTraceFetch?.checked),
+            timers: Boolean(elements.optTraceTimers?.checked),
+            lowLevel: Boolean(elements.optTraceLowLevel?.checked),
+          };
       refreshEnvironment();
       elements.duration.disabled = true;
       setDeepInputsDisabled(true);
@@ -2129,18 +2300,55 @@
       }, 100);
       installManualDeepHooks(state.deepOptions);
       state.testCheckpointTimer = window.setInterval(() => saveTargetedCheckpoint(), 5000);
-      if (manualDock) {
+      if (state.remoteControl?.onProgress) {
+        window.clearInterval(state.remoteProgressTimer);
+        state.remoteProgressTimer = window.setInterval(() => {
+          if (!state.running || !state.remoteControl?.onProgress) return;
+          try {
+            const metrics = getMetrics();
+            const curMon = getMonitor();
+            const win = curMon ? curMon.getWindowSummary(state.testStartPerf, performance.now()) : null;
+            const monSum = curMon?.getSummary?.();
+            state.remoteControl.onProgress({
+              sessionId: state.sessionId,
+              elapsedMs: Math.round(state.elapsed),
+              durationMs: state.duration,
+              fps: Number((metrics.fps || 0).toFixed(1)),
+              p95Ms: Number((metrics.p95 || 0).toFixed(1)),
+              maxFrameMs: Number((metrics.maxFrame || 0).toFixed(1)),
+              taskCount: metrics.taskCount || 0,
+              totalBlockingMs: Math.round(metrics.totalBlocking || 0),
+              maxDelayMs: Math.round(metrics.maxDelay || 0),
+              loafCount: win?.loafs?.length || 0,
+              interactionCount: win?.interactions?.length || 0,
+              errorCount: win?.errors?.length || 0,
+              collectors: { ...state.deepOptions },
+              selfOverhead: monSum?.selfOverhead || null,
+            });
+          } catch { /* 隔离进度上报异常 */ }
+        }, 1000);
+      }
+      if (manualDock && !silentUi) {
         manualDock.hidden = false;
         manualDockText.textContent = "检测中 0.0秒 · 异常 0次";
       }
       state.rafId = requestAnimationFrame(tick);
       syncFabState();
-      if (state.manualMode) {
+      if (state.manualMode && !silentUi) {
         closePanel();
       }
+      return {
+        ok: true,
+        sessionId: state.sessionId,
+        preset: state.modePreset,
+        durationSec: Math.round(durVal / 1000),
+        collectors: { ...state.deepOptions },
+      };
     }
     function stopSamplers() {
       cancelAnimationFrame(state.rafId); clearInterval(state.lagTimer);
+      window.clearInterval(state.remoteProgressTimer);
+      state.remoteProgressTimer = 0;
       state.observer?.disconnect(); state.observer = null;
       while (state.deepCleanups.length) {
         const fn = state.deepCleanups.pop();
@@ -2665,107 +2873,150 @@
     }
 
     async function finishTest(autoOpenReport = false) {
-      if (!state.running || state.finalizing) return;
+      if (!state.running) {
+        return { ok: false, code: state.finalizing ? "ALREADY_STOPPING" : "NOT_RUNNING", message: state.finalizing ? "正在收尾整理报告中" : "当前没有运行中的定向检测" };
+      }
+      if (state.finalizing) {
+        return { ok: false, code: "ALREADY_STOPPING", message: "正在收尾整理报告中" };
+      }
       saveTargetedCheckpoint("检测收尾中", true);
       window.clearInterval(state.testCheckpointTimer);
       state.testCheckpointTimer = 0;
+      const remote = state.remoteControl;
       const endPerf = performance.now();
       state.running = false;
       state.finalizing = true;
       stopSamplers(); // 立即卸载全部 L3 重度钩子，零残留
       const metrics = getMetrics();
       if (!metrics.frameCount && state.elapsed < 300) {
+        const cancelledSessionId = state.sessionId;
         state.finalizing = false;
+        state.remoteControl = null;
         cancelTest("检测时间过短，未采集到有效样本");
-        return;
+        try {
+          remote?.onCompleted?.({
+            status: "cancelled",
+            reason: "too_short",
+            sessionId: cancelledSessionId,
+            message: "检测时间过短（不足 0.3 秒），未采集到有效样本",
+          });
+        } catch { /* 隔离远端回调异常 */ }
+        return { ok: true, status: "cancelled", sessionId: cancelledSessionId };
       }
 
       elements.buttonText.textContent = "收尾整理中…";
       setBadge("收尾采集 1.2s", "running");
 
-      const mon = getMonitor();
-      const windowSummary = mon ? mon.getWindowSummary(state.testStartPerf, endPerf) : null;
-      const rawDeep = state.deepData;
-      const deepSummary = rawDeep ? {
-        options: rawDeep.options,
-        totalEventDispatches: [...rawDeep.eventCounts.values()].reduce((a, b) => a + b, 0),
-        eventFreq: [...rawDeep.eventCounts.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count),
-        slowListeners: rawDeep.eventListeners.slice().sort((a, b) => b.syncMs - a.syncMs || b.totalMs - a.totalMs),
-        domMutations: rawDeep.domMutations,
-        domAddedNodes: rawDeep.domAddedNodes,
-        domAttrChanges: rawDeep.domAttrChanges,
-        domResizes: rawDeep.domResizes,
-        domScope: rawDeep.domScope,
-        requests: rawDeep.requests.slice().sort((a, b) => b.durationMs - a.durationMs),
-        timerCalls: rawDeep.timerCalls,
-        timerSlow: rawDeep.timerSlow.slice().sort((a, b) => b.durationMs - a.durationMs),
-        timerTop: [...rawDeep.timerSources.values()].sort((a, b) => b.count - a.count),
-        lowLevel: rawDeep.lowLevelProbe ? rawDeep.lowLevelProbe.snapshot() : null,
-      } : null;
+      try {
+        const mon = getMonitor();
+        const windowSummary = mon ? mon.getWindowSummary(state.testStartPerf, endPerf) : null;
+        const rawDeep = state.deepData;
+        const deepSummary = rawDeep ? {
+          options: rawDeep.options,
+          totalEventDispatches: [...rawDeep.eventCounts.values()].reduce((a, b) => a + b, 0),
+          eventFreq: [...rawDeep.eventCounts.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count),
+          slowListeners: rawDeep.eventListeners.slice().sort((a, b) => b.syncMs - a.syncMs || b.totalMs - a.totalMs),
+          domMutations: rawDeep.domMutations,
+          domAddedNodes: rawDeep.domAddedNodes,
+          domAttrChanges: rawDeep.domAttrChanges,
+          domResizes: rawDeep.domResizes,
+          domScope: rawDeep.domScope,
+          requests: rawDeep.requests.slice().sort((a, b) => b.durationMs - a.durationMs),
+          timerCalls: rawDeep.timerCalls,
+          timerSlow: rawDeep.timerSlow.slice().sort((a, b) => b.durationMs - a.durationMs),
+          timerTop: [...rawDeep.timerSources.values()].sort((a, b) => b.count - a.count),
+          lowLevel: rawDeep.lowLevelProbe ? rawDeep.lowLevelProbe.snapshot() : null,
+        } : null;
 
-      // 尾部 1.2 秒低开销恢复采集 + 并行本地存储/缓存体检
-      const [storageDiag] = await Promise.all([
-        collectStorageDiagnostics(),
-        new Promise((resolve) => window.setTimeout(resolve, 1200)),
-      ]);
-      const tailEndPerf = performance.now();
-      const tailBuffer = mon ? mon.getWindowSummary(endPerf, tailEndPerf) : null;
-      refreshEnvironment();
+        // 尾部 1.2 秒低开销恢复采集 + 并行本地存储/缓存体检
+        const [storageDiag] = await Promise.all([
+          collectStorageDiagnostics(),
+          new Promise((resolve) => window.setTimeout(resolve, 1200)),
+        ]);
+        const tailEndPerf = performance.now();
+        const tailBuffer = mon ? mon.getWindowSummary(endPerf, tailEndPerf) : null;
+        refreshEnvironment();
 
-      const score = calculateScore(metrics);
-      const completeness = buildCompletenessChecklist({
-        caps: mon?.capabilities,
-        hasEvents: Boolean(deepSummary?.options?.events),
-        hasDom: Boolean(deepSummary?.options?.dom),
-        hasFetch: Boolean(deepSummary?.options?.fetch),
-        hasTimers: Boolean(deepSummary?.options?.timers),
-        hasLowLevel: Boolean(deepSummary?.options?.lowLevel),
-        hasStorage: Boolean(storageDiag),
-        hasPreBuffer: Boolean(state.preBuffer),
-        hasTailBuffer: Boolean(tailBuffer),
-      });
+        const score = calculateScore(metrics);
+        const completeness = buildCompletenessChecklist({
+          caps: mon?.capabilities,
+          hasEvents: Boolean(deepSummary?.options?.events),
+          hasDom: Boolean(deepSummary?.options?.dom),
+          hasFetch: Boolean(deepSummary?.options?.fetch),
+          hasTimers: Boolean(deepSummary?.options?.timers),
+          hasLowLevel: Boolean(deepSummary?.options?.lowLevel),
+          hasStorage: Boolean(storageDiag),
+          hasPreBuffer: Boolean(state.preBuffer),
+          hasTailBuffer: Boolean(tailBuffer),
+        });
 
-      state.report = {
-        ...metrics,
-        sessionId: state.sessionId,
-        modePreset: state.modePreset,
-        score,
-        level: levelOf(score).text,
-        manualMode: state.manualMode,
-        duration: state.duration,
-        preBuffer: state.preBuffer,
-        windowSummary,
-        tailBuffer,
-        deepSummary,
-        storageDiag,
-        completeness,
-        completenessScore: computeCompletenessScore(completeness),
-        chatContext: state.testContext || getComparisonChatContext(),
-        browser: getBrowser(),
-        startedEpoch: perfMsToEpoch(state.testStartPerf),
-        endedEpoch: perfMsToEpoch(endPerf),
-        createdAt: new Date().toLocaleString("zh-CN"),
-      };
-      paintReport(state.report);
-      const fullText = buildUnifiedManualReport(state.report);
-      const rec = addRecord({
-        checkpointId: state.testCheckpointId,
-        type: "主动定向检测",
-        title: `定向检测(${getPresetLabel(state.modePreset)}) · ${(state.report.elapsed / 1000).toFixed(1)} 秒`,
-        summary: `${state.report.level}；平均 ${state.report.fps.toFixed(1)} FPS，长任务 ${supportsLongTasks ? `${state.report.taskCount} 次` : "不支持"}，完整度 ${state.report.completenessScore}%`,
-        data: state.report,
-        text: fullText,
-        userText: fullText,
-        aiText: fullText,
-      });
-      state.finalizing = false;
-      if (rec?.persisted && state.testCheckpointId) checkpoints?.finish(state.testCheckpointId);
-      state.testCheckpointId = rec?.persisted ? null : state.testCheckpointId;
-      resetControls();
-      syncFabState();
-      if (autoOpenReport && rec) {
-        openPanel();
-        openReport(rec);
+        state.report = {
+          ...metrics,
+          sessionId: state.sessionId,
+          modePreset: state.modePreset,
+          score,
+          level: levelOf(score).text,
+          manualMode: state.manualMode,
+          duration: state.duration,
+          preBuffer: state.preBuffer,
+          windowSummary,
+          tailBuffer,
+          deepSummary,
+          storageDiag,
+          completeness,
+          completenessScore: computeCompletenessScore(completeness),
+          chatContext: state.testContext || getComparisonChatContext(),
+          browser: getBrowser(),
+          startedEpoch: perfMsToEpoch(state.testStartPerf),
+          endedEpoch: perfMsToEpoch(endPerf),
+          createdAt: new Date().toLocaleString("zh-CN"),
+        };
+        paintReport(state.report);
+        const fullText = buildUnifiedManualReport(state.report);
+        const rec = addRecord({
+          checkpointId: state.testCheckpointId,
+          type: "主动定向检测",
+          title: `定向检测(${getPresetLabel(state.modePreset)}) · ${(state.report.elapsed / 1000).toFixed(1)} 秒`,
+          summary: `${state.report.level}；平均 ${state.report.fps.toFixed(1)} FPS，长任务 ${supportsLongTasks ? `${state.report.taskCount} 次` : "不支持"}，完整度 ${state.report.completenessScore}%`,
+          data: state.report,
+          text: fullText,
+          userText: fullText,
+          aiText: fullText,
+        });
+        state.finalizing = false;
+        state.remoteControl = null;
+        if (rec?.persisted && state.testCheckpointId) checkpoints?.finish(state.testCheckpointId);
+        state.testCheckpointId = rec?.persisted ? null : state.testCheckpointId;
+        resetControls();
+        syncFabState();
+        if (autoOpenReport && rec && !remote?.silentUi) {
+          openPanel();
+          openReport(rec);
+        }
+        try {
+          remote?.onCompleted?.({
+            status: "completed",
+            sessionId: state.report.sessionId,
+            reportId: rec?.id || "",
+            summary: buildStructuredTraceSummary(state.report, rec),
+            record: rec,
+          });
+        } catch { /* 隔离远端回调异常 */ }
+        return { ok: true, status: "completed", sessionId: state.report.sessionId, reportId: rec?.id || "" };
+      } catch (err) {
+        const failedSessionId = state.sessionId;
+        state.finalizing = false;
+        state.remoteControl = null;
+        resetControls();
+        syncFabState();
+        try {
+          remote?.onCompleted?.({
+            status: "failed",
+            sessionId: failedSessionId,
+            message: String(err?.message || err || "收尾整理报告失败"),
+          });
+        } catch { /* 隔离远端回调异常 */ }
+        return { ok: false, code: "FINALIZE_FAILED", message: String(err?.message || err || "收尾整理报告失败") };
       }
     }
     function cancelTest(message = "已取消本次检测") {
@@ -5413,7 +5664,7 @@
       const packet = {
         manifest: {
           tool: "Perf-Check (SillyTavern Deep Trace Profiler)",
-          version: "1.0.0-dev.17",
+          version: globalThis.__perfCheckVersion || "1.0.0-dev.41",
           exportedAt: new Date().toISOString(),
           reportType: rec?.type || "检测报告",
         },
@@ -5566,7 +5817,7 @@
 
       files["overview.json"] = {
         tool: "Perf-Check",
-        version: "1.0.0-dev.17",
+        version: globalThis.__perfCheckVersion || "1.0.0-dev.41",
         exportedAt: new Date().toISOString(),
         environment: {
           browser: getBrowser(),
@@ -6183,6 +6434,70 @@
     void connectTavernEvents();
     void preloadExtensionDisplayNames();
     void collectStorageDiagnostics();
+
+    // 最小受控编程式门面：供 ST星馆独立通信适配器调用，不改变独立运行行为
+    globalThis.__perfCheckController = {
+      getVersion: () => globalThis.__perfCheckVersion || "1.0.0-dev.41",
+      isMounted: () => true,
+      getStatus() {
+        const mon = getMonitor();
+        const monSummary = mon?.getSummary?.() || null;
+        return {
+          pluginVersion: globalThis.__perfCheckVersion || "1.0.0-dev.41",
+          mounted: true,
+          traceState: state.finalizing ? "stopping" : (state.running ? "running" : "idle"),
+          sessionId: state.sessionId || "",
+          modePreset: state.modePreset,
+          manualMode: Boolean(state.manualMode),
+          durationMs: state.duration || 0,
+          elapsedMs: state.running ? Math.round(state.elapsed) : 0,
+          collectors: { ...state.deepOptions },
+          dailyEnabled: Boolean(mon?.isEnabled?.()),
+          dailyUptimeMs: monSummary?.uptimeMs || 0,
+          dailyAnomalies: monSummary?.anomalyTotal || 0,
+          capabilities: mon?.capabilities || null,
+          blindSpots: buildBlindSpots(mon?.capabilities),
+          monitorSelfOverhead: monSummary?.selfOverhead || null,
+          latestReportId: state.records[0]?.id || "",
+          recordCount: state.records.length,
+        };
+      },
+      startTrace: (opts) => startTest(opts || {}),
+      stopTrace() {
+        if (state.finalizing) return { ok: true, status: "stopping", sessionId: state.sessionId || "" };
+        if (!state.running) return { ok: false, code: "NOT_RUNNING", message: "当前没有运行中的定向检测" };
+        const sid = state.sessionId || "";
+        void finishTest(false);
+        return { ok: true, status: "stopping", sessionId: sid };
+      },
+      getReport(reportId = "") {
+        const rec = reportId
+          ? state.records.find((r) => r.id === reportId)
+          : state.records[0];
+        if (!rec) return null;
+        const isManualTrace = rec.type === "主动定向检测" || rec.type === "流畅度自检";
+        return {
+          reportId: rec.id,
+          type: rec.type || "",
+          title: rec.title || "",
+          createdAt: rec.createdAt || "",
+          summary: rec.summary || "",
+          structuredSummary: isManualTrace && rec.data ? buildStructuredTraceSummary(rec.data, rec) : null,
+          fullText: recordText(rec),
+        };
+      },
+      listReports(limit = 10) {
+        const n = Math.max(1, Math.min(30, Number(limit) || 10));
+        return state.records.slice(0, n).map((r) => ({
+          reportId: r.id,
+          type: r.type || "",
+          title: r.title || "",
+          createdAt: r.createdAt || "",
+          summary: r.summary || "",
+        }));
+      },
+    };
+
     stage.hidden = true;
   })();
   </script>

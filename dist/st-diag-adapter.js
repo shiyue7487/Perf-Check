@@ -1,0 +1,493 @@
+// ---- Perf-Check × ST星馆 双向诊断通信适配器（STDIAG v1）----
+// 设计原则：
+// 1. 仅在检测到 window.StDiagBridge.postMessage 时激活；普通浏览器独立使用零加载、零开销。
+// 2. 严格校验协议标识、版本号、消息长度与类型白名单；绝不执行任意 JS，不暴露无关接口。
+// 3. 所有调用仅转发至受控门面 globalThis.__perfCheckController 与 globalThis.__perfCheckMonitor。
+// 4. 传输报告前做敏感参数脱敏，按 28KB 分片并附 FNV-1a 校验和，保护旧手机内存与跨桥稳定性。
+// 5. 任何通信异常完全隔离吞掉，绝不影响 Perf-Check 原有独立检测功能。
+
+const PROTOCOL = "STDIAG";
+const PROTOCOL_VERSION = 1;
+const MAX_INBOUND_CHARS = 65536;
+const MAX_OUTBOUND_CHARS = 60000;
+const CHUNK_SIZE_CHARS = 28000;
+const CHUNK_INTERVAL_MS = 15;
+
+const ALLOWED_INBOUND_TYPES = new Set([
+  "HELLO",
+  "HEARTBEAT",
+  "GET_STATUS",
+  "START_TRACE",
+  "STOP_TRACE",
+  "PAUSE_TRACE",
+  "RESUME_TRACE",
+  "GET_REPORT",
+  "CLOCK_SYNC",
+]);
+
+const SUPPORTED_COMMANDS = [
+  "HELLO",
+  "HEARTBEAT",
+  "GET_STATUS",
+  "START_TRACE",
+  "STOP_TRACE",
+  "GET_REPORT",
+  "CLOCK_SYNC",
+];
+
+const UNSUPPORTED_COMMANDS = [
+  "PAUSE_TRACE",
+  "RESUME_TRACE",
+  "START_DAILY",
+  "STOP_DAILY",
+];
+
+function fnv1aHex(str) {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < str.length; i++) {
+    hash ^= str.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(16).padStart(8, "0");
+}
+
+function sanitizeSensitiveText(input) {
+  if (typeof input !== "string" || !input) return "";
+  return input
+    .replace(/([?&](?:token|key|api_key|apikey|access_token|secret|password|passwd|auth|cookie|session)=)[^&#\s"'<>]+/gi, "$1[REDACTED]")
+    .replace(/\b(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi, "$1[REDACTED]")
+    .replace(/\bsk-[A-Za-z0-9_-]{12,}\b/g, "sk-[REDACTED]");
+}
+
+function sanitizeReportSummary(summary) {
+  if (!summary || typeof summary !== "object") return null;
+  try {
+    return JSON.parse(sanitizeSensitiveText(JSON.stringify(summary)));
+  } catch {
+    return null;
+  }
+}
+
+function buildFallbackBlindSpots(caps) {
+  const c = caps || {};
+  const spots = [];
+  if (!c.loaf) spots.push("当前内核不支持 LoAF（长动画帧脚本归因不可用）");
+  if (!c.longTask) spots.push("当前内核不支持 LongTasks");
+  if (!c.eventTiming) spots.push("当前内核不支持 Event Timing（慢交互拆解不可用）");
+  if (!c.layoutShift) spots.push("当前内核不支持 Layout Shift（CLS 不可用）");
+  if (!c.memory) spots.push("当前内核未暴露 performance.memory");
+  if (typeof BroadcastChannel !== "function") spots.push("当前环境不支持 BroadcastChannel（多标签协调受限）");
+  spots.push("纯前端无法直接观测 Node.js 内部函数、Android 帧率与温控（需星馆协同采集）");
+  return spots;
+}
+
+function createAdapter() {
+  const bridge = globalThis.StDiagBridge;
+  if (!bridge || typeof bridge.postMessage !== "function") return null;
+  if (globalThis.__stDiagAdapterInstalled) return globalThis.__stDiagAdapterInstalled;
+
+  const pageInstanceId = `pc-page-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+  let msgSeq = 0;
+  let sendingReport = false;
+
+  const adapterOverhead = {
+    rxCount: 0,
+    txCount: 0,
+    totalMs: 0,
+    maxMs: 0,
+    bytesSent: 0,
+    errors: 0,
+  };
+
+  function recordCost(startPerf) {
+    const dt = Math.max(0, performance.now() - startPerf);
+    adapterOverhead.totalMs = Math.round((adapterOverhead.totalMs + dt) * 10) / 10;
+    if (dt > adapterOverhead.maxMs) adapterOverhead.maxMs = Math.round(dt * 10) / 10;
+  }
+
+  function nextMsgId() {
+    msgSeq += 1;
+    return `pc-msg-${msgSeq.toString(36)}-${Date.now().toString(36)}`;
+  }
+
+  function send(type, payload = {}, opts = {}) {
+    const t0 = performance.now();
+    try {
+      const env = {
+        protocol: PROTOCOL,
+        protocolVersion: PROTOCOL_VERSION,
+        messageId: nextMsgId(),
+        requestId: typeof opts.requestId === "string" ? opts.requestId : "",
+        sessionId: typeof opts.sessionId === "string" ? opts.sessionId : "",
+        pageInstanceId,
+        timestamp: Date.now(),
+        type,
+        payload: payload && typeof payload === "object" ? payload : {},
+      };
+      const raw = JSON.stringify(env);
+      if (raw.length > MAX_OUTBOUND_CHARS) {
+        adapterOverhead.errors += 1;
+        return false;
+      }
+      bridge.postMessage(raw);
+      adapterOverhead.txCount += 1;
+      adapterOverhead.bytesSent += raw.length;
+      return true;
+    } catch {
+      adapterOverhead.errors += 1;
+      return false;
+    } finally {
+      recordCost(t0);
+    }
+  }
+
+  function readStatusSnapshot() {
+    const ctrl = globalThis.__perfCheckController;
+    const mon = globalThis.__perfCheckMonitor;
+    if (ctrl && typeof ctrl.getStatus === "function") {
+      return {
+        ...ctrl.getStatus(),
+        adapterOverhead: { ...adapterOverhead },
+      };
+    }
+    const monSummary = mon?.getSummary?.() || null;
+    const caps = mon?.capabilities || null;
+    return {
+      pluginVersion: globalThis.__perfCheckVersion || "1.0.0-dev.41",
+      mounted: false,
+      traceState: "idle",
+      sessionId: "",
+      modePreset: "extreme",
+      manualMode: true,
+      durationMs: 0,
+      elapsedMs: 0,
+      collectors: null,
+      dailyEnabled: Boolean(mon?.isEnabled?.()),
+      dailyUptimeMs: monSummary?.uptimeMs || 0,
+      dailyAnomalies: monSummary?.anomalyTotal || 0,
+      capabilities: caps,
+      blindSpots: buildFallbackBlindSpots(caps),
+      monitorSelfOverhead: monSummary?.selfOverhead || null,
+      latestReportId: "",
+      recordCount: 0,
+      adapterOverhead: { ...adapterOverhead },
+    };
+  }
+
+  async function ensureController() {
+    if (globalThis.__perfCheckController) return globalThis.__perfCheckController;
+    if (typeof globalThis.__perfCheckMount === "function") {
+      try {
+        await globalThis.__perfCheckMount();
+      } catch {
+        return null;
+      }
+    }
+    return globalThis.__perfCheckController || null;
+  }
+
+  function sendHelloAck(requestId, announcement = false) {
+    const status = readStatusSnapshot();
+    send("HELLO_ACK", {
+      announcement: Boolean(announcement),
+      pluginVersion: status.pluginVersion,
+      protocolVersion: PROTOCOL_VERSION,
+      pageInstanceId,
+      mounted: Boolean(status.mounted),
+      capabilities: status.capabilities,
+      blindSpots: status.blindSpots,
+      supportedCommands: SUPPORTED_COMMANDS,
+      unsupportedCommands: UNSUPPORTED_COMMANDS,
+      status,
+    }, { requestId, sessionId: status.sessionId || "" });
+  }
+
+  function sendReportChunked(requestId, sessionId, reportId) {
+    const ctrl = globalThis.__perfCheckController;
+    if (!ctrl || typeof ctrl.getReport !== "function") {
+      send("COMMAND_REJECTED", {
+        code: "NOT_READY",
+        message: "Perf-Check 面板尚未挂载完成，暂时无法读取报告",
+      }, { requestId, sessionId });
+      return;
+    }
+    if (sendingReport) {
+      send("COMMAND_REJECTED", {
+        code: "REPORT_BUSY",
+        message: "上一份报告正在分片传输中，请稍候重试",
+      }, { requestId, sessionId });
+      return;
+    }
+    const report = ctrl.getReport(reportId || "");
+    if (!report) {
+      send("COMMAND_REJECTED", {
+        code: "REPORT_NOT_FOUND",
+        message: "未找到可导出的检测报告",
+      }, { requestId, sessionId });
+      return;
+    }
+
+    const safeFullText = sanitizeSensitiveText(report.fullText || "");
+    const safeSummary = sanitizeReportSummary(report.structuredSummary);
+    const totalChars = safeFullText.length;
+    const totalChunks = Math.max(1, Math.ceil(totalChars / CHUNK_SIZE_CHARS));
+    const checksum = fnv1aHex(safeFullText);
+
+    sendingReport = true;
+    send("COMMAND_ACK", {
+      status: "accepted",
+      command: "GET_REPORT",
+      reportId: report.reportId,
+      type: report.type,
+      title: report.title,
+      createdAt: report.createdAt,
+      summaryText: report.summary,
+      structuredSummary: safeSummary,
+      totalChunks,
+      totalChars,
+      checksum,
+    }, { requestId, sessionId });
+
+    let idx = 0;
+    const sendNext = () => {
+      try {
+        if (idx < totalChunks) {
+          const start = idx * CHUNK_SIZE_CHARS;
+          const data = safeFullText.slice(start, start + CHUNK_SIZE_CHARS);
+          send("REPORT_CHUNK", {
+            reportId: report.reportId,
+            chunkIndex: idx,
+            totalChunks,
+            data,
+          }, { requestId, sessionId });
+          idx += 1;
+          globalThis.setTimeout(sendNext, CHUNK_INTERVAL_MS);
+          return;
+        }
+        send("REPORT_COMPLETED", {
+          reportId: report.reportId,
+          totalChunks,
+          totalChars,
+          checksum,
+          type: report.type,
+          title: report.title,
+          createdAt: report.createdAt,
+          summaryText: report.summary,
+        }, { requestId, sessionId });
+      } finally {
+        if (idx >= totalChunks) sendingReport = false;
+      }
+    };
+    globalThis.setTimeout(sendNext, 0);
+  }
+
+  async function handleMessage(rawJson) {
+    const t0 = performance.now();
+    adapterOverhead.rxCount += 1;
+    let msg;
+    try {
+      if (typeof rawJson !== "string" || !rawJson || rawJson.length > MAX_INBOUND_CHARS) {
+        adapterOverhead.errors += 1;
+        send("ERROR", { code: "INVALID_MESSAGE_SIZE", message: "消息为空或超过 64KB 限制" });
+        return;
+      }
+      msg = JSON.parse(rawJson);
+    } catch {
+      adapterOverhead.errors += 1;
+      send("ERROR", { code: "INVALID_JSON", message: "消息不是合法 JSON" });
+      return;
+    } finally {
+      recordCost(t0);
+    }
+
+    if (!msg || typeof msg !== "object" || Array.isArray(msg)) {
+      adapterOverhead.errors += 1;
+      send("ERROR", { code: "INVALID_ENVELOPE", message: "消息结构非法" });
+      return;
+    }
+    const requestId = typeof msg.requestId === "string" ? msg.requestId.slice(0, 64) : "";
+    const sessionId = typeof msg.sessionId === "string" ? msg.sessionId.slice(0, 64) : "";
+
+    if (msg.protocol !== PROTOCOL) {
+      adapterOverhead.errors += 1;
+      send("ERROR", { code: "INVALID_PROTOCOL", message: "协议标识不匹配" }, { requestId, sessionId });
+      return;
+    }
+    if (msg.protocolVersion !== PROTOCOL_VERSION) {
+      adapterOverhead.errors += 1;
+      send("ERROR", {
+        code: "PROTOCOL_VERSION_MISMATCH",
+        message: `不支持的协议版本：${msg.protocolVersion}`,
+        supportedVersion: PROTOCOL_VERSION,
+      }, { requestId, sessionId });
+      return;
+    }
+    if (typeof msg.type !== "string" || !ALLOWED_INBOUND_TYPES.has(msg.type)) {
+      adapterOverhead.errors += 1;
+      send("COMMAND_REJECTED", {
+        code: "UNKNOWN_COMMAND",
+        message: `不支持的指令类型：${String(msg.type || "")}`,
+      }, { requestId, sessionId });
+      return;
+    }
+
+    const payload = msg.payload && typeof msg.payload === "object" && !Array.isArray(msg.payload)
+      ? msg.payload
+      : {};
+
+    switch (msg.type) {
+      case "HELLO": {
+        sendHelloAck(requestId, false);
+        return;
+      }
+      case "HEARTBEAT": {
+        const snap = readStatusSnapshot();
+        send("HEARTBEAT", {
+          serverTimeMs: Date.now(),
+          perfNowMs: Math.round(performance.now() * 100) / 100,
+          traceState: snap.traceState,
+          elapsedMs: snap.elapsedMs,
+          mounted: snap.mounted,
+          adapterOverhead: { ...adapterOverhead },
+        }, { requestId, sessionId: snap.sessionId || sessionId });
+        return;
+      }
+      case "CLOCK_SYNC": {
+        send("CLOCK_SYNC", {
+          clientTs: Number(payload.clientTs || 0),
+          webWallMs: Date.now(),
+          webPerfMs: Math.round(performance.now() * 1000) / 1000,
+        }, { requestId, sessionId });
+        return;
+      }
+      case "GET_STATUS": {
+        send("STATUS_UPDATE", readStatusSnapshot(), { requestId, sessionId });
+        return;
+      }
+      case "START_TRACE": {
+        const presetRaw = typeof payload.preset === "string" ? payload.preset : "extreme";
+        const preset = (presetRaw === "standard" || presetRaw === "deep" || presetRaw === "extreme")
+          ? presetRaw
+          : "extreme";
+        const durationSec = Math.max(0, Math.min(3600, Math.floor(Number(payload.durationSec || 0) || 0)));
+        const ctrl = await ensureController();
+        if (!ctrl || typeof ctrl.startTrace !== "function") {
+          send("COMMAND_REJECTED", {
+            code: "PANEL_MOUNT_FAILED",
+            message: "Perf-Check 面板挂载失败，无法启动定向检测",
+          }, { requestId, sessionId });
+          return;
+        }
+        const res = ctrl.startTrace({
+          source: "st-host",
+          preset,
+          durationSec,
+          externalSessionId: sessionId,
+          silentUi: payload.silentUi !== false,
+          onProgress(progress) {
+            send("TRACE_PROGRESS", progress, { sessionId: progress?.sessionId || sessionId });
+          },
+          onCompleted(done) {
+            const safeSummary = sanitizeReportSummary(done?.summary);
+            send("TRACE_COMPLETED", {
+              status: done?.status || "completed",
+              reason: done?.reason || "",
+              message: done?.message || "",
+              reportId: done?.reportId || "",
+              summary: safeSummary,
+            }, { sessionId: done?.sessionId || sessionId });
+            send("STATUS_UPDATE", readStatusSnapshot(), { sessionId: done?.sessionId || sessionId });
+          },
+        });
+        if (!res?.ok) {
+          send("COMMAND_REJECTED", {
+            code: res?.code || "START_FAILED",
+            message: res?.message || "无法启动定向检测",
+            activeSessionId: res?.sessionId || "",
+          }, { requestId, sessionId: res?.sessionId || sessionId });
+          return;
+        }
+        send("COMMAND_ACK", {
+          status: "accepted",
+          command: "START_TRACE",
+          sessionId: res.sessionId,
+          preset: res.preset,
+          durationSec: res.durationSec,
+          collectors: res.collectors,
+        }, { requestId, sessionId: res.sessionId });
+        send("STATUS_UPDATE", readStatusSnapshot(), { sessionId: res.sessionId });
+        return;
+      }
+      case "STOP_TRACE": {
+        const ctrl = globalThis.__perfCheckController;
+        if (!ctrl || typeof ctrl.stopTrace !== "function") {
+          send("COMMAND_REJECTED", {
+            code: "NOT_READY",
+            message: "Perf-Check 尚未就绪",
+          }, { requestId, sessionId });
+          return;
+        }
+        const res = ctrl.stopTrace();
+        if (!res?.ok) {
+          send("COMMAND_REJECTED", {
+            code: res?.code || "STOP_FAILED",
+            message: res?.message || "当前没有运行中的定向检测",
+          }, { requestId, sessionId });
+          return;
+        }
+        send("COMMAND_ACK", {
+          status: res.status || "stopping",
+          command: "STOP_TRACE",
+          sessionId: res.sessionId || sessionId,
+        }, { requestId, sessionId: res.sessionId || sessionId });
+        send("STATUS_UPDATE", readStatusSnapshot(), { sessionId: res.sessionId || sessionId });
+        return;
+      }
+      case "PAUSE_TRACE":
+      case "RESUME_TRACE": {
+        send("COMMAND_REJECTED", {
+          code: "UNSUPPORTED_COMMAND",
+          message: "当前版本暂不支持暂停或恢复定向检测",
+        }, { requestId, sessionId });
+        return;
+      }
+      case "GET_REPORT": {
+        const targetId = typeof payload.reportId === "string" ? payload.reportId.slice(0, 80) : "";
+        sendReportChunked(requestId, sessionId, targetId);
+        return;
+      }
+    }
+  }
+
+  globalThis.__stDiagReceive = function (rawJson) {
+    try {
+      void handleMessage(rawJson).catch(() => {
+        adapterOverhead.errors += 1;
+        send("ERROR", { code: "HANDLER_ERROR", message: "适配器处理消息异常" });
+      });
+    } catch {
+      adapterOverhead.errors += 1;
+    }
+  };
+
+  if (typeof globalThis.addEventListener === "function") {
+    globalThis.addEventListener("pagehide", () => {
+      send("DISCONNECTED", { reason: "pagehide", pageInstanceId });
+    });
+  }
+
+  const api = {
+    pageInstanceId,
+    getOverhead: () => ({ ...adapterOverhead }),
+    announce: () => sendHelloAck("", true),
+  };
+  globalThis.__stDiagAdapterInstalled = api;
+  sendHelloAck("", true);
+  return api;
+}
+
+try {
+  createAdapter();
+} catch { /* 隔离初始化异常，绝不影响 Perf-Check 独立使用 */ }
+
+export { createAdapter, sanitizeSensitiveText, fnv1aHex };
