@@ -129,34 +129,42 @@
     .mv-app button, .pc-daily-sheet button, .mv-report-sheet button, .mv-fab { color: inherit; }
     .mv-stage[hidden], .mv-fab[hidden], .mv-report-layer[hidden], .mv-progress[hidden] { display: none !important; }
 
+    /* 主面板：对齐 Gadget-Casket 设置弹窗——贴右顶天立地、无变暗遮罩、不拦截周围点击。
+       电脑端（>1000px）在聊天框外右对齐，14px 弧角；手机/平板（<=1000px）全屏无弧角。 */
     .mv-stage {
-      position: fixed;
-      inset: 0;
-      width: 100vw;
-      height: 100vh;
-      height: 100dvh;
+      position: fixed !important;
+      top: 0 !important;
+      right: 0 !important;
+      bottom: 0 !important;
+      left: auto !important;
       z-index: 9998;
       display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 16px;
-      background: rgba(5, 5, 9, 0.68);
+      width: clamp(340px, 30vw, 400px);
+      min-width: 340px;
+      max-width: min(400px, 100vw);
+      margin: 0 !important;
+      padding: 0;
+      transform: none !important;
+      align-items: stretch;
+      justify-content: flex-end;
+      background: transparent;
+      pointer-events: none;
     }
 
     .mv-app {
       display: flex;
-      width: min(100%, 430px);
-      height: min(820px, calc(100vh - 32px));
-      height: min(820px, calc(100dvh - 32px));
-      max-height: 100%;
+      flex: 1 1 auto;
+      width: 100%;
+      height: 100%;
+      max-height: none;
       min-height: 0;
       overflow: hidden;
       flex-direction: column;
+      pointer-events: auto;
       border: 1px solid var(--mv-line);
-      border-radius: 26px;
+      border-radius: 14px !important;
       background: var(--mv-panel);
-      backdrop-filter: blur(18px);
-      box-shadow: 0 28px 90px rgba(0, 0, 0, 0.42);
+      box-shadow: none !important;
     }
 
     .mv-appbar {
@@ -708,9 +716,9 @@
       100% { transform: scale(1.62); opacity: 0; }
     }
 
-    @media (max-width: 520px) {
-      .mv-stage { padding: 0; }
-      .mv-app { width: 100%; height: 100vh; height: 100dvh; max-height: 100%; border: 0; border-radius: 0; box-shadow: none; }
+    @media screen and (max-width: 1000px) {
+      .mv-stage { right: 0 !important; width: 100vw; min-width: 0; max-width: 100vw; }
+      .mv-app { width: 100%; height: 100vh; height: 100dvh; max-height: none; border-width: 0 0 0 1px; border-radius: 0 !important; box-shadow: none; }
       .mv-appbar { padding-top: calc(12px + env(safe-area-inset-top)); }
     }
     @media (prefers-reduced-motion: reduce) {
@@ -5730,7 +5738,7 @@
       const packet = {
         manifest: {
           tool: "Perf-Check (SillyTavern Deep Trace Profiler)",
-          version: globalThis.__perfCheckVersion || "1.0.0-dev.44",
+          version: globalThis.__perfCheckVersion || "1.0.0-dev.45",
           exportedAt: new Date().toISOString(),
           reportType: rec?.type || "检测报告",
         },
@@ -5883,7 +5891,7 @@
 
       files["overview.json"] = {
         tool: "Perf-Check",
-        version: globalThis.__perfCheckVersion || "1.0.0-dev.44",
+        version: globalThis.__perfCheckVersion || "1.0.0-dev.45",
         exportedAt: new Date().toISOString(),
         environment: {
           browser: getBrowser(),
@@ -6503,14 +6511,14 @@
 
     // 最小受控编程式门面：供 ST星馆独立通信适配器调用，不改变独立运行行为
     globalThis.__perfCheckController = {
-      getVersion: () => globalThis.__perfCheckVersion || "1.0.0-dev.44",
+      getVersion: () => globalThis.__perfCheckVersion || "1.0.0-dev.45",
       isMounted: () => true,
       openPanel: () => openPanel(),
       getStatus() {
         const mon = getMonitor();
         const monSummary = mon?.getSummary?.() || null;
         return {
-          pluginVersion: globalThis.__perfCheckVersion || "1.0.0-dev.44",
+          pluginVersion: globalThis.__perfCheckVersion || "1.0.0-dev.45",
           mounted: true,
           traceState: state.finalizing ? "stopping" : (state.running ? "running" : "idle"),
           cardState: state.card.active ? "active" : (state.card.armed ? "armed" : "idle"),
