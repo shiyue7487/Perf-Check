@@ -121,12 +121,12 @@
 
     /* 字号层级（按 Markdown 排版规范统一）：H1 / H2 / H3 / 正文 / 小字 / 脚注 */
     :root {
-      --pc-fs-h1: 20px;
-      --pc-fs-h2: 15px;
-      --pc-fs-h3: 13px;
-      --pc-fs-body: 12px;
-      --pc-fs-small: 11px;
-      --pc-fs-caption: 10px;
+      --pc-fs-h1: 22px;
+      --pc-fs-h2: 16px;
+      --pc-fs-h3: 14px;
+      --pc-fs-body: 13px;
+      --pc-fs-small: 12px;
+      --pc-fs-caption: 11px;
     }
 
     .mv-stage, .mv-stage *, .pc-daily-layer, .pc-daily-layer *, .mv-report-layer, .mv-report-layer *, .mv-fab, .perf-check-qr-entry, .perf-check-card-entry { box-sizing: border-box; }
@@ -135,7 +135,8 @@
       font-family: Inter, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
       -webkit-font-smoothing: antialiased;
     }
-    .mv-app button, .mv-app select, .mv-app input, .pc-daily-sheet button, .pc-daily-sheet select, .mv-report-sheet button, .mv-fab { font: inherit; }
+    /* 只继承字体族，不用 font: inherit（简写会覆盖各控件自己的 font-size） */
+    .mv-app button, .mv-app select, .mv-app input, .pc-daily-sheet button, .pc-daily-sheet select, .mv-report-sheet button, .mv-fab { font-family: inherit; }
     .mv-app button, .pc-daily-sheet button, .mv-report-sheet button, .mv-fab { color: inherit; }
     .mv-stage[hidden], .mv-fab[hidden], .mv-report-layer[hidden], .mv-progress[hidden] { display: none !important; }
 
@@ -213,6 +214,7 @@
       border-radius: 11px;
       color: var(--mv-muted);
       background: transparent;
+      font-size: var(--pc-fs-h3);
       cursor: pointer;
     }
     .mv-icon-button:hover { color: var(--mv-text); background: var(--mv-soft); }
@@ -301,6 +303,7 @@
       width: 96px;
       height: 36px;
       padding: 0 10px;
+      font-size: var(--pc-fs-small);
       border: 1px solid var(--mv-line) !important;
       border-radius: 10px !important;
       color: var(--mv-text) !important;
@@ -330,7 +333,7 @@
     .mv-subnote { margin: 8px 0 12px; color: var(--mv-faint); font-size: var(--pc-fs-caption); line-height: 1.6; }
 
     .mv-details { margin-bottom: 10px; overflow: hidden; border: 1px solid var(--mv-line); border-radius: 15px; background: var(--mv-card); }
-    .mv-details summary { display: flex; align-items: center; gap: 8px; padding: 13px 15px; font-size: var(--pc-fs-h3); font-weight: 550; cursor: pointer; list-style: none; }
+    .mv-details summary { display: flex; align-items: center; gap: 8px; padding: 13px 15px; font-size: var(--pc-fs-body); font-weight: 550; cursor: pointer; list-style: none; }
     .mv-details summary::-webkit-details-marker { display: none; }
     .pc-details-hint { margin-left: auto; color: var(--mv-faint); font-size: var(--pc-fs-caption); font-weight: 400; font-variant-numeric: tabular-nums; }
     .mv-details summary::after { flex: none; color: var(--mv-faint); content: "+"; }
@@ -639,7 +642,7 @@
     .pc-ext-more-body { position: absolute; top: calc(100% + 6px); right: 0; z-index: 2; display: grid; width: min(280px, calc(100vw - 64px)); gap: 8px; padding: 10px; border: 1px solid var(--mv-line); border-radius: 12px; background: var(--mv-panel); box-shadow: 0 8px 24px color-mix(in srgb, var(--SmartThemeBlurTintColor, #000) 45%, transparent); }
     .pc-ext-more-body .mv-button-note { margin: 0; }
     .pc-ext-toolbar { display: flex; gap: 8px; margin-bottom: 10px; }
-    .pc-ext-search { min-width: 0; flex: 1; height: 42px; padding: 0 12px; border: 1px solid var(--mv-line); border-radius: 12px; color: var(--mv-text); background: var(--mv-soft); }
+    .pc-ext-search { min-width: 0; flex: 1; height: 42px; padding: 0 12px; border: 1px solid var(--mv-line); border-radius: 12px; color: var(--mv-text); background: var(--mv-soft); font-size: var(--pc-fs-body); }
     .pc-ext-search::placeholder { color: var(--mv-faint); }
     .pc-ext-filters { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
     .pc-ext-chip { min-height: 30px; padding: 0 10px; border: 1px solid var(--mv-line); border-radius: 99px; color: var(--mv-muted); background: transparent; font-size: var(--pc-fs-caption); cursor: pointer; }
@@ -697,8 +700,8 @@
     .pc-deep-opts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; }
     .pc-deep-opt { display: inline-flex; align-items: center; gap: 6px; font-size: var(--pc-fs-caption); color: var(--mv-text); cursor: pointer; user-select: none; }
     .pc-deep-opt input { width: 14px; height: 14px; margin: 0; accent-color: var(--mv-accent); }
-    .pc-preset-row { display: flex; gap: 6px; margin-bottom: 8px; }
-    .pc-preset-btn { flex: 1; min-height: 26px; border: 1px solid var(--mv-line); border-radius: 8px; background: transparent; color: var(--mv-muted); font-size: var(--pc-fs-caption); cursor: pointer; }
+    .pc-preset-row { display: flex; gap: 5px; margin-bottom: 8px; }
+    .pc-preset-btn { flex: 1; min-height: 26px; padding: 0 2px; border: 1px solid var(--mv-line); border-radius: 8px; background: transparent; color: var(--mv-muted); font-size: var(--pc-fs-caption); letter-spacing: -0.02em; white-space: nowrap; cursor: pointer; }
     .pc-preset-btn.active { color: var(--mv-accent); border-color: var(--mv-accent); background: var(--mv-accent-dark); font-weight: 600; }
     .pc-report-foot { display: flex; gap: 6px; margin-top: 10px; }
     .pc-report-foot > button { flex: 1; min-width: 0; padding: 0 6px; font-size: var(--pc-fs-small); white-space: nowrap; }
@@ -5788,7 +5791,7 @@
       const packet = {
         manifest: {
           tool: "Perf-Check (SillyTavern Deep Trace Profiler)",
-          version: globalThis.__perfCheckVersion || "1.0.0-dev.48",
+          version: globalThis.__perfCheckVersion || "1.0.0-dev.49",
           exportedAt: new Date().toISOString(),
           reportType: rec?.type || "检测报告",
         },
@@ -5941,7 +5944,7 @@
 
       files["overview.json"] = {
         tool: "Perf-Check",
-        version: globalThis.__perfCheckVersion || "1.0.0-dev.48",
+        version: globalThis.__perfCheckVersion || "1.0.0-dev.49",
         exportedAt: new Date().toISOString(),
         environment: {
           browser: getBrowser(),
@@ -6562,14 +6565,14 @@
 
     // 最小受控编程式门面：供 ST星馆独立通信适配器调用，不改变独立运行行为
     globalThis.__perfCheckController = {
-      getVersion: () => globalThis.__perfCheckVersion || "1.0.0-dev.48",
+      getVersion: () => globalThis.__perfCheckVersion || "1.0.0-dev.49",
       isMounted: () => true,
       openPanel: () => openPanel(),
       getStatus() {
         const mon = getMonitor();
         const monSummary = mon?.getSummary?.() || null;
         return {
-          pluginVersion: globalThis.__perfCheckVersion || "1.0.0-dev.48",
+          pluginVersion: globalThis.__perfCheckVersion || "1.0.0-dev.49",
           mounted: true,
           traceState: state.finalizing ? "stopping" : (state.running ? "running" : "idle"),
           cardState: state.card.active ? "active" : (state.card.armed ? "armed" : "idle"),
