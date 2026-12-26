@@ -716,6 +716,25 @@
     @media (prefers-reduced-motion: reduce) {
       .mv-stage *, .mv-report-layer *, .mv-fab { animation: none !important; transition: none !important; }
     }
+    .pc-host-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 8px 10px; margin-bottom: 10px; border-radius: 12px;
+      border: 1px solid var(--mv-line); background: var(--mv-soft);
+      font-size: 11px; color: var(--mv-text);
+    }
+    .pc-host-bar[hidden] { display: none !important; }
+    .pc-host-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+    .pc-host-info strong { font-size: 11.5px; color: var(--mv-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .pc-host-info span { font-size: 10.5px; color: var(--mv-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .pc-host-actions { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+    .pc-host-btn {
+      height: 28px; padding: 0 10px; border-radius: 9px; font-size: 11px; font-weight: 600;
+      border: 1px solid var(--mv-accent-line, var(--mv-accent));
+      background: var(--mv-panel); color: var(--mv-text); cursor: pointer;
+    }
+    .pc-host-btn:disabled {
+      opacity: 0.42; cursor: not-allowed; border-color: var(--mv-line); color: var(--mv-muted);
+    }
   </style>
 </head>
 <body>
@@ -754,6 +773,16 @@
 
         <main class="mv-content">
           <div class="mv-page" id="mvPerformance">
+            <div class="pc-host-bar" id="stHostBar" hidden>
+              <div class="pc-host-info">
+                <strong id="stHostStatusTitle">ST星馆双向联动</strong>
+                <span id="stHostStatusSub">未开启双向桥接（省电模式）</span>
+              </div>
+              <div class="pc-host-actions">
+                <button class="pc-host-btn" id="stJointTraceBtn" type="button" disabled title="在星馆开启双向桥接后可同时测网页+手机+Termux">联合检测</button>
+                <button class="pc-host-btn" id="stOpenHostBtn" type="button" disabled title="打开星馆原生性能检测页">星馆页</button>
+              </div>
+            </div>
             <div class="pc-daily-bar" id="dailyBar">
               <div class="pc-daily-bar-top">
                 <div class="pc-daily-bar-main">
@@ -1363,6 +1392,8 @@
       dailyUiTimer: 0,
       remoteControl: null,
       remoteProgressTimer: 0,
+      remoteCardCb: null,
+      remoteStaticCb: null,
       testCheckpointId: null,
       testCheckpointTimer: 0,
       staticCheckpointId: null,
@@ -3730,7 +3761,23 @@
       });
       if (rec?.persisted && state.staticCheckpointId) checkpoints?.finish(state.staticCheckpointId);
       state.staticCheckpointId = rec?.persisted ? null : state.staticCheckpointId;
-      openReport(rec);
+      const staticCb = state.remoteStaticCb;
+      state.remoteStaticCb = null;
+      if (staticCb) {
+        try {
+          staticCb({
+            reportId: rec?.id || "",
+            totalScripts: verified.length,
+            enabledScripts: enabledCount,
+            highRiskCount: highRunning,
+            confirmedBothCount: confirmedCount,
+            riskyRegexCount: regex.riskyEnabled.length,
+            summary: rec?.summary || "",
+          });
+        } catch { /* 隔离远端回调异常 */ }
+      } else {
+        openReport(rec);
+      }
     }
     function buildDailyIncidentSummary(sum, includeProtectedTop = false) {
       const events = [];
@@ -5254,6 +5301,25 @@
       });
       if (cardRecord?.persisted && state.cardCheckpointId) checkpoints?.finish(state.cardCheckpointId);
       state.cardCheckpointId = cardRecord?.persisted ? null : state.cardCheckpointId;
+      const cardCb = state.remoteCardCb;
+      state.remoteCardCb = null;
+      if (cardCb) {
+        try {
+          cardCb({
+            reportId: cardRecord?.id || "",
+            name: card.lastResult.name,
+            durationMs: card.lastResult.duration,
+            phases: card.lastResult.phases,
+            topSlow: slowListeners.slice(0, 5).map((lr) => ({
+              eventName: lr.eventName,
+              name: lr.friendlyName || lr.name,
+              syncMs: lr.syncMs,
+              totalMs: lr.totalMs,
+            })),
+            summary: cardRecord?.summary || "",
+          });
+        } catch { /* 隔离远端回调异常 */ }
+      }
       toast(`打开聊天 ${formatDuration(duration)}（首帧画面已渲染）`);
     }
 
@@ -6437,15 +6503,18 @@
 
     // 最小受控编程式门面：供 ST星馆独立通信适配器调用，不改变独立运行行为
     globalThis.__perfCheckController = {
-      getVersion: () => globalThis.__perfCheckVersion || "1.0.0-dev.41",
+      getVersion: () => globalThis.__perfCheckVersion || "1.0.0-dev.42",
       isMounted: () => true,
+      openPanel: () => openPanel(),
       getStatus() {
         const mon = getMonitor();
         const monSummary = mon?.getSummary?.() || null;
         return {
-          pluginVersion: globalThis.__perfCheckVersion || "1.0.0-dev.41",
+          pluginVersion: globalThis.__perfCheckVersion || "1.0.0-dev.42",
           mounted: true,
           traceState: state.finalizing ? "stopping" : (state.running ? "running" : "idle"),
+          cardState: state.card.active ? "active" : (state.card.armed ? "armed" : "idle"),
+          staticScanning: Boolean(state.staticScanning),
           sessionId: state.sessionId || "",
           modePreset: state.modePreset,
           manualMode: Boolean(state.manualMode),
@@ -6462,6 +6531,72 @@
           recordCount: state.records.length,
         };
       },
+      setDailyEnabled(flag) {
+        const mon = getMonitor();
+        if (!mon) return { ok: false, code: "MONITOR_NOT_READY", message: "日常监听未就绪" };
+        mon.setEnabled(Boolean(flag));
+        updateDailyUI();
+        const sum = mon.getSummary();
+        return {
+          ok: true,
+          enabled: Boolean(sum.enabled),
+          uptimeMs: sum.uptimeMs || 0,
+          anomalies: sum.anomalyTotal || 0,
+        };
+      },
+      async getDailyReport() {
+        const mon = getMonitor();
+        if (!mon) return null;
+        await collectStorageDiagnostics();
+        const sum = mon.getSummary();
+        const fullText = buildUnifiedDailyReport(sum, false);
+        const topExt = aggregateDailyByExtension(sum.scriptRank).slice(0, 8).map((e) => ({
+          confidence: "已确认",
+          kind: "日常高频卡顿",
+          name: e.name,
+          count: e.count,
+          totalMs: Math.round(e.totalMs),
+          maxMs: Math.round(e.maxMs),
+        }));
+        return {
+          reportId: "daily-live",
+          type: "日常全天监听",
+          title: `日常监听 · ${formatUptime(sum.uptimeMs)}`,
+          createdAt: new Date().toLocaleString("zh-CN"),
+          summary: `LoAF ${sum.totals?.loafs ?? 0} 次 · 长任务 ${sum.totals?.longTasks ?? 0} 次 · 报错 ${sum.totals?.errors ?? 0} 次`,
+          structuredSummary: {
+            suspects: topExt,
+            capabilities: sum.capabilities || null,
+            blindSpots: buildBlindSpots(sum.capabilities),
+          },
+          fullText,
+        };
+      },
+      armCardTiming(opts = null) {
+        if (state.card.armed || state.card.active) {
+          return { ok: false, code: "ALREADY_ARMED", message: "已在等待或测量打开聊天中" };
+        }
+        state.remoteCardCb = typeof opts?.onCompleted === "function" ? opts.onCompleted : null;
+        armCardTiming();
+        return { ok: true, status: "armed" };
+      },
+      cancelCardTiming() {
+        state.remoteCardCb = null;
+        cancelCardTiming(true);
+        return { ok: true, status: "cancelled" };
+      },
+      startStartupTest() {
+        startStartupTest();
+        return { ok: true, reloading: true };
+      },
+      runStaticScan(opts = null) {
+        if (state.staticScanning) {
+          return { ok: false, code: "ALREADY_SCANNING", message: "静态扫描正在运行中" };
+        }
+        state.remoteStaticCb = typeof opts?.onCompleted === "function" ? opts.onCompleted : null;
+        void runStaticRiskScan();
+        return { ok: true, status: "scanning" };
+      },
       startTrace: (opts) => startTest(opts || {}),
       stopTrace() {
         if (state.finalizing) return { ok: true, status: "stopping", sessionId: state.sessionId || "" };
@@ -6471,6 +6606,39 @@
         return { ok: true, status: "stopping", sessionId: sid };
       },
       getReport(reportId = "") {
+        if (reportId === "daily-live") {
+          const mon = getMonitor();
+          if (!mon) return null;
+          const sum = mon.getSummary();
+          return {
+            reportId: "daily-live",
+            type: "日常全天监听",
+            title: `日常监听 · ${formatUptime(sum.uptimeMs)}`,
+            createdAt: new Date().toLocaleString("zh-CN"),
+            summary: `LoAF ${sum.totals?.loafs ?? 0} 次 · 长任务 ${sum.totals?.longTasks ?? 0} 次 · 报错 ${sum.totals?.errors ?? 0} 次`,
+            structuredSummary: {
+              suspects: aggregateDailyByExtension(sum.scriptRank).slice(0, 8).map((e) => ({
+                confidence: "已确认", kind: "日常高频卡顿", name: e.name, count: e.count, totalMs: Math.round(e.totalMs), maxMs: Math.round(e.maxMs),
+              })),
+            },
+            fullText: buildUnifiedDailyReport(sum, false),
+          };
+        }
+        if (typeof reportId === "string" && reportId.startsWith("auto_")) {
+          const sid = reportId.slice(5);
+          const autoItem = (getMonitor()?.getAutoHistory?.() || []).find((x) => x.sessionId === sid);
+          if (!autoItem) return null;
+          const rec = buildAutoHistoryRecord(autoItem, false);
+          return {
+            reportId: rec.id,
+            type: rec.type,
+            title: rec.title,
+            createdAt: rec.createdAt,
+            summary: rec.summary,
+            structuredSummary: null,
+            fullText: rec.text,
+          };
+        }
         const rec = reportId
           ? state.records.find((r) => r.id === reportId)
           : state.records[0];
@@ -6490,13 +6658,77 @@
         const n = Math.max(1, Math.min(30, Number(limit) || 10));
         return state.records.slice(0, n).map((r) => ({
           reportId: r.id,
+          group: "special",
           type: r.type || "",
           title: r.title || "",
           createdAt: r.createdAt || "",
           summary: r.summary || "",
         }));
       },
+      listAllReports(limit = 20) {
+        const n = Math.max(1, Math.min(40, Number(limit) || 20));
+        const specials = state.records.map((r) => ({
+          reportId: r.id,
+          group: "special",
+          type: r.type || "",
+          title: r.title || "",
+          createdAt: r.createdAt || "",
+          summary: r.summary || "",
+        }));
+        const autos = (getMonitor()?.getAutoHistory?.() || []).map((sum) => ({
+          reportId: `auto_${sum.sessionId}`,
+          group: "dailyAuto",
+          type: "日常自动落盘",
+          title: `日常监听 · ${formatUptime(sum.uptimeMs)}`,
+          createdAt: `${formatAbsDateTime(sum.startedAt)}`,
+          summary: `LoAF ${sum.totals?.loafs ?? 0} · 长任务 ${sum.totals?.longTasks ?? 0} · 报错 ${sum.totals?.errors ?? 0}`,
+        }));
+        return [...specials, ...autos].slice(0, n);
+      },
     };
+
+    // 插件内「星馆双向联动」栏（仅在星馆 WebView 内显示，零轮询被动接收状态）
+    const stHostBar = document.getElementById("stHostBar");
+    const stHostTitle = document.getElementById("stHostStatusTitle");
+    const stHostSub = document.getElementById("stHostStatusSub");
+    const stJointBtn = document.getElementById("stJointTraceBtn");
+    const stOpenHostBtn = document.getElementById("stOpenHostBtn");
+    function paintStHostBar(detail) {
+      if (!stHostBar) return;
+      const hasBridge = Boolean(globalThis.StDiagBridge && typeof globalThis.StDiagBridge.postMessage === "function");
+      stHostBar.hidden = !hasBridge;
+      if (!hasBridge) return;
+      const d = detail || globalThis.__stDiagAdapterInstalled?.getHostState?.() || {};
+      const enabled = Boolean(d.bridgeEnabled);
+      const connected = Boolean(d.connected);
+      const running = Boolean(d.jointRunning || state.running);
+      if (stHostTitle) stHostTitle.textContent = enabled && connected ? "ST星馆双向联动 · 已连接" : "ST星馆双向联动";
+      if (stHostSub) {
+        stHostSub.textContent = enabled
+          ? (running ? "联合检测运行中（网页+手机+后台）" : "可一键拉起网页+手机+Termux 联合检测")
+          : "未开启双向桥接（省电中 · 去星馆性能检测开启）";
+      }
+      if (stJointBtn) {
+        stJointBtn.disabled = !(enabled && connected) || running;
+        stJointBtn.textContent = running ? "检测中…" : "联合检测";
+      }
+      if (stOpenHostBtn) {
+        stOpenHostBtn.disabled = !(enabled && connected);
+      }
+    }
+    paintStHostBar();
+    window.addEventListener("perf-check:st-host-state", (ev) => paintStHostBar(ev?.detail));
+    stJointBtn?.addEventListener("click", () => {
+      const adapter = globalThis.__stDiagAdapterInstalled;
+      if (!adapter?.requestJointTrace) return;
+      const ok = adapter.requestJointTrace(state.modePreset || "extreme", Math.round((Number(elements.duration?.value || 0) || 0) / 1000));
+      if (ok) closePanel();
+      else toast("请先在星馆「性能检测」中开启双向桥接");
+    });
+    stOpenHostBtn?.addEventListener("click", () => {
+      const adapter = globalThis.__stDiagAdapterInstalled;
+      if (adapter?.openHostPanel?.()) closePanel();
+    });
 
     stage.hidden = true;
   })();

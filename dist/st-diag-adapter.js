@@ -1,10 +1,10 @@
-// ---- Perf-Check × ST星馆 双向诊断通信适配器（STDIAG v1）----
+// ---- Perf-Check × ST星馆 双向诊断通信适配器（STDIAG v1 · dev.42）----
 // 设计原则：
 // 1. 仅在检测到 window.StDiagBridge.postMessage 时激活；普通浏览器独立使用零加载、零开销。
-// 2. 严格校验协议标识、版本号、消息长度与类型白名单；绝不执行任意 JS，不暴露无关接口。
-// 3. 所有调用仅转发至受控门面 globalThis.__perfCheckController 与 globalThis.__perfCheckMonitor。
-// 4. 传输报告前做敏感参数脱敏，按 28KB 分片并附 FNV-1a 校验和，保护旧手机内存与跨桥稳定性。
-// 5. 任何通信异常完全隔离吞掉，绝不影响 Perf-Check 原有独立检测功能。
+// 2. 省电原则：绝不轮询星馆或拉起 DOM；收到 HOST_STATE { bridgeEnabled: false } 后按钮灰显并保持静默。
+// 3. 严格校验协议标识、版本号、消息长度与类型白名单；绝不执行任意 JS，不暴露无关接口。
+// 4. 所有调用仅转发至受控门面 globalThis.__perfCheckController 与 globalThis.__perfCheckMonitor。
+// 5. 传输报告前做敏感参数脱敏，按 28KB 分片并附 FNV-1a 校验和。
 
 const PROTOCOL = "STDIAG";
 const PROTOCOL_VERSION = 1;
@@ -17,11 +17,21 @@ const ALLOWED_INBOUND_TYPES = new Set([
   "HELLO",
   "HEARTBEAT",
   "GET_STATUS",
+  "HOST_STATE",
   "START_TRACE",
   "STOP_TRACE",
   "PAUSE_TRACE",
   "RESUME_TRACE",
+  "START_DAILY",
+  "STOP_DAILY",
+  "GET_DAILY_REPORT",
+  "START_CARD_TIMING",
+  "CANCEL_CARD_TIMING",
+  "START_STARTUP_TEST",
+  "RUN_STATIC_SCAN",
+  "LIST_REPORTS",
   "GET_REPORT",
+  "OPEN_PANEL",
   "CLOCK_SYNC",
 ]);
 
@@ -29,18 +39,23 @@ const SUPPORTED_COMMANDS = [
   "HELLO",
   "HEARTBEAT",
   "GET_STATUS",
+  "HOST_STATE",
   "START_TRACE",
   "STOP_TRACE",
+  "START_DAILY",
+  "STOP_DAILY",
+  "GET_DAILY_REPORT",
+  "START_CARD_TIMING",
+  "CANCEL_CARD_TIMING",
+  "START_STARTUP_TEST",
+  "RUN_STATIC_SCAN",
+  "LIST_REPORTS",
   "GET_REPORT",
+  "OPEN_PANEL",
   "CLOCK_SYNC",
 ];
 
-const UNSUPPORTED_COMMANDS = [
-  "PAUSE_TRACE",
-  "RESUME_TRACE",
-  "START_DAILY",
-  "STOP_DAILY",
-];
+const UNSUPPORTED_COMMANDS = ["PAUSE_TRACE", "RESUME_TRACE"];
 
 function fnv1aHex(str) {
   let hash = 0x811c9dc5;
@@ -89,6 +104,12 @@ function createAdapter() {
   const pageInstanceId = `pc-page-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
   let msgSeq = 0;
   let sendingReport = false;
+  const hostState = {
+    inHost: true,
+    bridgeEnabled: false,
+    connected: false,
+    jointRunning: false,
+  };
 
   const adapterOverhead = {
     rxCount: 0,
@@ -98,6 +119,12 @@ function createAdapter() {
     bytesSent: 0,
     errors: 0,
   };
+
+  function emitHostState() {
+    try {
+      globalThis.dispatchEvent?.(new CustomEvent("perf-check:st-host-state", { detail: { ...hostState } }));
+    } catch { /* 忽略事件派发异常 */ }
+  }
 
   function recordCost(startPerf) {
     const dt = Math.max(0, performance.now() - startPerf);
@@ -153,9 +180,11 @@ function createAdapter() {
     const monSummary = mon?.getSummary?.() || null;
     const caps = mon?.capabilities || null;
     return {
-      pluginVersion: globalThis.__perfCheckVersion || "1.0.0-dev.41",
+      pluginVersion: globalThis.__perfCheckVersion || "1.0.0-dev.42",
       mounted: false,
       traceState: "idle",
+      cardState: "idle",
+      staticScanning: false,
       sessionId: "",
       modePreset: "extreme",
       manualMode: true,
@@ -202,15 +231,7 @@ function createAdapter() {
     }, { requestId, sessionId: status.sessionId || "" });
   }
 
-  function sendReportChunked(requestId, sessionId, reportId) {
-    const ctrl = globalThis.__perfCheckController;
-    if (!ctrl || typeof ctrl.getReport !== "function") {
-      send("COMMAND_REJECTED", {
-        code: "NOT_READY",
-        message: "Perf-Check 面板尚未挂载完成，暂时无法读取报告",
-      }, { requestId, sessionId });
-      return;
-    }
+  function sendReportObjectChunked(requestId, sessionId, report) {
     if (sendingReport) {
       send("COMMAND_REJECTED", {
         code: "REPORT_BUSY",
@@ -218,7 +239,6 @@ function createAdapter() {
       }, { requestId, sessionId });
       return;
     }
-    const report = ctrl.getReport(reportId || "");
     if (!report) {
       send("COMMAND_REJECTED", {
         code: "REPORT_NOT_FOUND",
@@ -281,6 +301,21 @@ function createAdapter() {
     globalThis.setTimeout(sendNext, 0);
   }
 
+  async function sendReportChunked(requestId, sessionId, reportId) {
+    const ctrl = await ensureController();
+    if (!ctrl || typeof ctrl.getReport !== "function") {
+      send("COMMAND_REJECTED", {
+        code: "NOT_READY",
+        message: "Perf-Check 面板尚未挂载完成，暂时无法读取报告",
+      }, { requestId, sessionId });
+      return;
+    }
+    const report = reportId === "daily-live" && typeof ctrl.getDailyReport === "function"
+      ? await ctrl.getDailyReport()
+      : ctrl.getReport(reportId || "");
+    sendReportObjectChunked(requestId, sessionId, report);
+  }
+
   async function handleMessage(rawJson) {
     const t0 = performance.now();
     adapterOverhead.rxCount += 1;
@@ -337,7 +372,17 @@ function createAdapter() {
 
     switch (msg.type) {
       case "HELLO": {
+        hostState.bridgeEnabled = true;
+        hostState.connected = true;
+        emitHostState();
         sendHelloAck(requestId, false);
+        return;
+      }
+      case "HOST_STATE": {
+        hostState.bridgeEnabled = Boolean(payload.bridgeEnabled);
+        hostState.connected = Boolean(payload.connected ?? payload.bridgeEnabled);
+        hostState.jointRunning = Boolean(payload.jointRunning);
+        emitHostState();
         return;
       }
       case "HEARTBEAT": {
@@ -364,6 +409,107 @@ function createAdapter() {
         send("STATUS_UPDATE", readStatusSnapshot(), { requestId, sessionId });
         return;
       }
+      case "START_DAILY":
+      case "STOP_DAILY": {
+        const wantEnable = msg.type === "START_DAILY";
+        const ctrl = await ensureController();
+        const mon = globalThis.__perfCheckMonitor;
+        let res;
+        if (ctrl?.setDailyEnabled) {
+          res = ctrl.setDailyEnabled(wantEnable);
+        } else if (mon?.setEnabled) {
+          mon.setEnabled(wantEnable);
+          const s = mon.getSummary?.();
+          res = { ok: true, enabled: Boolean(s?.enabled), uptimeMs: s?.uptimeMs || 0, anomalies: s?.anomalyTotal || 0 };
+        } else {
+          res = { ok: false, code: "MONITOR_NOT_READY", message: "日常监听未就绪" };
+        }
+        if (!res?.ok) {
+          send("COMMAND_REJECTED", { code: res?.code || "DAILY_FAILED", message: res?.message || "操作失败" }, { requestId, sessionId });
+          return;
+        }
+        send("COMMAND_ACK", { status: "accepted", command: msg.type, enabled: res.enabled }, { requestId, sessionId });
+        send("DAILY_STATUS", { enabled: res.enabled, uptimeMs: res.uptimeMs, anomalies: res.anomalies }, { requestId, sessionId });
+        return;
+      }
+      case "GET_DAILY_REPORT": {
+        await sendReportChunked(requestId, sessionId, "daily-live");
+        return;
+      }
+      case "START_CARD_TIMING": {
+        const ctrl = await ensureController();
+        if (!ctrl?.armCardTiming) {
+          send("COMMAND_REJECTED", { code: "NOT_READY", message: "面板未就绪" }, { requestId, sessionId });
+          return;
+        }
+        const res = ctrl.armCardTiming({
+          onCompleted(cardRes) {
+            send("CARD_TIMING_COMPLETED", cardRes, { sessionId });
+            send("STATUS_UPDATE", readStatusSnapshot(), { sessionId });
+          },
+        });
+        if (!res?.ok) {
+          send("COMMAND_REJECTED", { code: res?.code || "CARD_FAILED", message: res?.message || "无法开始打开聊天计时" }, { requestId, sessionId });
+          return;
+        }
+        send("COMMAND_ACK", { status: "armed", command: "START_CARD_TIMING" }, { requestId, sessionId });
+        send("STATUS_UPDATE", readStatusSnapshot(), { sessionId });
+        return;
+      }
+      case "CANCEL_CARD_TIMING": {
+        const ctrl = globalThis.__perfCheckController;
+        ctrl?.cancelCardTiming?.();
+        send("COMMAND_ACK", { status: "cancelled", command: "CANCEL_CARD_TIMING" }, { requestId, sessionId });
+        send("STATUS_UPDATE", readStatusSnapshot(), { sessionId });
+        return;
+      }
+      case "START_STARTUP_TEST": {
+        const ctrl = await ensureController();
+        if (!ctrl?.startStartupTest) {
+          send("COMMAND_REJECTED", { code: "NOT_READY", message: "面板未就绪" }, { requestId, sessionId });
+          return;
+        }
+        send("COMMAND_ACK", { status: "accepted", command: "START_STARTUP_TEST", reloading: true }, { requestId, sessionId });
+        ctrl.startStartupTest();
+        return;
+      }
+      case "RUN_STATIC_SCAN": {
+        const ctrl = await ensureController();
+        if (!ctrl?.runStaticScan) {
+          send("COMMAND_REJECTED", { code: "NOT_READY", message: "面板未就绪" }, { requestId, sessionId });
+          return;
+        }
+        const res = ctrl.runStaticScan({
+          onCompleted(scanRes) {
+            send("STATIC_SCAN_COMPLETED", scanRes, { sessionId });
+            send("STATUS_UPDATE", readStatusSnapshot(), { sessionId });
+          },
+        });
+        if (!res?.ok) {
+          send("COMMAND_REJECTED", { code: res?.code || "SCAN_FAILED", message: res?.message || "静态扫描正在运行" }, { requestId, sessionId });
+          return;
+        }
+        send("COMMAND_ACK", { status: "scanning", command: "RUN_STATIC_SCAN" }, { requestId, sessionId });
+        send("STATUS_UPDATE", readStatusSnapshot(), { sessionId });
+        return;
+      }
+      case "LIST_REPORTS": {
+        const ctrl = await ensureController();
+        if (!ctrl) {
+          send("COMMAND_REJECTED", { code: "NOT_READY", message: "面板未就绪" }, { requestId, sessionId });
+          return;
+        }
+        const limit = Math.max(1, Math.min(40, Number(payload.limit || 20) || 20));
+        const list = typeof ctrl.listAllReports === "function" ? ctrl.listAllReports(limit) : ctrl.listReports(limit);
+        send("REPORT_LIST", { items: list }, { requestId, sessionId });
+        return;
+      }
+      case "OPEN_PANEL": {
+        const ctrl = await ensureController();
+        ctrl?.openPanel?.();
+        send("COMMAND_ACK", { status: "accepted", command: "OPEN_PANEL" }, { requestId, sessionId });
+        return;
+      }
       case "START_TRACE": {
         const presetRaw = typeof payload.preset === "string" ? payload.preset : "extreme";
         const preset = (presetRaw === "standard" || presetRaw === "deep" || presetRaw === "extreme")
@@ -388,6 +534,8 @@ function createAdapter() {
             send("TRACE_PROGRESS", progress, { sessionId: progress?.sessionId || sessionId });
           },
           onCompleted(done) {
+            hostState.jointRunning = false;
+            emitHostState();
             const safeSummary = sanitizeReportSummary(done?.summary);
             send("TRACE_COMPLETED", {
               status: done?.status || "completed",
@@ -407,6 +555,8 @@ function createAdapter() {
           }, { requestId, sessionId: res?.sessionId || sessionId });
           return;
         }
+        hostState.jointRunning = true;
+        emitHostState();
         send("COMMAND_ACK", {
           status: "accepted",
           command: "START_TRACE",
@@ -421,10 +571,7 @@ function createAdapter() {
       case "STOP_TRACE": {
         const ctrl = globalThis.__perfCheckController;
         if (!ctrl || typeof ctrl.stopTrace !== "function") {
-          send("COMMAND_REJECTED", {
-            code: "NOT_READY",
-            message: "Perf-Check 尚未就绪",
-          }, { requestId, sessionId });
+          send("COMMAND_REJECTED", { code: "NOT_READY", message: "Perf-Check 尚未就绪" }, { requestId, sessionId });
           return;
         }
         const res = ctrl.stopTrace();
@@ -453,7 +600,7 @@ function createAdapter() {
       }
       case "GET_REPORT": {
         const targetId = typeof payload.reportId === "string" ? payload.reportId.slice(0, 80) : "";
-        sendReportChunked(requestId, sessionId, targetId);
+        await sendReportChunked(requestId, sessionId, targetId);
         return;
       }
     }
@@ -472,17 +619,29 @@ function createAdapter() {
 
   if (typeof globalThis.addEventListener === "function") {
     globalThis.addEventListener("pagehide", () => {
-      send("DISCONNECTED", { reason: "pagehide", pageInstanceId });
+      if (hostState.bridgeEnabled) {
+        send("DISCONNECTED", { reason: "pagehide", pageInstanceId });
+      }
     });
   }
 
   const api = {
     pageInstanceId,
     getOverhead: () => ({ ...adapterOverhead }),
+    getHostState: () => ({ ...hostState }),
     announce: () => sendHelloAck("", true),
+    requestJointTrace(preset = "extreme", durationSec = 0) {
+      if (!hostState.bridgeEnabled || !hostState.connected) return false;
+      return send("REQUEST_JOINT_TRACE", { preset, durationSec: Math.max(0, Math.floor(Number(durationSec) || 0)) });
+    },
+    openHostPanel() {
+      if (!hostState.bridgeEnabled || !hostState.connected) return false;
+      return send("OPEN_HOST_PANEL", {});
+    },
   };
   globalThis.__stDiagAdapterInstalled = api;
   sendHelloAck("", true);
+  emitHostState();
   return api;
 }
 
