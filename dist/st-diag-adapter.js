@@ -1,4 +1,4 @@
-// ---- Perf-Check × ST星馆 双向诊断通信适配器（STDIAG v1 · dev.49）----
+// ---- Perf-Check × ST星馆 双向诊断通信适配器（STDIAG v1 · dev.50）----
 // 设计原则：
 // 1. 仅在检测到 window.StDiagBridge.postMessage 时激活；普通浏览器独立使用零加载、零开销。
 // 2. 省电原则：绝不轮询星馆或拉起 DOM；收到 HOST_STATE { bridgeEnabled: false } 后按钮灰显并保持静默。
@@ -180,7 +180,7 @@ function createAdapter() {
     const monSummary = mon?.getSummary?.() || null;
     const caps = mon?.capabilities || null;
     return {
-      pluginVersion: globalThis.__perfCheckVersion || "1.0.0-dev.49",
+      pluginVersion: globalThis.__perfCheckVersion || "1.0.0-dev.50",
       mounted: false,
       traceState: "idle",
       cardState: "idle",

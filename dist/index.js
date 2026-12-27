@@ -3,7 +3,7 @@
 // 1. 常驻监控（L0/L1/轻量L2）默认开启、低开销、环形缓冲、可随时关闭并彻底释放。
 // 2. 不原地篡改 eventSource.events[name] 数组，彻底保留 once / removeListener / this / autoFireAfterEmit 语义。
 // 3. 深度 Hook（启动期控件归属、逐监听器追踪）仅在启动检测或用户手动开启时生效，结束立即卸载。
-const PERF_CHECK_VERSION = "1.0.0-dev.49";
+const PERF_CHECK_VERSION = "1.0.0-dev.50";
 globalThis.__perfCheckVersion = PERF_CHECK_VERSION;
 const PC_ATTRIB_RESULT_KEY = "perfCheck.attributionResult";
 const STARTUP_TEST_KEY = "perfCheck.startupTest";
@@ -17,6 +17,40 @@ const EXTENSION_ID = "third-party/Perf-Check";
 const CONTROLS_ID = "perf-check-extension-entry";
 const ENTRY_KEY = "perfCheck.entries.v1";
 const DEFAULT_ENTRIES = { fab: true, quickReply: false, magicWand: false };
+
+// ---- QR 助手（qr-assistant）第三方按钮注册 ----
+// QR 助手每次重建菜单都会读 window.qrAssistantExtensionApi，用 dom_id 捕获并管理按钮；
+// 未注册的按钮既不会出现在它的菜单里，也会被它按 .qr--buttons 容器整体显隐逻辑连带隐藏。
+const PC_QR_API_CONFIGS = [
+  { dom_id: "perf-check-qr-entry", group_name: "性能检测", button_name: "性能检测" },
+  { dom_id: "perf-check-qr-entry-popout", group_name: "性能检测", button_name: "性能检测" },
+  { dom_id: "perf-check-qr-entry-fallback", group_name: "性能检测", button_name: "性能检测" },
+];
+function registerQrAssistantApi() {
+  const api = Array.isArray(globalThis.qrAssistantExtensionApi)
+    ? globalThis.qrAssistantExtensionApi
+    : (globalThis.qrAssistantExtensionApi = []);
+  for (const config of PC_QR_API_CONFIGS) {
+    if (!api.some((item) => item?.dom_id === config.dom_id)) api.push(config);
+  }
+  // 白名单决定按钮留在输入框上方（原位显示）还是被收进 QR 助手菜单；注册后默认加入白名单，
+  // 保证快捷回复栏里可见，同时在 QR 助手「酒馆插件」分组里可识别、可自行移到收纳列表。
+  void Promise.all([import("/script.js"), import("/scripts/extensions.js")])
+    .then(([script, ext]) => {
+      const assistant = ext.extension_settings?.["qr-assistant"];
+      if (!assistant || !Array.isArray(assistant.whitelist)) return;
+      let changed = false;
+      for (const config of PC_QR_API_CONFIGS) {
+        if (!assistant.whitelist.includes(config.dom_id)) {
+          assistant.whitelist.push(config.dom_id);
+          changed = true;
+        }
+      }
+      if (changed) script.saveSettingsDebounced?.();
+    })
+    .catch(() => { /* QR 助手未安装或模块不可用时不阻塞 */ });
+}
+registerQrAssistantApi();
 
 // 专项检测中途快照：与完整报告隔离，限频、限体积；不承诺捕获主线程卡死后的数据。
 function createCheckpointJournal() {

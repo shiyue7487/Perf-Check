@@ -107,3 +107,4 @@
 - WorkBuddy（2026-12-26 18:14）：#20261226-11 扩展设置卡片改为左版本右「更新 / 打开性能检测」，「放置位置」三选项（悬浮球 / 快捷回复 / 魔法棒）且零提示，版本升 `1.0.0-dev.47` 并推送 origin/dev。
 - WorkBuddy（2026-12-26 18:18）：#20261226-13 修复扩展卡片按钮被快捷回复全局清理误删（拆分 `perf-check-card-entry` / `perf-check-qr-entry`），按 Markdown 层级统一 6 档字号变量，「体检」前新增空的「优化」页，版本升 `1.0.0-dev.48` 并推送 origin/dev。
 - WorkBuddy（2026-12-26 18:32）：#20261226-15 修复 `.mv-app button { font: inherit }` 覆盖各控件字号的问题，6 档字号整体上移一号（最小 11px），检测项目按钮防换行，版本升 `1.0.0-dev.49` 并推送 origin/dev。
+- WorkBuddy（2026-12-27 21:02）：#20261227-01 快捷回复入口按 QR 助手官方 `window.qrAssistantExtensionApi` 注册三个 dom_id 并同步白名单，解决 QR 助手识别不到与跨设备按钮被隐藏，版本升 `1.0.0-dev.50` 并推送 origin/dev。
