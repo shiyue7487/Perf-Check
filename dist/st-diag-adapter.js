@@ -33,6 +33,14 @@ const ALLOWED_INBOUND_TYPES = new Set([
   "GET_REPORT",
   "OPEN_PANEL",
   "CLOCK_SYNC",
+  "FULL_BACKEND_SNAPSHOT",
+  "DISK_CACHE_RESULT",
+  "FRAME_BREAKDOWN_RESULT",
+  "CROSS_LAYER_TIMELINE_RESULT",
+  "BACKEND_EXPORT_RESULT",
+  "BACKEND_RESPONSE_CHUNK",
+  "COMMAND_ACK",
+  "COMMAND_REJECTED",
 ]);
 
 const SUPPORTED_COMMANDS = [
@@ -109,7 +117,126 @@ function createAdapter() {
     bridgeEnabled: false,
     connected: false,
     jointRunning: false,
+    fullBackendReady: false,
+    autoDegradeOnLowMem: true,
+    lockedPolicy: null,
   };
+
+  // ---- 星馆全端后端透传请求池 & 48KB 分片重组器 ----
+  const pendingBackendRequests = new Map();
+  const backendChunks = new Map();
+  const BACKEND_CHUNK_TIMEOUT_MS = 15000;
+  let backendReqSeq = 0;
+
+  function makeBackendError(code, message, extra = null) {
+    const err = new Error(message || code || "星馆后端请求失败");
+    err.code = code || "BACKEND_ERROR";
+    err.reason = message || code || "";
+    if (extra && typeof extra === "object") {
+      if (extra.requestedTier !== undefined) err.requestedTier = extra.requestedTier;
+      if (extra.effectiveTier !== undefined) err.effectiveTier = extra.effectiveTier;
+      if (extra.degraded !== undefined) err.degraded = Boolean(extra.degraded);
+      if (extra.degradeReason !== undefined) err.degradeReason = extra.degradeReason;
+      if (extra.command !== undefined) err.command = extra.command;
+    }
+    return err;
+  }
+
+  function settlePendingBackend(requestId, responseType, payload) {
+    if (!requestId) return false;
+    const entry = pendingBackendRequests.get(requestId);
+    if (!entry) return false;
+    pendingBackendRequests.delete(requestId);
+    backendChunks.delete(requestId);
+    if (entry.timer) clearTimeout(entry.timer);
+    if (responseType === "COMMAND_REJECTED") {
+      const reason = payload?.reason || payload?.message || "星馆拒绝了该请求";
+      entry.reject(makeBackendError(payload?.code || "COMMAND_REJECTED", reason, payload));
+      return true;
+    }
+    if (entry.expectTypes && !entry.expectTypes.has(responseType)) {
+      entry.reject(makeBackendError("UNEXPECTED_RESPONSE", `收到非预期响应类型：${responseType}`));
+      return true;
+    }
+    entry.resolve(payload);
+    return true;
+  }
+
+  function handleBackendChunk(requestId, payload) {
+    if (!requestId) return;
+    const totalChunks = Number(payload?.totalChunks || 0);
+    const chunkIndex = Number(payload?.chunkIndex);
+    const checksum = String(payload?.checksum || "");
+    const responseType = String(payload?.responseType || "");
+    const data = typeof payload?.data === "string" ? payload.data : "";
+    if (!responseType || totalChunks <= 0 || totalChunks > 200 || !Number.isInteger(chunkIndex) || chunkIndex < 0 || chunkIndex >= totalChunks) {
+      settlePendingBackend(requestId, "COMMAND_REJECTED", { code: "INVALID_CHUNK", reason: "分片头参数非法" });
+      return;
+    }
+    let st = backendChunks.get(requestId);
+    if (!st || Date.now() - st.startedAt > BACKEND_CHUNK_TIMEOUT_MS) {
+      st = { responseType, totalChunks, checksum, chunks: new Array(totalChunks), received: 0, startedAt: Date.now() };
+      backendChunks.set(requestId, st);
+    }
+    if (st.totalChunks !== totalChunks || st.responseType !== responseType) {
+      backendChunks.delete(requestId);
+      settlePendingBackend(requestId, "COMMAND_REJECTED", { code: "CHUNK_MISMATCH", reason: "分片元信息不一致" });
+      return;
+    }
+    if (st.chunks[chunkIndex] === undefined) st.received += 1;
+    st.chunks[chunkIndex] = data;
+    if (st.received < st.totalChunks) return;
+
+    backendChunks.delete(requestId);
+    const joined = st.chunks.join("");
+    if (st.checksum && fnv1aHex(joined) !== st.checksum) {
+      settlePendingBackend(requestId, "COMMAND_REJECTED", { code: "CHECKSUM_MISMATCH", reason: "后端分片校验和不一致，已丢弃损坏数据" });
+      return;
+    }
+    try {
+      const parsed = JSON.parse(joined);
+      settlePendingBackend(requestId, st.responseType, parsed);
+    } catch {
+      settlePendingBackend(requestId, "COMMAND_REJECTED", { code: "CHUNK_PARSE_ERROR", reason: "后端分片 JSON 解析失败" });
+    }
+  }
+
+  function rejectAllPendingBackend(code, message) {
+    for (const [reqId, entry] of Array.from(pendingBackendRequests.entries())) {
+      pendingBackendRequests.delete(reqId);
+      if (entry.timer) clearTimeout(entry.timer);
+      entry.reject(makeBackendError(code, message));
+    }
+    backendChunks.clear();
+  }
+
+  function sendBackendRequest(type, payload, expectTypes, timeoutMs = 8000) {
+    if (!hostState.bridgeEnabled || !hostState.connected) {
+      return Promise.reject(makeBackendError("HOST_DISCONNECTED", "星馆 App 双向桥接未开启或未连接"));
+    }
+    backendReqSeq += 1;
+    const reqId = `pc-be-${backendReqSeq.toString(36)}-${Date.now().toString(36)}`;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        pendingBackendRequests.delete(reqId);
+        backendChunks.delete(reqId);
+        reject(makeBackendError("TIMEOUT", `请求 ${type} 超时（${timeoutMs}ms）`));
+      }, Math.max(1000, Math.min(30000, Number(timeoutMs) || 8000)));
+      pendingBackendRequests.set(reqId, {
+        type,
+        expectTypes: new Set(expectTypes),
+        timer,
+        resolve,
+        reject,
+      });
+      const ok = send(type, payload || {}, { requestId: reqId });
+      if (!ok) {
+        pendingBackendRequests.delete(reqId);
+        clearTimeout(timer);
+        reject(makeBackendError("SEND_FAILED", `发送 ${type} 失败`));
+      }
+    });
+  }
 
   const adapterOverhead = {
     rxCount: 0,
@@ -382,7 +509,27 @@ function createAdapter() {
         hostState.bridgeEnabled = Boolean(payload.bridgeEnabled);
         hostState.connected = Boolean(payload.connected ?? payload.bridgeEnabled);
         hostState.jointRunning = Boolean(payload.jointRunning);
+        if (payload.fullBackendReady !== undefined) hostState.fullBackendReady = Boolean(payload.fullBackendReady);
+        if (payload.autoDegradeOnLowMem !== undefined) hostState.autoDegradeOnLowMem = Boolean(payload.autoDegradeOnLowMem);
+        if (payload.lockedPolicy && typeof payload.lockedPolicy === "object") hostState.lockedPolicy = payload.lockedPolicy;
+        if (!hostState.bridgeEnabled || !hostState.connected) {
+          rejectAllPendingBackend("HOST_DISCONNECTED", "星馆双向桥接已关闭或断开");
+        }
         emitHostState();
+        return;
+      }
+      case "BACKEND_RESPONSE_CHUNK": {
+        handleBackendChunk(requestId, payload);
+        return;
+      }
+      case "FULL_BACKEND_SNAPSHOT":
+      case "DISK_CACHE_RESULT":
+      case "FRAME_BREAKDOWN_RESULT":
+      case "CROSS_LAYER_TIMELINE_RESULT":
+      case "BACKEND_EXPORT_RESULT":
+      case "COMMAND_ACK":
+      case "COMMAND_REJECTED": {
+        settlePendingBackend(requestId, msg.type, payload);
         return;
       }
       case "HEARTBEAT": {
@@ -619,6 +766,7 @@ function createAdapter() {
 
   if (typeof globalThis.addEventListener === "function") {
     globalThis.addEventListener("pagehide", () => {
+      rejectAllPendingBackend("PAGE_EXIT", "页面已退出，挂起请求已取消");
       if (hostState.bridgeEnabled) {
         send("DISCONNECTED", { reason: "pagehide", pageInstanceId });
       }
@@ -637,6 +785,37 @@ function createAdapter() {
     openHostPanel() {
       if (!hostState.bridgeEnabled || !hostState.connected) return false;
       return send("OPEN_HOST_PANEL", {});
+    },
+    // ---- 阶段 C：6 条星馆全端诊断后端透传请求 ----
+    requestFullBackendSnapshot(timeoutMs = 8000) {
+      return sendBackendRequest("GET_FULL_BACKEND_SNAPSHOT", {}, ["FULL_BACKEND_SNAPSHOT"], timeoutMs);
+    },
+    requestDiskCacheScan(timeoutMs = 12000) {
+      return sendBackendRequest("REQUEST_DISK_CACHE_SCAN", {}, ["DISK_CACHE_RESULT"], timeoutMs);
+    },
+    requestFrameBreakdown(action = "snapshot", timeoutMs = 5000) {
+      const act = String(action || "snapshot").toLowerCase();
+      if (act !== "start" && act !== "stop" && act !== "snapshot") {
+        return Promise.reject(makeBackendError("INVALID_ACTION", `不支持的细帧动作：${act}`));
+      }
+      return sendBackendRequest("REQUEST_FRAME_BREAKDOWN", { action: act }, ["FRAME_BREAKDOWN_RESULT"], timeoutMs);
+    },
+    requestCrossLayerTimeline(sinceEpochMs, timeoutMs = 8000) {
+      const since = Number.isFinite(Number(sinceEpochMs)) && Number(sinceEpochMs) > 0
+        ? Math.floor(Number(sinceEpochMs))
+        : (Date.now() - 60000);
+      return sendBackendRequest("REQUEST_CROSS_LAYER_TIMELINE", { sinceEpochMs: since }, ["CROSS_LAYER_TIMELINE_RESULT"], timeoutMs);
+    },
+    requestBackendExport(mode, timeoutMs = 10000) {
+      const cleanMode = typeof mode === "string" ? mode.trim() : "";
+      if (cleanMode !== "full_local" && cleanMode !== "share_redacted") {
+        return Promise.reject(makeBackendError("MANUAL_MODE_REQUIRED", "必须由用户手动选择导出模式：full_local 或 share_redacted"));
+      }
+      return sendBackendRequest("REQUEST_BACKEND_EXPORT", { mode: cleanMode }, ["BACKEND_EXPORT_RESULT"], timeoutMs);
+    },
+    cancelBackendTask(kind = "all", timeoutMs = 5000) {
+      const cleanKind = typeof kind === "string" && kind.trim() ? kind.trim() : "all";
+      return sendBackendRequest("CANCEL_BACKEND_TASK", { kind: cleanKind }, ["COMMAND_ACK"], timeoutMs);
     },
   };
   globalThis.__stDiagAdapterInstalled = api;

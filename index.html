@@ -1127,6 +1127,11 @@
       toastTimer = setTimeout(() => toastNode.classList.remove("visible"), 1900);
     }
     function openPanel() {
+      if (typeof globalThis.__perfCheckOpenNewUi === "function") {
+        globalThis.__perfCheckOpenNewUi();
+        if (typeof updateDailyUI === "function") updateDailyUI();
+        return;
+      }
       if (root.parentElement === document.body && document.body.lastElementChild !== root) {
         document.body.appendChild(root);
       }
@@ -1134,7 +1139,10 @@
       stage.hidden = false;
       if (typeof updateDailyUI === "function") updateDailyUI();
     }
-    function closePanel() { stage.hidden = true; }
+    function closePanel() {
+      globalThis.__perfCheckCloseNewUi?.();
+      stage.hidden = true;
+    }
     globalThis.__perfCheckOpenPanel = openPanel;
 
     // ---------- 入口：悬浮球 + 快捷回复 ----------
@@ -6747,6 +6755,73 @@
           summary: `LoAF ${sum.totals?.loafs ?? 0} · 长任务 ${sum.totals?.longTasks ?? 0} · 报错 ${sum.totals?.errors ?? 0}`,
         }));
         return [...specials, ...autos].slice(0, n);
+      },
+      async getExtensionOrder(forceRefresh = false) {
+        if (!extensionState.loaded || forceRefresh) {
+          await refreshExtensions({ announce: false });
+        }
+        return {
+          loaded: Boolean(extensionState.loaded),
+          total: extensionState.entries.length,
+          enabledCount: extensionState.entries.filter((e) => e.enabled).length,
+          issues: extensionState.issues.map((i) => ({
+            level: i.level,
+            type: i.type,
+            key: i.key,
+            message: i.message,
+          })),
+          entries: extensionState.entries.map((e) => ({
+            position: e.position,
+            key: e.key,
+            name: e.name,
+            enabled: e.enabled,
+            order: extensionOrder(e),
+            dependencies: e.dependencies,
+            requires: e.requires,
+            manifestError: e.manifestError || "",
+          })),
+        };
+      },
+      async exportBundleZip() {
+        await shareBundleZip();
+        return { ok: true };
+      },
+      deleteReport(reportId) {
+        if (typeof reportId !== "string" || !reportId.trim()) {
+          return { ok: false, deleted: false, message: "报告编号无效" };
+        }
+        const before = state.records.length;
+        state.records = state.records.filter((item) => item.id !== reportId);
+        const deleted = before !== state.records.length;
+        if (deleted) {
+          persistRecords();
+          renderRecords();
+          if (state.viewRecord?.id === reportId) closeReport();
+        }
+        return { ok: true, deleted };
+      },
+      getDailySuspects(limit = 8) {
+        const n = Math.max(1, Math.min(20, Number(limit) || 8));
+        const mon = getMonitor();
+        const sum = mon?.getSummary?.() || null;
+        const suspects = sum?.scriptRank
+          ? aggregateDailyByExtension(sum.scriptRank).slice(0, n).map((e) => ({
+            name: e.name,
+            count: e.count,
+            totalMs: Math.round(e.totalMs),
+            maxMs: Math.round(e.maxMs),
+            category: e.category || "",
+          }))
+          : [];
+        return {
+          available: Boolean(sum),
+          enabled: Boolean(sum?.enabled),
+          uptimeMs: sum?.uptimeMs || 0,
+          totals: sum?.totals || null,
+          suspects,
+          domCount: document.getElementsByTagName("*").length,
+          messageCount: document.querySelectorAll("#chat .mes").length,
+        };
       },
     };
 

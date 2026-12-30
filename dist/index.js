@@ -1854,6 +1854,76 @@ async function mountPerfCheck() {
 }
 globalThis.__perfCheckMount = mountPerfCheck;
 
+// ---- 唯一新版 5 目录主界面浮层壳（懒创建同源 iframe，旧 index.html 仅在后台充当检测发动机） ----
+let newUiKeyListenerBound = false;
+function ensureNewUiOverlay() {
+  let overlay = document.getElementById("perf-check-v2-overlay");
+  if (overlay) return overlay;
+
+  overlay = document.createElement("div");
+  overlay.id = "perf-check-v2-overlay";
+  overlay.style.cssText = [
+    "position:fixed",
+    "inset:0",
+    "z-index:2147483000",
+    "display:none",
+    "align-items:center",
+    "justify-content:center",
+    "background:rgba(15,23,35,0.34)",
+    "backdrop-filter:blur(4px)",
+    "-webkit-backdrop-filter:blur(4px)",
+    "padding:0",
+    "box-sizing:border-box",
+  ].join(";");
+
+  const frame = document.createElement("iframe");
+  frame.id = "perf-check-v2-frame";
+  frame.title = "ST 星馆 · 性能检测";
+  frame.src = new URL("../性能检测页面.html", import.meta.url).href;
+  frame.setAttribute("allow", "clipboard-write");
+  const syncFrameSize = () => {
+    const wide = (window.innerWidth || 0) >= 600;
+    overlay.style.padding = wide ? "16px" : "0";
+    frame.style.cssText = wide
+      ? "width:100%;max-width:540px;height:min(92dvh,880px);border:0;border-radius:18px;box-shadow:0 18px 48px rgba(0,0,0,0.28);background:#f5f6f4;"
+      : "width:100%;height:100%;border:0;border-radius:0;box-shadow:none;background:#f5f6f4;";
+  };
+  syncFrameSize();
+  window.addEventListener("resize", syncFrameSize);
+
+  overlay.addEventListener("click", (ev) => {
+    if (ev.target === overlay) closeNewUi();
+  });
+  if (!newUiKeyListenerBound) {
+    newUiKeyListenerBound = true;
+    window.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape" && overlay.style.display !== "none") {
+        closeNewUi();
+      }
+    });
+  }
+
+  overlay.appendChild(frame);
+  document.body.appendChild(overlay);
+  return overlay;
+}
+
+function openNewUi() {
+  const overlay = ensureNewUiOverlay();
+  overlay.style.display = "flex";
+  try {
+    window.dispatchEvent(new CustomEvent("perf-check:ui-opened"));
+  } catch { /* 忽略派发异常 */ }
+}
+
+function closeNewUi() {
+  const overlay = document.getElementById("perf-check-v2-overlay");
+  if (overlay) overlay.style.display = "none";
+}
+
+globalThis.__perfCheckOpenNewUi = openNewUi;
+globalThis.__perfCheckCloseNewUi = closeNewUi;
+
 async function initializePerfCheck() {
   try { performance.setResourceTimingBufferSize?.(2000); } catch { /* 浏览器不支持时忽略 */ }
   watchExtensionControls();
