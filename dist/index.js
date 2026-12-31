@@ -3,7 +3,7 @@
 // 1. 常驻监控（L0/L1/轻量L2）默认开启、低开销、环形缓冲、可随时关闭并彻底释放。
 // 2. 不原地篡改 eventSource.events[name] 数组，彻底保留 once / removeListener / this / autoFireAfterEmit 语义。
 // 3. 深度 Hook（启动期控件归属、逐监听器追踪）仅在启动检测或用户手动开启时生效，结束立即卸载。
-const PERF_CHECK_VERSION = "1.0.0-dev.51";
+const PERF_CHECK_VERSION = "1.0.0-dev.52";
 globalThis.__perfCheckVersion = PERF_CHECK_VERSION;
 const PC_ATTRIB_RESULT_KEY = "perfCheck.attributionResult";
 const STARTUP_TEST_KEY = "perfCheck.startupTest";
@@ -219,11 +219,12 @@ function writeMonitorConfig(patch) {
 }
 
 /**
- * 脚本来源五分类：酒馆核心 / 官方扩展 / 第三方扩展 / 浏览器或外部 / 无法归因
+ * 脚本来源细分类：酒馆核心 / 官方扩展 / 第三方扩展 / 浏览器或外部 / 内联与动态 / 未识别路径
+ * （空 URL / 根路径 / blob / data 留空 shortPath，交给 recordLoaf 结合 invokerType/invoker/fn 细拆）
  */
 function classifyScriptSource(rawUrl) {
   const url = String(rawUrl || "").trim();
-  if (!url) return { category: "unknown", label: "无法归因", extDir: "", shortPath: "(未知来源)" };
+  if (!url) return { category: "inline", label: "内联/动态脚本", extDir: "", shortPath: "" };
 
   let pathname = url;
   let isExternalOrigin = false;
@@ -238,8 +239,11 @@ function classifyScriptSource(rawUrl) {
   if (/^(?:chrome-extension|moz-extension|safari-extension|edge):/i.test(url)) {
     return { category: "browser-ext", label: "浏览器扩展", extDir: "", shortPath: url.slice(0, 80) };
   }
-  if (/^(?:blob:|about:srcdoc|data:)/i.test(url) || isExternalOrigin) {
-    return { category: "browser-ext", label: "外部/动态脚本", extDir: "", shortPath: url.slice(0, 80) };
+  if (/^(?:blob:|about:srcdoc|data:)/i.test(url)) {
+    return { category: "dynamic", label: "动态注入脚本", extDir: "", shortPath: "" };
+  }
+  if (isExternalOrigin) {
+    return { category: "browser-ext", label: "外部域名脚本", extDir: "", shortPath: url.slice(0, 80) };
   }
   if (/__st[A-Z]|AndroidSaver|StDiagBridge|ST星馆/i.test(url)) {
     return { category: "host-shell", label: "ST星馆壳", extDir: "", shortPath: url.slice(0, 80) };
@@ -265,16 +269,21 @@ function classifyScriptSource(rawUrl) {
     };
   }
 
-  if (/^\/(?:script\.js|scripts\/|lib\/)/i.test(pathname)) {
+  if (pathname === "/" || pathname === "/index.html") {
+    return { category: "inline", label: "页面内联脚本", extDir: "", shortPath: "" };
+  }
+
+  if (/^\/(?:script\.js|scripts\/|lib\/|assets\/|dist\/|public\/|node_modules\/|webpack)/i.test(pathname)) {
     return {
       category: "core",
-      label: "酒馆核心",
+      label: "酒馆核心/静态库",
       extDir: "",
       shortPath: pathname.replace(/^\//, ""),
     };
   }
 
-  return { category: "unknown", label: "无法归因", extDir: "", shortPath: pathname.slice(0, 80) };
+  const tail = pathname.split("/").filter(Boolean).pop() || pathname;
+  return { category: "unknown", label: `未识别路径:${tail.slice(0, 36)}`, extDir: "", shortPath: pathname.slice(0, 80) };
 }
 
 function parseSourceFromStack(stack, skipPatterns = []) {
@@ -627,16 +636,33 @@ function createAlwaysOnMonitor() {
       return;
     }
     for (const sc of parsed.scripts) {
-      const key = sc.shortPath || sc.invoker || "(无法归因脚本)";
+      let key = sc.shortPath;
+      let label = sc.categoryLabel;
+      if (!key) {
+        const itype = String(sc.invokerType || "").toLowerCase();
+        const hint = String(sc.invoker || sc.fn || "").trim().slice(0, 40);
+        if (itype === "event-listener") {
+          key = `内联事件监听:${hint || "匿名"}`;
+        } else if (itype === "user-callback") {
+          key = `定时器/回调:${hint || "setTimeout/rAF"}`;
+        } else if (itype === "resolve-promise" || itype === "reject-promise") {
+          key = `异步微任务:${hint || "Promise"}`;
+        } else if (itype === "classic-script" || itype === "module-script") {
+          key = `内联/角色卡脚本:${hint || "inline"}`;
+        } else {
+          key = `动态/匿名脚本:${hint || itype || "无文件名"}`;
+        }
+        label = key;
+      }
       let item = state.scriptStats.get(key);
       if (!item) {
         if (state.scriptStats.size >= 160) continue;
         item = {
           key,
           category: sc.category,
-          label: sc.categoryLabel,
+          label,
           extDir: sc.extDir,
-          shortPath: sc.shortPath,
+          shortPath: sc.shortPath || key,
           count: 0,
           totalMs: 0,
           maxMs: 0,

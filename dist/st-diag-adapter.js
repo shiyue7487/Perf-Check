@@ -1,4 +1,4 @@
-// ---- Perf-Check × ST星馆 双向诊断通信适配器（STDIAG v1 · dev.51）----
+// ---- Perf-Check × ST星馆 双向诊断通信适配器（STDIAG v1 · dev.52）----
 // 设计原则：
 // 1. 仅在检测到 window.StDiagBridge.postMessage 时激活；普通浏览器独立使用零加载、零开销。
 // 2. 省电原则：绝不轮询星馆或拉起 DOM；收到 HOST_STATE { bridgeEnabled: false } 后按钮灰显并保持静默。

@@ -409,30 +409,33 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
 <!-- 03 全面扫描 -->
 <section class="panel" id="all">
  <div class="section-header">
-  <div class="section-title">一次把能查的项目全部跑一遍</div>
-  <span class="section-badge">默认深度全面查</span>
+  <div class="section-title">像杀毒一样，把能查的全部逐项扫一遍</div>
+  <span class="section-badge">7 步深度全端体检</span>
  </div>
- <p class="section-desc">按顺序真实采集手机、后台、跨端时间和网页现场；手机忙或发烫时会自动降档并说清楚原因，绝不用假数凑数。</p>
+ <p class="section-desc">按顺序真实执行手机硬件与后台快照、磁盘缓存实测、5 秒 6 项细帧采集、网页 DOM 膨胀/毛玻璃/存储/监听审计、全部扩展依赖体检、脚本与正则逐条扫描，以及 60 秒跨端对齐与细分归因。</p>
  <article class="mode-card">
   <div class="mode-top"><div class="mode-icon">⌕</div><div class="mode-copy">
-   <h3>一键全面排查</h3>
-   <p>串联全端快照、缓存大小实测、最近 60 秒卡顿对齐，以及网页大小与可疑插件排行。</p>
+   <h3>一键 7 步深度全面排查</h3>
+   <p>全程约 8～15 秒；每步独立出进度与结果，手机忙或发烫时自动降档并如实说明，随时可点「取消排查」。</p>
    <span class="tag" id="allScanTag">尚未运行</span>
   </div></div>
   <div class="test-list" style="margin-top:12px">
-   <div class="test-row"><span class="ico">1</span><div class="copy"><b>手机与后台实时快照</b><small id="allStep1Desc">等待开始</small></div><span class="state" id="allStep1State">待执行</span></div>
-   <div class="test-row"><span class="ico">2</span><div class="copy"><b>手机缓存空间实测</b><small id="allStep2Desc">等待开始</small></div><span class="state" id="allStep2State">待执行</span></div>
-   <div class="test-row"><span class="ico">3</span><div class="copy"><b>最近 60 秒跨端对齐</b><small id="allStep3Desc">等待开始</small></div><span class="state" id="allStep3State">待执行</span></div>
-   <div class="test-row"><span class="ico">4</span><div class="copy"><b>网页大小与可疑插件</b><small id="allStep4Desc">等待开始</small></div><span class="state" id="allStep4State">待执行</span></div>
+   <div class="test-row"><span class="ico">1</span><div class="copy"><b>手机硬件与本地后台快照</b><small id="allStep1Desc">等待开始</small></div><span class="state" id="allStep1State">待执行</span></div>
+   <div class="test-row"><span class="ico">2</span><div class="copy"><b>手机磁盘缓存逐目录实测</b><small id="allStep2Desc">等待开始</small></div><span class="state" id="allStep2State">待执行</span></div>
+   <div class="test-row"><span class="ico">3</span><div class="copy"><b>手机 6 项细帧 5 秒实时采集</b><small id="allStep3Desc">等待开始</small></div><span class="state" id="allStep3State">待执行</span></div>
+   <div class="test-row"><span class="ico">4</span><div class="copy"><b>网页 DOM 膨胀 / 毛玻璃 / 存储 / 监听体检</b><small id="allStep4Desc">等待开始</small></div><span class="state" id="allStep4State">待执行</span></div>
+   <div class="test-row"><span class="ico">5</span><div class="copy"><b>全部扩展逐个清单、顺序与依赖体检</b><small id="allStep5Desc">等待开始</small></div><span class="state" id="allStep5State">待执行</span></div>
+   <div class="test-row"><span class="ico">6</span><div class="copy"><b>脚本与正则逐条静态风险扫描</b><small id="allStep6Desc">等待开始</small></div><span class="state" id="allStep6State">待执行</span></div>
+   <div class="test-row"><span class="ico">7</span><div class="copy"><b>60 秒跨端对齐与细分归因排行</b><small id="allStep7Desc">等待开始</small></div><span class="state" id="allStep7State">待执行</span></div>
   </div>
   <div id="allScanVerdictHost"></div>
   <div class="action-row">
-   <button class="action" id="btnStartAllScan">开始全面排查</button>
+   <button class="action" id="btnStartAllScan">开始 7 步深度排查</button>
    <button class="action secondary" id="btnCancelAllScan" disabled>取消排查</button>
   </div>
   <button class="action secondary" id="btnViewLastScan" hidden style="margin-top:8px">查看本次完整报告</button>
  </article>
- <div class="info">云酒馆没有本地后台进程，第 1/3 步里后台项会老实显示未连接；排查结果会自动保存在本机，刷新页面不丢失。</div>
+ <div class="info">云酒馆没有本地后台进程，第 1/7 步里后台项会老实显示未连接；第 3 步采帧期间可轻滑一下页面以抓取真实掉帧。排查结果自动保存在本机，刷新不丢。</div>
 </section>
 
 <!-- 04 生成报告 -->
@@ -729,10 +732,47 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
     const msgCount = Number(ctx?.messageCount || 0);
     if (domCount > 8000 || msgCount > 200) {
       bump("warn");
+      const topC = ctx?.topContainers?.[0] ? `，最大容器 ${ctx.topContainers[0].label}(${ctx.topContainers[0].count})` : "";
       items.push({
         cls: "suspect",
         badge: "高度疑似",
-        text: `当前页面内容较长（${domCount > 0 ? `${domCount} 个页面元素` : ""}${domCount > 0 && msgCount > 0 ? "，" : ""}${msgCount > 0 ? `${msgCount} 条聊天楼层` : ""}），容易拖慢滚动和重绘`,
+        text: `当前页面内容较长（${domCount > 0 ? `${domCount} 个页面元素` : ""}${domCount > 0 && msgCount > 0 ? "，" : ""}${msgCount > 0 ? `${msgCount} 条聊天楼层` : ""}${topC}），容易拖慢滚动和重绘`,
+      });
+    }
+
+    if (ctx?.pureLayoutLoaf && (ctx.pureLayoutLoaf.count >= 5 || ctx.pureLayoutLoaf.totalMs >= 500)) {
+      bump("warn");
+      items.push({
+        cls: "suspect",
+        badge: "渲染重排",
+        text: `纯浏览器布局/绘制长帧 ${ctx.pureLayoutLoaf.count} 次（累计 ${ctx.pureLayoutLoaf.totalMs}ms，无对应 JS 文件，通常由 DOM 膨胀、毛玻璃或复杂 CSS 动画引起）`,
+      });
+    }
+
+    if (ctx?.staticScan && (ctx.staticScan.highRiskCount > 0 || ctx.staticScan.confirmedBothCount > 0 || ctx.staticScan.riskyRegexCount > 0)) {
+      bump(ctx.staticScan.confirmedBothCount > 0 ? "bad" : "warn");
+      items.push({
+        cls: ctx.staticScan.confirmedBothCount > 0 ? "confirmed" : "suspect",
+        badge: ctx.staticScan.confirmedBothCount > 0 ? "双重实锤" : "静态高危",
+        text: `脚本/正则扫描发现：高风险脚本 ${ctx.staticScan.highRiskCount || 0} 个 · 运行态双实锤 ${ctx.staticScan.confirmedBothCount || 0} 个 · 高危正则 ${ctx.staticScan.riskyRegexCount || 0} 条`,
+      });
+    }
+
+    if (ctx?.extIssuesCount > 0) {
+      bump(ctx.extErrorCount > 0 ? "bad" : "warn");
+      items.push({
+        cls: ctx.extErrorCount > 0 ? "confirmed" : "suspect",
+        badge: ctx.extErrorCount > 0 ? "依赖异常" : "顺序提示",
+        text: `扩展清单与依赖体检发现 ${ctx.extIssuesCount} 项问题${ctx.extErrorCount > 0 ? `（含 ${ctx.extErrorCount} 项错误）` : ""}`,
+      });
+    }
+
+    if (ctx?.frameResult && (ctx.frameResult.jank100Count > 0 || ctx.frameResult.jank33Count >= 5)) {
+      bump(ctx.frameResult.jank100Count > 0 ? "bad" : "warn");
+      items.push({
+        cls: "confirmed",
+        badge: "真机掉帧",
+        text: `5 秒实测掉帧：严重(≥100ms) ${ctx.frameResult.jank100Count || 0} 次 · 轻微(≥33ms) ${ctx.frameResult.jank33Count || 0} 次 · 最慢一帧 ${ctx.frameResult.worstFrameMs || 0}ms`,
       });
     }
 
@@ -1519,10 +1559,10 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
     el("btnStartAllScan").disabled = true;
     el("btnCancelAllScan").disabled = false;
     el("btnViewLastScan").hidden = true;
-    el("allScanTag").textContent = "正在执行全面排查…";
+    el("allScanTag").textContent = "正在执行 7 步深度全面排查…";
     el("allScanTag").className = "tag warn";
     renderVerdictInto("allScanVerdictHost", null);
-    [1, 2, 3, 4].forEach((i) => setAllStep(i, "等待", "排队中…"));
+    [1, 2, 3, 4, 5, 6, 7].forEach((i) => setAllStep(i, "等待", "排队中…"));
     renderAllStatus();
 
     const ad = getAdapter();
@@ -1532,8 +1572,13 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
     const degradedNotes = [];
     let latestSnap = pageState.lastSnapshot;
     let suspectsInfo = null;
+    let webAudit = null;
+    let extAudit = null;
+    let staticRes = null;
+    let frameResult = null;
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-    // 1) 手机与后台快照
+    // 1) 手机硬件与本地后台快照
     setAllStep(1, "采集中", "正在读取手机内存、温控与本地酒馆状态…", "warn");
     if (isBridgeConnected() && ad?.requestFullBackendSnapshot) {
       try {
@@ -1541,86 +1586,227 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
         latestSnap = snap;
         pageState.lastSnapshot = snap;
         setAllStep(1, "完成", `星馆内存 ${fmtVal(snap.androidRuntime?.appPss?.totalPssMb, "MB")} · 后台 ${snap.nodeStatus?.nodeProbe?.text || "未连接"}`, "good");
-        sections.push(`[1] 手机与后台实时快照\n${formatAndroidDetail(snap.androidRuntime)}\n\n${formatNodeStatusText(snap.nodeStatus)}`);
+        sections.push(`[1] 手机硬件与本地后台快照\n${formatAndroidDetail(snap.androidRuntime)}\n\n${formatNodeStatusText(snap.nodeStatus)}`);
       } catch (err) {
         setAllStep(1, "失败", errText(err), "bad");
-        sections.push(`[1] 手机与后台实时快照：失败 — ${errText(err)}`);
+        sections.push(`[1] 手机硬件与本地后台快照：失败 — ${errText(err)}`);
       }
     } else {
       setAllStep(1, "未连接", "未开启星馆 App 联动");
-      sections.push("[1] 手机与后台实时快照：未连上星馆 App");
+      sections.push("[1] 手机硬件与本地后台快照：未连上星馆 App");
     }
 
-    // 2) 缓存空间实测
+    // 2) 手机磁盘缓存逐目录实测
     if (!pageState.cancelScanFlag) {
-      setAllStep(2, "测量中", "正在后台统计缓存文件大小…", "warn");
+      setAllStep(2, "测量中", "正在后台统计缓存文件数与大小…", "warn");
       if (isBridgeConnected() && ad?.requestDiskCacheScan) {
         try {
           const dc = await ad.requestDiskCacheScan();
-          setAllStep(2, "完成", `星馆 ${fmtBytes(dc.appCacheBytes)} · 网页 ${fmtBytes(dc.webViewTotalBytes)}`, "good");
-          sections.push(`[2] 手机缓存空间实测\n星馆自身缓存: ${fmtBytes(dc.appCacheBytes)} (${dc.appCacheFiles} 文件)\n网页浏览器缓存: ${fmtBytes(dc.webViewTotalBytes)} (${dc.webViewTotalFiles} 文件)`);
+          setAllStep(2, "完成", `星馆 ${fmtBytes(dc.appCacheBytes)}（${dc.appCacheFiles ?? 0}） · 网页 ${fmtBytes(dc.webViewTotalBytes)}（${dc.webViewTotalFiles ?? 0}）`, "good");
+          sections.push(`[2] 手机磁盘缓存逐目录实测\n星馆自身缓存: ${fmtBytes(dc.appCacheBytes)} (${dc.appCacheFiles ?? 0} 文件)\n网页浏览器缓存: ${fmtBytes(dc.webViewTotalBytes)} (${dc.webViewTotalFiles ?? 0} 文件)\n耗时: ${dc.scanDurationMs ?? 0}ms${dc.scanTruncated ? "（已达上限安全截断）" : ""}`);
         } catch (err) {
           const lb = err.degraded ? "已降级" : "未完成";
           if (err.degraded) degradedNotes.push(errText(err));
           setAllStep(2, lb, errText(err), "warn");
-          sections.push(`[2] 手机缓存空间实测：${lb} — ${errText(err)}`);
+          sections.push(`[2] 手机磁盘缓存逐目录实测：${lb} — ${errText(err)}`);
         }
       } else {
         setAllStep(2, "未连接", "未开启星馆 App 联动");
-        sections.push("[2] 手机缓存空间实测：未连上星馆 App");
+        sections.push("[2] 手机磁盘缓存逐目录实测：未连上星馆 App");
       }
     } else setAllStep(2, "已取消", "已由用户取消");
 
-    // 3) 最近 60 秒跨端对齐
+    // 3) 手机 6 项细帧 5 秒实时采集
     if (!pageState.cancelScanFlag) {
-      setAllStep(3, "分析中", "对齐最近 60 秒各端记录并去重…", "warn");
+      if (isBridgeConnected() && ad?.requestFrameBreakdown) {
+        setAllStep(3, "采帧中", "已启动 5 秒实测，请轻滑一下页面…", "warn");
+        let started = false;
+        try {
+          await ad.requestFrameBreakdown("start");
+          started = true;
+          for (let sec = 1; sec <= 5; sec++) {
+            if (pageState.cancelScanFlag) break;
+            await sleep(1000);
+            if (pageState.cancelScanFlag) break;
+            try {
+              const mid = await ad.requestFrameBreakdown("snapshot");
+              setAllStep(3, `${sec}/5s`, `已采 ${mid.p95SampleCount ?? mid.totalFrames ?? 0} 帧 · 掉帧(≥33ms) ${mid.jank33Count ?? 0} 次`, "warn");
+            } catch (_) {
+              setAllStep(3, `${sec}/5s`, "实时采帧中…", "warn");
+            }
+          }
+          const fin = await ad.requestFrameBreakdown("stop");
+          frameResult = fin;
+          if (pageState.cancelScanFlag) {
+            setAllStep(3, "已取消", `已安全停采（已收 ${fin.p95SampleCount ?? fin.totalFrames ?? 0} 帧）`);
+            sections.push(`[3] 手机 6 项细帧 5 秒实时采集：已取消\n${formatFrameResult(fin, false)}`);
+          } else {
+            const cls = fin.jank100Count > 0 ? "bad" : (fin.jank33Count >= 5 ? "warn" : "good");
+            setAllStep(3, fin.degraded ? "已降级" : "完成", `共 ${fin.p95SampleCount ?? fin.totalFrames ?? 0} 帧 · 轻掉 ${fin.jank33Count ?? 0} · 重掉 ${fin.jank100Count ?? 0} · 最慢 ${fin.worstFrameMs ?? 0}ms`, cls);
+            sections.push(`[3] 手机 6 项细帧 5 秒实时采集\n${formatFrameResult(fin, false)}`);
+          }
+        } catch (err) {
+          if (started) {
+            try { await ad.requestFrameBreakdown("stop"); } catch (_) {}
+          }
+          const lb = err.degraded ? "已降级" : "未完成";
+          if (err.degraded) degradedNotes.push(errText(err));
+          setAllStep(3, lb, errText(err), "warn");
+          sections.push(`[3] 手机 6 项细帧 5 秒实时采集：${lb} — ${errText(err)}`);
+        }
+      } else {
+        setAllStep(3, "未连接", "未开启星馆 App 联动");
+        sections.push("[3] 手机 6 项细帧 5 秒实时采集：未连上星馆 App");
+      }
+    } else setAllStep(3, "已取消", "已由用户取消");
+
+    // 4) 网页 DOM 膨胀 / 毛玻璃 / 存储 / EventBus 监听深度体检
+    if (!pageState.cancelScanFlag) {
+      setAllStep(4, "扫描中", "正在排查 DOM 重容器、毛玻璃、存储大户与监听总数…", "warn");
+      if (ctrl?.collectDeepWebAudit) {
+        try {
+          webAudit = await ctrl.collectDeepWebAudit();
+          const topC = (webAudit.topContainers || []).map((c) => `  · ${c.label}: ${c.count} 节点`).join("\n");
+          const blurTxt = `${webAudit.blurCount} 个${webAudit.blurTruncated ? `（扫描前 ${webAudit.blurScanned} 节点）` : ""}`;
+          const imgTxt = webAudit.largeImages?.length
+            ? webAudit.largeImages.map((im) => `  · ${im.w}x${im.h} ${im.url}`).join("\n")
+            : "  无超大图片（≥225 万像素）";
+          const stObj = webAudit.storage;
+          const stTxt = stObj
+            ? `配额 ${stObj.usageMB ?? "?"}/${stObj.quotaMB ?? "?"} MB · localStorage ${stObj.localStorageKeys} 键 / ${stObj.localStorageKB} KB${stObj.topKeys?.length ? `\n  最大键：${stObj.topKeys.map((k) => `${k.key}(${k.kb}KB)`).join("、")}` : ""}`
+            : "暂不可用";
+          const evObj = webAudit.eventAudit;
+          const evTxt = evObj?.available
+            ? `共 ${evObj.totalListeners} 个监听器（分布于 ${evObj.totalEvents} 类事件）${evObj.topEvents?.length ? `\n  最密集：${evObj.topEvents.map((e) => `${e.eventName}(${e.listenerCount}${e.topExt ? `·${e.topExt}` : ""})`).join("、")}` : ""}`
+            : "未读取到 EventBus";
+          const netObj = webAudit.network;
+          const netTxt = `总请求 ${netObj.total} · 慢请求(≥300ms) ${netObj.slowCount} · 重复资源 ${netObj.dupUrlCount}${netObj.topSlow?.length ? `\n  最慢：${netObj.topSlow.map((r) => `${r.name}(${r.dur}ms)`).join("、")}` : ""}`;
+          const heavyLabel = webAudit.topContainers?.[0] ? `${webAudit.topContainers[0].label}(${webAudit.topContainers[0].count})` : "无";
+          setAllStep(4, webAudit.domCount > 8000 ? "偏重" : "完成", `元素 ${webAudit.domCount} · 最大容器 ${heavyLabel} · 监听 ${evObj?.totalListeners ?? 0} 个`, webAudit.domCount > 8000 ? "warn" : "good");
+          sections.push(`[4] 网页 DOM / 毛玻璃 / 存储 / 监听深度体检\n页面元素：${webAudit.domCount} · 聊天楼层：${webAudit.chatFloors}（聊天区 ${webAudit.chatNodes} 节点）· 样式表：${webAudit.stylesheets} · 毛玻璃：${blurTxt} · 图片：${webAudit.imgCount}\nDOM 节点 Top 6 最重容器：\n${topC || "  无"}\n超大图片：\n${imgTxt}\n浏览器存储：\n  ${stTxt}\n酒馆事件监听：\n  ${evTxt}\n网络资源：\n  ${netTxt}`);
+        } catch (err) {
+          setAllStep(4, "失败", errText(err), "bad");
+          sections.push(`[4] 网页 DOM / 毛玻璃 / 存储 / 监听深度体检：失败 — ${errText(err)}`);
+        }
+      } else {
+        setAllStep(4, "未连接", "未检测到 Perf-Check 插件");
+        sections.push("[4] 网页 DOM / 毛玻璃 / 存储 / 监听深度体检：未检测到 Perf-Check 插件");
+      }
+    } else setAllStep(4, "已取消", "已由用户取消");
+
+    // 5) 全部扩展逐个清单、顺序与依赖体检
+    if (!pageState.cancelScanFlag) {
+      setAllStep(5, "体检中", "正在逐个核查扩展清单、加载顺序与依赖关系…", "warn");
+      if (ctrl?.getExtensionOrder) {
+        try {
+          extAudit = await ctrl.getExtensionOrder(true);
+          const issues = Array.isArray(extAudit.issues) ? extAudit.issues : [];
+          const errCnt = issues.filter((i) => i.level === "error").length;
+          setAllStep(5, issues.length ? `${issues.length} 个问题` : "正常", `已启用 ${extAudit.enabledCount}/${extAudit.total} 个扩展${issues.length ? ` · 含 ${errCnt} 项错误` : " · 依赖顺序正常"}`, errCnt > 0 ? "bad" : (issues.length ? "warn" : "good"));
+          const issueLines = issues.length
+            ? issues.slice(0, 15).map((i) => `  · [${i.level}] ${i.message}`).join("\n")
+            : "  未发现缺失依赖、顺序冲突或循环依赖";
+          sections.push(`[5] 全部扩展逐个清单、顺序与依赖体检\n已启用 ${extAudit.enabledCount} / 总计 ${extAudit.total} 个扩展 · 问题 ${issues.length} 项（错误 ${errCnt} 项）\n${issueLines}`);
+        } catch (err) {
+          setAllStep(5, "失败", errText(err), "bad");
+          sections.push(`[5] 全部扩展逐个清单、顺序与依赖体检：失败 — ${errText(err)}`);
+        }
+      } else {
+        setAllStep(5, "未连接", "未检测到 Perf-Check 扩展检查接口");
+        sections.push("[5] 全部扩展逐个清单、顺序与依赖体检：未连接");
+      }
+    } else setAllStep(5, "已取消", "已由用户取消");
+
+    // 6) 脚本与正则逐条静态风险扫描（Promise 封装，带 25s 超时兜底）
+    if (!pageState.cancelScanFlag) {
+      setAllStep(6, "扫描中", "正在逐行扫描酒馆助手脚本与自定义正则…", "warn");
+      if (ctrl?.runStaticScan) {
+        staticRes = await new Promise((resolve) => {
+          let settled = false;
+          const finish = (val) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(tm);
+            resolve(val);
+          };
+          const tm = setTimeout(() => finish({ timeout: true }), 25000);
+          const ret = ctrl.runStaticScan({ onCompleted: (r) => finish(r || {}) });
+          if (ret && ret.ok === false) finish({ skipped: true, message: ret.message || "扫描忙" });
+        });
+        if (staticRes?.timeout) {
+          setAllStep(6, "超时", "脚本较多扫描超过 25 秒，后台仍将继续生成专项报告", "warn");
+          sections.push("[6] 脚本与正则逐条静态风险扫描：超时（超过 25 秒，完成后请到「04 生成报告」查看静态扫描报告）");
+        } else if (staticRes?.skipped || staticRes?.aborted) {
+          setAllStep(6, "跳过", staticRes.message || staticRes.error || "未能完成扫描", "warn");
+          sections.push(`[6] 脚本与正则逐条静态风险扫描：未完成 — ${staticRes.message || staticRes.error || "未知"}`);
+        } else {
+          const hr = staticRes.highRiskCount || 0;
+          const cb = staticRes.confirmedBothCount || 0;
+          const rr = staticRes.riskyRegexCount || 0;
+          const cls = cb > 0 ? "bad" : ((hr > 0 || rr > 0) ? "warn" : "good");
+          setAllStep(6, (cb > 0 || hr > 0 || rr > 0) ? "发现风险" : "完成", `${staticRes.totalScripts ?? 0} 脚本 · 高危 ${hr} · 双实锤 ${cb} · 风险正则 ${rr}`, cls);
+          sections.push(`[6] 脚本与正则逐条静态风险扫描\n扫描脚本 ${staticRes.totalScripts ?? 0} 个（启用 ${staticRes.enabledScripts ?? 0} 个）\n运行中高风险脚本：${hr} · 运行态双重实锤：${cb} · 高危启用正则：${rr}\n摘要：${staticRes.summary || "完整明细与行号已存入「04 生成报告 → 静态风险扫描」"}`);
+        }
+      } else {
+        setAllStep(6, "未连接", "未检测到 Perf-Check 扫描接口");
+        sections.push("[6] 脚本与正则逐条静态风险扫描：未连接");
+      }
+    } else setAllStep(6, "已取消", "已由用户取消");
+
+    // 7) 60 秒跨端对齐与细分归因排行
+    if (!pageState.cancelScanFlag) {
+      setAllStep(7, "对齐中", "正在合并 60 秒跨端事件并细分卡顿来源…", "warn");
+      const parts = [];
       if (isBridgeConnected() && ad?.requestCrossLayerTimeline) {
         try {
           const tl = await ad.requestCrossLayerTimeline(Date.now() - 60000);
           const lb = tl.degraded ? "已降级" : "完成";
           if (tl.degraded) degradedNotes.push(`跨端对齐因手机较忙降为「${tierLabel(tl.effectiveTier)}」（${tl.degradeReason || "负载保护"}）`);
-          setAllStep(3, lb, `共 ${tl.events?.length ?? 0} 条记录 · 已去重 ${tl.deduplicatedEventCount ?? 0} 条`, tl.degraded ? "warn" : "good");
           const obs = (tl.observations || []).map((x) => `· ${x}`).join("\n");
           const evf = (tl.evidenceFindings || []).map((f) => `· [${f.evidenceLevel}] ${f.layer} · ${f.target} — ${f.summary}`).join("\n");
-          sections.push(`[3] 最近 60 秒跨端对齐（${lb}）\n${tl.correlationWarning ? `提示：${tl.correlationWarning}\n` : ""}观察到的现象：\n${obs || "暂无异常现象"}\n保守判断：\n${evf || "暂无可归因线索"}`);
+          parts.push(`跨端时间线（${lb}，${tl.events?.length ?? 0} 条 · 去重 ${tl.deduplicatedEventCount ?? 0} 条）\n${tl.correlationWarning ? `提示：${tl.correlationWarning}\n` : ""}观察：\n${obs || "暂无异常现象"}\n保守判断：\n${evf || "暂无可归因线索"}`);
         } catch (err) {
           if (err.degraded) degradedNotes.push(errText(err));
-          setAllStep(3, err.degraded ? "已降级" : "失败", errText(err), "warn");
-          sections.push(`[3] 最近 60 秒跨端对齐：${errText(err)}`);
+          parts.push(`跨端时间线：${errText(err)}`);
         }
       } else {
-        setAllStep(3, "未连接", "未开启星馆 App 联动");
-        sections.push("[3] 最近 60 秒跨端对齐：未连上星馆 App");
+        parts.push("跨端时间线：未连上星馆 App");
       }
-    } else setAllStep(3, "已取消", "已由用户取消");
 
-    // 4) 网页大小与可疑插件
-    if (!pageState.cancelScanFlag) {
       if (ctrl?.getDailySuspects) {
-        suspectsInfo = ctrl.getDailySuspects(5);
-        const topName = suspectsInfo.suspects?.[0]?.name;
-        const desc = `页面元素 ${suspectsInfo.domCount} · 聊天楼层 ${suspectsInfo.messageCount}${topName ? ` · 首位线索：${topName}` : " · 暂未抓到慢插件"}`;
-        setAllStep(4, "完成", desc, "good");
+        suspectsInfo = ctrl.getDailySuspects(8);
         const listText = (suspectsInfo.suspects || []).map((s, i) => `  ${i + 1}. ${s.name}（累计 ${s.totalMs}ms / 最慢 ${s.maxMs}ms / ${s.count} 次）`).join("\n");
-        sections.push(`[4] 网页大小与可疑插件\n${desc}\n前几名嫌疑：\n${listText || "暂无"}`);
+        const pl = suspectsInfo.pureLayoutLoaf || { count: 0, totalMs: 0 };
+        const plLine = `纯浏览器重排/绘制（无 JS 文件）：${pl.count} 次 / 累计 ${pl.totalMs}ms`;
+        parts.push(`细分卡顿来源排行：\n${listText || "  暂无"}\n${plLine}`);
+        const topName = suspectsInfo.suspects?.[0]?.name;
+        setAllStep(7, "完成", `${topName ? `首位：${topName}` : "暂无慢脚本"} · 纯重排 ${pl.count} 次`, topName ? "warn" : "good");
       } else {
-        setAllStep(4, "未连接", "未检测到网页插件 Perf-Check");
-        sections.push("[4] 网页大小与可疑插件：未检测到 Perf-Check 插件");
+        setAllStep(7, "未连接", "未检测到 Perf-Check 插件");
+        parts.push("细分卡顿来源排行：未检测到 Perf-Check 插件");
       }
-    } else setAllStep(4, "已取消", "已由用户取消");
+      sections.push(`[7] 60 秒跨端对齐与细分归因排行\n${parts.join("\n\n")}`);
+    } else setAllStep(7, "已取消", "已由用户取消");
 
+    const extIssues = Array.isArray(extAudit?.issues) ? extAudit.issues : [];
     const verdictCtx = {
-      title: pageState.cancelScanFlag ? "排查已取消（已完成部分结论）" : (degradedNotes.length ? "排查结论（已自动降级部分项目）" : "本次排查结论"),
+      title: pageState.cancelScanFlag ? "7 步排查已取消（已保留完成部分）" : (degradedNotes.length ? "7 步排查结论（部分已自动降级）" : "7 步深度排查结论"),
       suspects: suspectsInfo?.suspects || [],
-      domCount: suspectsInfo?.domCount || 0,
-      messageCount: suspectsInfo?.messageCount || 0,
+      domCount: webAudit?.domCount || suspectsInfo?.domCount || 0,
+      messageCount: webAudit?.chatFloors || suspectsInfo?.messageCount || 0,
+      topContainers: webAudit?.topContainers || [],
+      pureLayoutLoaf: suspectsInfo?.pureLayoutLoaf || null,
+      staticScan: (staticRes && !staticRes.timeout && !staticRes.skipped && !staticRes.aborted) ? staticRes : null,
+      extIssuesCount: extIssues.length,
+      extErrorCount: extIssues.filter((i) => i.level === "error").length,
+      frameResult,
       androidRuntime: latestSnap?.androidRuntime || null,
       nodeStatus: latestSnap?.nodeStatus || null,
       note: degradedNotes.length ? degradedNotes.join("；") : "",
     };
 
     const finalText = [
-      `=== ST星馆 全面排查报告 ===`,
+      `=== ST星馆 7 步深度全面排查报告 ===`,
       `时间：${startedAt}`,
       `状态：${pageState.cancelScanFlag ? "已取消（保留已完成部分）" : (degradedNotes.length ? "已完成（部分降级）" : "已完成")}`,
       degradedNotes.length ? `降级说明：\n${degradedNotes.map((d) => `· ${d}`).join("\n")}` : "",
@@ -1632,9 +1818,11 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
       reportId: `scan-${Date.now()}`,
       group: "special",
       type: "全面排查",
-      title: pageState.cancelScanFlag ? "全面排查（已取消）" : (degradedNotes.length ? "全面排查（有降级）" : "全面排查"),
+      title: pageState.cancelScanFlag ? "7步全面排查（已取消）" : (degradedNotes.length ? "7步全面排查（有降级）" : "7步深度全面排查"),
       createdAt: startedAt,
-      summary: degradedNotes.length ? degradedNotes[0] : (suspectsInfo?.suspects?.[0] ? `首位线索：${suspectsInfo.suspects[0].name}` : "已完成所有可用端实测排查"),
+      summary: degradedNotes.length
+        ? degradedNotes[0]
+        : (suspectsInfo?.suspects?.[0] ? `首位：${suspectsInfo.suspects[0].name} · DOM ${verdictCtx.domCount}` : `已完成 7 步深度全端体检`),
       verdictCtx,
       fullText: finalText,
     };
@@ -1645,7 +1833,7 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
 
     renderVerdictInto("allScanVerdictHost", verdictCtx);
     el("btnViewLastScan").hidden = false;
-    el("allScanTag").textContent = pageState.cancelScanFlag ? "已取消（已存部分结果）" : (degradedNotes.length ? "已完成（部分降级）" : "已完成并保存");
+    el("allScanTag").textContent = pageState.cancelScanFlag ? "已取消（已存部分结果）" : (degradedNotes.length ? "已完成（部分降级）" : "7 步已完成并保存");
     el("allScanTag").className = `tag ${pageState.cancelScanFlag || degradedNotes.length ? "warn" : "good"}`;
     pageState.scanningAll = false;
     el("btnStartAllScan").disabled = false;

@@ -1577,6 +1577,7 @@
     function friendlySourceForUser(pathOrDir, fallbackLabel = "") {
       const raw = String(pathOrDir || "").trim();
       if (!raw) return fallbackLabel || "未知来源（浏览器未提供）";
+      if (/^(?:内联事件监听|定时器\/回调|异步微任务|内联\/角色卡脚本|动态\/匿名脚本|未识别路径):/.test(raw)) return raw;
       if (raw.includes("TH-script--")) {
         const m = raw.match(/TH-script--(.+?)--[^/\s:)]+/);
         if (m) return `「酒馆助手」→ 脚本「${m[1]}」`;
@@ -3774,6 +3775,11 @@
         state.staticCheckpointId = rec?.persisted ? null : state.staticCheckpointId;
         console.warn("[性能检测] 静态扫描未完成。", error);
         toast(rec?.persisted ? "扫描未完成，已保存中途快照" : "扫描未完成，记录未能保存，请检查浏览器存储空间");
+        const staticCb = state.remoteStaticCb;
+        state.remoteStaticCb = null;
+        if (staticCb) {
+          try { staticCb({ error: String(error?.message || error).slice(0, 200), aborted: true }); } catch { /* 隔离回调异常 */ }
+        }
       } finally {
         window.clearInterval(state.staticCheckpointTimer);
         state.staticCheckpointTimer = 0;
@@ -5800,7 +5806,7 @@
       const packet = {
         manifest: {
           tool: "Perf-Check (SillyTavern Deep Trace Profiler)",
-          version: globalThis.__perfCheckVersion || "1.0.0-dev.51",
+          version: globalThis.__perfCheckVersion || "1.0.0-dev.52",
           exportedAt: new Date().toISOString(),
           reportType: rec?.type || "检测报告",
         },
@@ -5953,7 +5959,7 @@
 
       files["overview.json"] = {
         tool: "Perf-Check",
-        version: globalThis.__perfCheckVersion || "1.0.0-dev.51",
+        version: globalThis.__perfCheckVersion || "1.0.0-dev.52",
         exportedAt: new Date().toISOString(),
         environment: {
           browser: getBrowser(),
@@ -6574,14 +6580,14 @@
 
     // 最小受控编程式门面：供 ST星馆独立通信适配器调用，不改变独立运行行为
     globalThis.__perfCheckController = {
-      getVersion: () => globalThis.__perfCheckVersion || "1.0.0-dev.51",
+      getVersion: () => globalThis.__perfCheckVersion || "1.0.0-dev.52",
       isMounted: () => true,
       openPanel: () => openPanel(),
       getStatus() {
         const mon = getMonitor();
         const monSummary = mon?.getSummary?.() || null;
         return {
-          pluginVersion: globalThis.__perfCheckVersion || "1.0.0-dev.51",
+          pluginVersion: globalThis.__perfCheckVersion || "1.0.0-dev.52",
           mounted: true,
           traceState: state.finalizing ? "stopping" : (state.running ? "running" : "idle"),
           cardState: state.card.active ? "active" : (state.card.armed ? "armed" : "idle"),
@@ -6821,6 +6827,137 @@
           suspects,
           domCount: document.getElementsByTagName("*").length,
           messageCount: document.querySelectorAll("#chat .mes").length,
+          pureLayoutLoaf: {
+            count: sum?.unattributedLoafCount || 0,
+            totalMs: Math.round(sum?.unattributedLoafMs || 0),
+          },
+        };
+      },
+      async collectDeepWebAudit() {
+        const allEls = document.getElementsByTagName("*");
+        const domCount = allEls.length;
+        const chatEl = document.getElementById("chat");
+        const chatFloors = chatEl ? chatEl.getElementsByClassName("mes").length : 0;
+        const chatNodes = chatEl ? chatEl.getElementsByTagName("*").length : 0;
+        const stylesheets = document.getElementsByTagName("style").length + document.querySelectorAll('link[rel="stylesheet"]').length;
+
+        // 大图片定位（>= 225 万像素，最多 8 张）
+        const imgs = document.getElementsByTagName("img");
+        const largeImages = [];
+        for (let i = 0; i < imgs.length; i++) {
+          const im = imgs[i];
+          const nw = im.naturalWidth || 0;
+          const nh = im.naturalHeight || 0;
+          if (nw * nh >= 2250000 && largeImages.length < 8) {
+            const rawSrc = String(im.currentSrc || im.src || "").split("#")[0].split("?")[0];
+            largeImages.push({ w: nw, h: nh, url: rawSrc.slice(-80) });
+          }
+        }
+
+        // 毛玻璃节点扫描（上限 1,200 节点，防卡顿）
+        let blurCount = 0;
+        const maxScan = 1200;
+        const blurScanned = Math.min(domCount, maxScan);
+        const blurTruncated = domCount > maxScan;
+        if (typeof getComputedStyle === "function") {
+          for (let i = 0; i < blurScanned; i++) {
+            try {
+              const cs = getComputedStyle(allEls[i]);
+              const bf = cs?.backdropFilter || cs?.webkitBackdropFilter || "";
+              if (bf && bf !== "none") blurCount += 1;
+            } catch { /* 忽略单节点读取失败 */ }
+          }
+        }
+
+        // DOM 膨胀容器定位：统计 body 直接子元素及关键酒馆容器，找出 Top 6 最重子树
+        const seenNodes = new Set();
+        const containerRows = [];
+        const addContainer = (node, customLabel = "") => {
+          if (!node || seenNodes.has(node) || node.id === "perf-check-root" || node.id === "perf-check-v2-overlay") return;
+          seenNodes.add(node);
+          const count = node.getElementsByTagName ? node.getElementsByTagName("*").length : 0;
+          if (count < 20) return;
+          const idPart = node.id ? `#${node.id}` : "";
+          const clsFirst = typeof node.className === "string" && node.className.trim()
+            ? `.${node.className.trim().split(/\s+/)[0]}`
+            : "";
+          const tag = String(node.tagName || "div").toLowerCase();
+          const label = customLabel || `${idPart || (tag + clsFirst)}`;
+          containerRows.push({ label, count });
+        };
+        if (document.body?.children) {
+          for (const ch of document.body.children) addContainer(ch);
+        }
+        ["#sheld", "#chat", "#top-settings-holder", "#extensions_settings", "#extensions_settings2", "#qr--bar", "#right-nav-panel", "#left-nav-panel"].forEach((sel) => {
+          addContainer(document.querySelector(sel), sel);
+        });
+        const topContainers = containerRows.sort((a, b) => b.count - a.count).slice(0, 6);
+
+        // 存储与 localStorage 大户
+        let storage = null;
+        try {
+          const sd = await collectStorageDiagnostics();
+          storage = {
+            usageMB: sd?.usageMB ?? null,
+            quotaMB: sd?.quotaMB ?? null,
+            localStorageKeys: sd?.localStorageKeys ?? 0,
+            localStorageKB: sd?.localStorageKB ?? 0,
+            topKeys: Array.isArray(sd?.localStorageTopKeys) ? sd.localStorageTopKeys.slice(0, 5) : [],
+          };
+        } catch { storage = null; }
+
+        // EventBus 监听分布
+        let eventAudit = { available: false, totalListeners: 0, totalEvents: 0, topEvents: [] };
+        try {
+          const ea = collectEventListenerAudit();
+          eventAudit = {
+            available: Boolean(ea?.available),
+            totalListeners: ea?.totalListeners || 0,
+            totalEvents: ea?.totalEvents || 0,
+            topEvents: (ea?.events || []).slice(0, 5).map((ev) => ({
+              eventName: ev.eventName,
+              listenerCount: ev.listenerCount,
+              topExt: ev.distribution?.[0] ? `${ev.distribution[0].name}(${ev.distribution[0].count})` : "",
+            })),
+          };
+        } catch { /* 忽略 */ }
+
+        // 慢 / 重复网络资源
+        const network = { total: 0, slowCount: 0, dupUrlCount: 0, topSlow: [], topDup: [] };
+        try {
+          const entries = performance.getEntriesByType("resource") || [];
+          network.total = entries.length;
+          const urlMap = new Map();
+          const slowList = [];
+          for (const r of entries) {
+            const cleanUrl = String(r.name || "").split("#")[0].split("?")[0];
+            if (!cleanUrl || cleanUrl.includes("Perf-Check")) continue;
+            const shortName = cleanUrl.split("/").filter(Boolean).pop() || cleanUrl.slice(-60);
+            urlMap.set(shortName, (urlMap.get(shortName) || 0) + 1);
+            const dur = Math.round(r.duration || 0);
+            if (dur >= 300) slowList.push({ name: shortName, dur, type: r.initiatorType || "?" });
+          }
+          network.slowCount = slowList.length;
+          network.topSlow = slowList.sort((a, b) => b.dur - a.dur).slice(0, 5);
+          const dups = [...urlMap.entries()].filter(([, c]) => c >= 2).sort((a, b) => b[1] - a[1]);
+          network.dupUrlCount = dups.length;
+          network.topDup = dups.slice(0, 5).map(([name, count]) => ({ name, count }));
+        } catch { /* 忽略 */ }
+
+        return {
+          domCount,
+          chatFloors,
+          chatNodes,
+          stylesheets,
+          imgCount: imgs.length,
+          largeImages,
+          blurCount,
+          blurScanned,
+          blurTruncated,
+          topContainers,
+          storage,
+          eventAudit,
+          network,
         };
       },
     };
