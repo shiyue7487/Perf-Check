@@ -1,0 +1,1845 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#f5f5f2">
+<title>ST 星馆 · 性能检测</title>
+<style>
+:root{
+ color-scheme:light;--bg:#f5f6f4;--panel:rgba(255,255,255,.94);--soft:#edf1f3;
+ --text:#27333d;--muted:#6e7b86;--line:#e2e7e9;--accent:#d65c61;--accent-soft:#f8e9e9;
+ --blue:#4388d5;--green:#269b78;--purple:#8a5ec4;--amber:#b0782e;
+ --shadow:0 8px 25px rgba(35,50,62,.055)
+}
+body.dark{
+ color-scheme:dark;--bg:#111a29;--panel:rgba(27,40,59,.97);--soft:#202e43;
+ --text:#e8edf5;--muted:#9aaabd;--line:#314158;--accent:#ed858b;--accent-soft:#392b3a;
+ --blue:#8eb9e9;--green:#83c5a8;--purple:#c0a0ef;--amber:#e0b36e;
+ --shadow:0 10px 28px rgba(0,0,0,.22)
+}
+*{box-sizing:border-box}
+html{scrollbar-width:none}
+html::-webkit-scrollbar{display:none}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Noto Sans SC",sans-serif;-webkit-tap-highlight-color:transparent}
+button,select{font:inherit;color:inherit;cursor:pointer}
+button:disabled{opacity:.48;cursor:not-allowed}
+main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-inset-top,0px) 17px calc(38px + env(safe-area-inset-bottom,0px));background:radial-gradient(ellipse at 90% 0%,rgba(150,175,194,.13),transparent 38%),var(--bg)}
+.directory-wrap{position:sticky;top:0;z-index:10;margin:2px -17px 18px;padding:calc(10px + env(safe-area-inset-top,0px)) 17px 8px;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+@supports not (backdrop-filter:blur(10px)){.directory-wrap{background:var(--bg)}}
+.directory-kicker{display:flex;align-items:center;justify-content:space-between;margin:0 2px 9px;color:var(--muted);font-size:10px;letter-spacing:.1em}
+.close-icon-btn{border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--muted);width:30px;height:30px;display:grid;place-items:center;font-size:19px;line-height:1;padding:0;transition:color .15s,border-color .15s}
+.close-icon-btn:active{color:var(--accent);border-color:var(--accent)}
+.tabs{display:flex;gap:8px;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;padding:2px 2px 9px;margin:0 -2px}
+.tabs::-webkit-scrollbar{display:none}
+.tab{flex:0 0 auto;min-width:96px;border:1px solid var(--line);background:var(--panel);border-radius:13px;padding:10px 13px;font-size:12px;color:var(--muted);font-weight:750;white-space:nowrap;box-shadow:var(--shadow)}
+.tab.active{background:var(--text);border-color:var(--text);color:var(--bg);box-shadow:0 5px 14px rgba(0,0,0,.1)}
+.tab.utility{min-width:74px;background:transparent;border-style:dashed}
+.tab.utility.active{background:var(--text);border-color:var(--text);border-style:solid;color:var(--bg)}
+.directory-hint{display:flex;align-items:center;gap:5px;color:var(--muted);font-size:10px;margin:0 2px}
+.directory-hint:after{content:"";height:1px;flex:1;background:var(--line)}
+@media(hover:hover) and (pointer:fine){.directory-hint .swipe-hint{display:none}}
+.settings-theme,.seg-select{height:36px;border:1px solid var(--line);background:var(--soft);border-radius:11px;padding:0 11px;color:var(--text);font-size:12px;font-weight:700}
+.hero{padding:18px 1px 16px}
+.hero h1{font-size:clamp(28px,7.2vw,34px);line-height:1.19;letter-spacing:-1px;margin:0 0 10px;font-weight:820;max-width:390px}
+.hero p{font-size:13px;line-height:1.7;color:var(--muted);margin:0;max-width:430px}
+.status{display:flex;align-items:center;gap:9px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px 12px;margin:0 0 14px;box-shadow:var(--shadow);font-size:11px;color:var(--muted)}
+.dot{width:8px;height:8px;border-radius:50%;background:#a6b1ba;flex:none}
+.dot.ok{background:var(--green)}
+.dot.warn{background:var(--amber)}
+.dot.bad{background:var(--accent)}
+.status strong{color:var(--text);font-weight:700}
+.status .right{margin-left:auto;white-space:nowrap}
+.panel{display:none;min-height:calc(100dvh - var(--dir-offset,130px))}.panel.active{display:block}
+.section-header{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin:16px 2px 6px}
+.section-header .section-title{margin:0}
+.section-badge{font-size:11px;color:var(--muted);font-weight:600;white-space:nowrap}
+.section-title{font-size:17px;font-weight:800;margin:16px 2px 6px}
+.section-desc{font-size:12px;color:var(--muted);margin:0 2px 12px;line-height:1.65}
+.mode-card,.result-card,.source-card{background:var(--panel);border:1px solid var(--line);border-radius:17px;padding:15px;margin:10px 0;box-shadow:var(--shadow)}
+.mode-top{display:flex;gap:12px;align-items:flex-start}
+.mode-icon{width:42px;height:42px;display:grid;place-items:center;border-radius:14px;background:var(--soft);font-size:20px;flex:none}
+.mode-copy{flex:1;min-width:0}
+.mode-card h3{font-size:15px;margin:0 0 3px}
+.mode-card p{font-size:12px;color:var(--muted);margin:0;line-height:1.6}
+.tag{display:inline-block;font-size:10px;border-radius:20px;padding:4px 9px;background:var(--soft);color:var(--muted);margin-top:8px;font-weight:650}
+.tag.good{background:rgba(38,155,120,.14);color:var(--green)}
+.tag.warn{background:rgba(176,120,46,.16);color:var(--amber)}
+.action{border:0;border-radius:12px;padding:12px 14px;background:var(--accent);color:white;font-weight:750;font-size:13px;width:100%;margin-top:12px}
+.action.secondary{background:var(--soft);color:var(--text);border:1px solid var(--line)}
+.action-row{display:flex;gap:8px;margin-top:12px}
+.action-row .action{margin-top:0;flex:1;padding:11px 10px;font-size:12px}
+.source-line{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:10px}
+.source-pill{display:inline-flex;align-items:center;gap:5px;font-size:10px;border-radius:20px;padding:4px 8px;font-weight:700}
+.source-pill.app{background:rgba(67,136,213,.13);color:var(--blue)}
+.source-pill.plugin{background:rgba(38,155,120,.13);color:var(--green)}
+.source-pill.node{background:rgba(138,94,196,.14);color:var(--purple)}
+.source-pill.warn{background:rgba(176,120,46,.16);color:var(--amber)}
+.source-pill.bad{background:rgba(214,92,97,.16);color:var(--accent)}
+.source-pill.multi{background:var(--soft);color:var(--muted)}
+.info{border-left:3px solid var(--blue);padding:10px 11px;background:var(--soft);border-radius:0 10px 10px 0;color:var(--muted);font-size:11px;line-height:1.65;margin:12px 0}
+.info.warn{border-left-color:var(--amber)}
+/* 结论卡（抓元凶） */
+.verdict-card{border-radius:14px;padding:12px 13px;margin:10px 0;border:1px solid var(--line);background:var(--soft)}
+.verdict-card.good{background:rgba(38,155,120,.08);border-color:rgba(38,155,120,.28)}
+.verdict-card.warn{background:rgba(176,120,46,.10);border-color:rgba(176,120,46,.30)}
+.verdict-card.bad{background:rgba(214,92,97,.09);border-color:rgba(214,92,97,.30)}
+.verdict-head{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.verdict-head b{font-size:13px;color:var(--text)}
+.verdict-list{display:grid;gap:6px;margin:0;padding:0;list-style:none}
+.verdict-item{font-size:12px;line-height:1.55;color:var(--text);display:flex;gap:7px;align-items:flex-start}
+.verdict-badge{flex:none;font-size:10px;font-weight:750;padding:2px 7px;border-radius:20px;margin-top:1px}
+.verdict-badge.confirmed{background:rgba(214,92,97,.18);color:var(--accent)}
+.verdict-badge.suspect{background:rgba(176,120,46,.18);color:var(--amber)}
+.verdict-badge.ok{background:rgba(38,155,120,.18);color:var(--green)}
+.verdict-note{margin-top:7px;font-size:11px;color:var(--muted);line-height:1.5}
+/* 折叠技术详情 */
+.tech-fold{margin-top:9px;border:1px dashed var(--line);border-radius:10px;background:color-mix(in srgb,var(--panel) 70%,var(--soft))}
+.tech-fold>summary{cursor:pointer;list-style:none;padding:8px 10px;font-size:11px;font-weight:700;color:var(--muted);display:flex;align-items:center;justify-content:space-between}
+.tech-fold>summary::-webkit-details-marker{display:none}
+.tech-fold>summary::after{content:"展开";font-size:10px;opacity:.8}
+.tech-fold[open]>summary::after{content:"收起"}
+.tech-fold .tech-body{padding:0 10px 10px;font-size:11px;color:var(--muted);line-height:1.65;white-space:pre-wrap;word-break:break-word}
+/* 列表与按钮 */
+.test-list{display:grid;gap:9px}
+.test-row{display:flex;align-items:flex-start;gap:10px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px}
+.test-row .ico{font-size:18px;width:25px;text-align:center;flex:none;padding-top:1px}
+.test-row .copy{flex:1;min-width:0}
+.test-row b{display:block;font-size:13px;margin-bottom:2px}
+.test-row small{display:block;font-size:11px;color:var(--muted);line-height:1.5}
+.test-row .state{font-size:10px;color:var(--muted);white-space:nowrap;padding-top:2px;text-align:right;font-weight:700}
+.test-row .state.good{color:var(--green)}
+.test-row .state.warn{color:var(--amber)}
+.test-row .state.bad{color:var(--accent)}
+.inline-actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:9px;align-items:center}
+.mini-btn{border:1px solid var(--line);background:var(--soft);color:var(--text);border-radius:9px;padding:6px 11px;font-size:11px;font-weight:700}
+.mini-btn.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+.mini-btn.danger{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 32%,var(--line))}
+.seg-group{display:inline-flex;background:var(--soft);border:1px solid var(--line);border-radius:9px;padding:2px;gap:2px}
+.seg-btn{border:0;background:transparent;border-radius:7px;padding:4px 9px;font-size:11px;font-weight:700;color:var(--muted)}
+.seg-btn.active{background:var(--panel);color:var(--text);box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.detail-box{margin-top:9px;padding:9px 11px;border-radius:10px;background:var(--soft);font-size:11px;color:var(--text);line-height:1.65;white-space:pre-wrap;word-break:break-word}
+.ext-issue-list{display:grid;gap:6px;margin-top:8px}
+.ext-issue{border-radius:8px;padding:7px 9px;font-size:11px;line-height:1.5}
+.ext-issue.error{background:rgba(214,92,97,.12);color:var(--accent)}
+.ext-issue.warn{background:rgba(176,120,46,.14);color:var(--amber)}
+.ext-issue.ok{background:rgba(38,155,120,.12);color:var(--green)}
+.mini-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:12px}
+.mini{border-radius:12px;background:var(--soft);padding:10px 12px;display:flex;flex-direction:column;justify-content:space-between}
+.mini-top{display:flex;align-items:center;justify-content:space-between;gap:4px;font-size:11px;color:var(--muted);margin-bottom:4px}
+.mini-val{font-size:17px;font-weight:800;color:var(--text);letter-spacing:-0.3px;line-height:1.2}
+.mini-val em{font-style:normal;font-size:11px;font-weight:600;margin-left:2px;color:var(--muted)}
+.mini-note{font-size:10px;color:var(--muted);margin-top:4px;line-height:1.4}
+.empty{padding:14px;border-radius:12px;background:var(--soft);color:var(--muted);font-size:11px;line-height:1.65;text-align:center}
+.source-grid{display:grid;gap:9px}
+.source-card{cursor:pointer;margin:0;padding:13px;transition:border-color .2s}
+.source-card.open{border-color:color-mix(in srgb,var(--text) 28%,var(--line))}
+.source-head{display:flex;align-items:center;gap:10px}
+.source-icon{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;font-size:18px;background:var(--soft)}
+.source-main{flex:1;min-width:0}.source-main b{display:block;font-size:13px}.source-main small{font-size:10px;color:var(--muted)}
+.source-arrow{font-size:11px;color:var(--muted);transition:transform .2s;display:inline-block;padding:2px 4px}
+.source-card.open .source-arrow{transform:rotate(180deg)}
+.source-desc{font-size:11px;color:var(--muted);margin:8px 0 0}
+.source-expand{display:none;padding-top:11px;margin-top:11px;border-top:1px dashed var(--line);font-size:11px;line-height:1.65;color:var(--muted)}
+.source-card.open .source-expand{display:block}
+.source-expand .expand-plain{background:var(--soft);border-radius:8px;padding:8px 10px;color:var(--text);font-size:11px;line-height:1.6}
+.rec-bar{display:flex;gap:8px;margin:12px 0 10px}
+.rec-tab{flex:1;padding:8px 10px;border-radius:11px;border:1px solid var(--line);background:var(--panel);font-size:11px;font-weight:700;color:var(--muted);text-align:center}
+.rec-tab.active{background:var(--soft);border-color:var(--text);color:var(--text)}
+.rec-item{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-bottom:10px;box-shadow:var(--shadow)}
+.rec-item-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+.rec-item-title{display:flex;align-items:center;gap:6px;font-weight:750;font-size:13px;min-width:0}
+.rec-item-title b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rec-item-time{font-size:10px;color:var(--muted);white-space:nowrap}
+.rec-item-summary{font-size:11px;color:var(--muted);line-height:1.6;margin-bottom:10px;background:var(--soft);border-radius:8px;padding:7px 10px;word-break:break-word}
+.rec-item-actions{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap}
+.rec-btn{border:1px solid var(--line);background:var(--soft);color:var(--text);border-radius:8px;padding:5px 11px;font-size:11px;font-weight:650}
+.rec-btn.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+.rec-btn.danger{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 32%,var(--line))}
+.settings-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 0;border-bottom:1px solid var(--line);font-size:12px}
+.settings-row:last-child{border:0}
+.settings-row small{display:block;color:var(--muted);font-size:10px;margin-top:2px;line-height:1.45}
+.kv-row{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid var(--line);font-size:12px}
+.kv-row:last-child{border:0}
+.kv-row span{color:var(--muted)}
+.kv-row b{text-align:right;font-weight:700;word-break:break-word}
+/* 弹窗 */
+.modal-mask{position:fixed;inset:0;z-index:50;background:rgba(15,23,35,.36);display:flex;align-items:flex-end;justify-content:center;padding:12px;padding-bottom:calc(12px + env(safe-area-inset-bottom,0px))}
+.modal-mask[hidden]{display:none}
+.modal-card{width:100%;max-width:520px;max-height:84dvh;background:var(--panel);border:1px solid var(--line);border-radius:18px;box-shadow:0 18px 42px rgba(0,0,0,.22);display:flex;flex-direction:column;overflow:hidden}
+.modal-card.confirm-card{max-width:360px;align-self:center;margin-bottom:8vh}
+.modal-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:13px 15px;border-bottom:1px solid var(--line)}
+.modal-head b{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.modal-body{padding:12px 15px;overflow:auto;flex:1}
+.modal-pre{margin:0;white-space:pre-wrap;word-break:break-word;font:11px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--text)}
+.modal-foot{display:flex;gap:8px;padding:11px 15px;border-top:1px solid var(--line)}
+.modal-foot .rec-btn{flex:1;padding:10px;text-align:center;font-size:12px}
+.toast{position:fixed;left:50%;bottom:calc(22px + env(safe-area-inset-bottom,0px));transform:translate(-50%,20px);opacity:0;pointer-events:none;background:#26313a;color:white;padding:10px 15px;border-radius:20px;font-size:12px;transition:.2s;max-width:90%;text-align:center;z-index:60}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+@media(max-width:360px){main.app{padding-left:13px;padding-right:13px}.tab{font-size:11px}.hero h1{font-size:28px}}
+</style>
+</head>
+<body>
+<main class="app">
+<section class="hero">
+ <h1>酒馆最近<br>运行得怎么样？</h1>
+ <p>点一下就能看清卡顿来自哪个插件、网页太重、手机内存/发热，还是本地酒馆后台。查不到的项会老实说明，绝不填假数据。</p>
+</section>
+<div class="status" id="topStatusBar">
+ <i class="dot" id="topStatusDot"></i>
+ <span id="topStatusText"><strong>正在检查连接状态…</strong></span>
+ <span class="right" id="topStatusBadge">待检查</span>
+</div>
+
+<div class="directory-wrap">
+ <div class="directory-kicker"><span>目录 / 五步排查</span><button class="close-icon-btn" id="closeBtn" title="关闭页面" aria-label="关闭页面">×</button></div>
+ <nav class="tabs" aria-label="检测目录">
+  <button class="tab active" data-tab="daily">01　日常监听</button>
+  <button class="tab" data-tab="special">02　专项检测</button>
+  <button class="tab" data-tab="all">03　全面扫描</button>
+  <button class="tab" data-tab="reports">04　生成报告</button>
+  <button class="tab utility" id="settingsBtn" data-tab="settings">⚙　设置</button>
+ </nav>
+ <div class="directory-hint"><span class="swipe-hint">左右滑动浏览目录</span></div>
+</div>
+
+<!-- 01 日常监听 -->
+<section class="panel active" id="daily">
+ <div class="section-header">
+  <div class="section-title">平时用着，帮我盯着卡不卡</div>
+  <span class="section-badge">平时自动轻监听</span>
+ </div>
+ <p class="section-desc">日常只用很轻的监听记录卡顿、报错和内存；重度扫描和测缓存不会在后台偷偷跑，省电也省心。</p>
+
+ <!-- 实时“最可疑线索”迷你结论卡 -->
+ <div id="dailyVerdictHost"></div>
+
+ <article class="mode-card">
+  <div class="mode-top"><div class="mode-icon">◷</div><div class="mode-copy">
+   <h3>平时轻量监听</h3>
+   <p>想暂停或恢复随时点下面；如果连着星馆 App，也能一键刷新手机和后台实时状态。</p>
+   <span class="tag" id="dailyModeTag">正在读取监听状态…</span>
+  </div></div>
+  <div class="mini-grid">
+   <div class="mini">
+    <div class="mini-top"><span>平时监听时长</span><span id="mDailyState">—</span></div>
+    <div class="mini-val" id="mDailyVal">—</div>
+    <div class="mini-note" id="mDailyNote">等待连接插件</div>
+   </div>
+   <div class="mini">
+    <div class="mini-top"><span>卡顿与报错</span><span>实时</span></div>
+    <div class="mini-val" id="mAnomalyVal">—</div>
+    <div class="mini-note" id="mAnomalyNote">暂未读到记录</div>
+   </div>
+   <div class="mini">
+    <div class="mini-top"><span>手机实际内存</span><span>实时</span></div>
+    <div class="mini-val" id="mMemVal">—</div>
+    <div class="mini-note" id="mMemNote">连接星馆 App 后显示</div>
+   </div>
+   <div class="mini">
+    <div class="mini-top"><span>发热与耗电风险</span><span>估算</span></div>
+    <div class="mini-val" id="mThermalVal">—</div>
+    <div class="mini-note" id="mThermalNote">只做风险估算，不编电量数字</div>
+   </div>
+  </div>
+  <div class="source-line">
+   <span class="source-pill multi" id="pillApp">● 星馆 App：待检查</span>
+   <span class="source-pill multi" id="pillPlugin">● 网页插件：待检查</span>
+   <span class="source-pill multi" id="pillNode">● 本地酒馆：待检查</span>
+  </div>
+  <div class="action-row">
+   <button class="action" id="dailyToggleBtn">开启 / 暂停监听</button>
+   <button class="action secondary" id="refreshSnapshotBtn">刷新三端状态</button>
+  </div>
+ </article>
+
+ <div class="section-title">三端来源，一眼分清</div>
+ <p class="section-desc">点开卡片看大白话说明，想查原始指标可以点里面的「展开技术详情」。</p>
+ <div class="source-grid">
+  <article class="source-card" data-source-card>
+   <div class="source-head">
+    <div class="source-icon">📱</div>
+    <div class="source-main"><b>星馆 App（手机侧）</b><small>内存、发热、省电、掉帧和缓存</small></div>
+    <span class="source-pill multi" id="cardBadgeApp">待检查</span>
+    <span class="source-arrow">▼</span>
+   </div>
+   <p class="source-desc">看手机是不是内存吃紧、发烫降频，或者浏览器缓存堆太多了。</p>
+   <div class="source-expand">
+    <div class="expand-plain" id="liveAppPlain">还没连上星馆 App（在星馆「性能检测」开启双向联动后点「刷新三端状态」）。</div>
+    <details class="tech-fold">
+     <summary>展开技术详情</summary>
+     <div class="tech-body" id="liveAppDetail">暂无原始数据。说明：图形内存（Graphics PSS）不等同于显卡全部显存；GPU 命令提交耗时也不等于显卡实际画完的时间。</div>
+    </details>
+   </div>
+  </article>
+
+  <article class="source-card" data-source-card>
+   <div class="source-head">
+    <div class="source-icon">🧩</div>
+    <div class="source-main"><b>Perf-Check（网页与插件）</b><small>卡顿元凶归因、脚本与扩展依赖</small></div>
+    <span class="source-pill multi" id="cardBadgePlugin">待检查</span>
+    <span class="source-arrow">▼</span>
+   </div>
+   <p class="source-desc">最擅长查出是哪个酒馆扩展、助手脚本还是聊天楼层太多拖慢了页面。</p>
+   <div class="source-expand">
+    <div class="expand-plain" id="livePluginPlain">当前独立打开，未检测到酒馆里的 Perf-Check 插件。</div>
+    <details class="tech-fold">
+     <summary>展开技术详情</summary>
+     <div class="tech-body" id="livePluginDetail">暂无原始数据。</div>
+    </details>
+   </div>
+  </article>
+
+  <article class="source-card" data-source-card>
+   <div class="source-head">
+    <div class="source-icon">⌘</div>
+    <div class="source-main"><b>本地酒馆后台（Termux / Node）</b><small>仅本地部署酒馆时才有</small></div>
+    <span class="source-pill multi" id="cardBadgeNode">待检查</span>
+    <span class="source-arrow">▼</span>
+   </div>
+   <p class="source-desc">看本地服务器本身忙不忙、有没有某个后台函数把酒馆卡住了。</p>
+   <div class="source-expand">
+    <div class="expand-plain" id="liveNodePlain">还没读到本地酒馆状态（云酒馆没有本机后台进程）。</div>
+    <details class="tech-fold">
+     <summary>展开技术详情</summary>
+     <div class="tech-body" id="liveNodeDetail">暂无原始数据。说明：函数抓取只记录同步 CPU 调用链，阻塞发生后才自动触发的抓不到最早那一下的函数。</div>
+    </details>
+   </div>
+  </article>
+ </div>
+</section>
+
+<!-- 02 专项检测 -->
+<section class="panel" id="special">
+ <div class="section-header">
+  <div class="section-title">怀疑哪里卡，就单测哪一项</div>
+  <span class="section-badge">按需单测 · 测完即停</span>
+ </div>
+ <p class="section-desc">每一项都能直接在当前页面完成和看结果，不用切到别的面板。</p>
+ <div class="test-list">
+  <div class="test-row">
+   <span class="ico">🚀</span>
+   <div class="copy">
+    <b>开机启动测速</b>
+    <small>刷新一次酒馆，看启动慢在哪些监听、脚本和资源加载上</small>
+    <div class="inline-actions"><button class="mini-btn" id="btnStartupTest">开始开机测速</button></div>
+   </div>
+   <span class="state" id="stStartup">待运行</span>
+  </div>
+
+  <div class="test-row">
+   <span class="ico">💬</span>
+   <div class="copy">
+    <b>打开聊天计时</b>
+    <small>点一下开始等待，然后去切换任意聊天，自动分段统计耗时</small>
+    <div class="inline-actions"><button class="mini-btn" id="btnCardTiming">开始切聊计时</button></div>
+   </div>
+   <span class="state" id="stCard">空闲</span>
+  </div>
+
+  <div class="test-row">
+   <span class="ico">🎯</span>
+   <div class="copy">
+    <b>定向卡顿检测（抓元凶）</b>
+    <small>边操作卡顿的地方边测；停止后会自动弹出结论报告（连着星馆会同步测手机）</small>
+    <div class="inline-actions">
+     <div class="seg-group" id="tracePresetGroup" role="group" aria-label="检测力度">
+      <button type="button" class="seg-btn active" data-preset="deep">深度（推荐）</button>
+      <button type="button" class="seg-btn" data-preset="standard">标准</button>
+     </div>
+     <button class="mini-btn primary" id="btnTraceToggle">开始定向检测</button>
+    </div>
+    <div class="detail-box" id="traceLiveBox" hidden></div>
+   </div>
+   <span class="state" id="stTrace">空闲</span>
+  </div>
+
+  <div class="test-row">
+   <span class="ico">🧩</span>
+   <div class="copy">
+    <b>脚本与正则风险检查</b>
+    <small>只读检查酒馆助手脚本、正则有没有高风险卡顿写法与所在行号</small>
+    <div class="inline-actions"><button class="mini-btn" id="btnStaticScan">开始风险检查</button></div>
+   </div>
+   <span class="state" id="stStatic">空闲</span>
+  </div>
+
+  <div class="test-row">
+   <span class="ico">↕️</span>
+   <div class="copy">
+    <b>扩展顺序与依赖检查</b>
+    <small>直接查看已启用扩展、缺失依赖、加载顺序冲突和循环依赖</small>
+    <div class="inline-actions"><button class="mini-btn" id="btnExtOrder">立即检查</button></div>
+    <div id="extOrderResult" hidden></div>
+   </div>
+   <span class="state" id="stExtOrder">待检查</span>
+  </div>
+
+  <div class="test-row">
+   <span class="ico">📱</span>
+   <div class="copy">
+    <b>手机缓存与掉帧检查</b>
+    <small>一键测手机里占了多少缓存；点一次开始测掉帧，再点一次停止看结果</small>
+    <div class="inline-actions">
+     <button class="mini-btn" id="btnDiskCache">测一下缓存大小</button>
+     <button class="mini-btn primary" id="btnFrameToggle">开始测掉帧</button>
+     <button class="mini-btn danger" id="btnCancelAppTask" hidden>取消当前任务</button>
+    </div>
+    <div class="detail-box" id="specialAppResult" hidden></div>
+   </div>
+   <span class="state" id="stAppSpecial">按需</span>
+  </div>
+
+  <div class="test-row">
+   <span class="ico">⌘</span>
+   <div class="copy">
+    <b>本地酒馆后台检查</b>
+    <small>查看连接状态、后台繁忙度与最近一次慢函数热点</small>
+    <div class="inline-actions">
+     <button class="mini-btn" id="btnNodeCheck">刷新后台状态</button>
+     <button class="mini-btn" id="btnNodeProfile" disabled>去星馆抓 10 秒函数热点</button>
+    </div>
+    <div class="detail-box" id="specialNodeResult" hidden></div>
+   </div>
+   <span class="state" id="stNodeSpecial">需连接</span>
+  </div>
+ </div>
+</section>
+
+<!-- 03 全面扫描 -->
+<section class="panel" id="all">
+ <div class="section-header">
+  <div class="section-title">一次把能查的项目全部跑一遍</div>
+  <span class="section-badge">默认深度全面查</span>
+ </div>
+ <p class="section-desc">按顺序真实采集手机、后台、跨端时间和网页现场；手机忙或发烫时会自动降档并说清楚原因，绝不用假数凑数。</p>
+ <article class="mode-card">
+  <div class="mode-top"><div class="mode-icon">⌕</div><div class="mode-copy">
+   <h3>一键全面排查</h3>
+   <p>串联全端快照、缓存大小实测、最近 60 秒卡顿对齐，以及网页大小与可疑插件排行。</p>
+   <span class="tag" id="allScanTag">尚未运行</span>
+  </div></div>
+  <div class="test-list" style="margin-top:12px">
+   <div class="test-row"><span class="ico">1</span><div class="copy"><b>手机与后台实时快照</b><small id="allStep1Desc">等待开始</small></div><span class="state" id="allStep1State">待执行</span></div>
+   <div class="test-row"><span class="ico">2</span><div class="copy"><b>手机缓存空间实测</b><small id="allStep2Desc">等待开始</small></div><span class="state" id="allStep2State">待执行</span></div>
+   <div class="test-row"><span class="ico">3</span><div class="copy"><b>最近 60 秒跨端对齐</b><small id="allStep3Desc">等待开始</small></div><span class="state" id="allStep3State">待执行</span></div>
+   <div class="test-row"><span class="ico">4</span><div class="copy"><b>网页大小与可疑插件</b><small id="allStep4Desc">等待开始</small></div><span class="state" id="allStep4State">待执行</span></div>
+  </div>
+  <div id="allScanVerdictHost"></div>
+  <div class="action-row">
+   <button class="action" id="btnStartAllScan">开始全面排查</button>
+   <button class="action secondary" id="btnCancelAllScan" disabled>取消排查</button>
+  </div>
+  <button class="action secondary" id="btnViewLastScan" hidden style="margin-top:8px">查看本次完整报告</button>
+ </article>
+ <div class="info">云酒馆没有本地后台进程，第 1/3 步里后台项会老实显示未连接；排查结果会自动保存在本机，刷新页面不丢失。</div>
+</section>
+
+<!-- 04 生成报告 -->
+<section class="panel" id="reports">
+ <div class="section-title">报告与数据导出</div>
+ <p class="section-desc">每次给 AI 发数据都由你手动二选一；如果脱敏保护出错，会直接中止导出，绝不偷偷放出原始信息。</p>
+
+ <article class="mode-card" style="margin-top:4px">
+  <h3 style="margin-bottom:4px">导出星馆全端诊断数据</h3>
+  <p>给 AI 看请选「脱敏分享版」（会自动隐去密钥、网址参数、本机路径与脚本名）；自己排查可存「完整本地版」。</p>
+  <div class="action-row">
+   <button class="action secondary" id="btnExportShare">脱敏分享版（发给 AI）</button>
+   <button class="action" id="btnExportFull">完整本地版（存手机）</button>
+  </div>
+  <div class="detail-box" id="exportResultBox" hidden></div>
+ </article>
+
+ <div class="rec-bar">
+  <button class="rec-tab active" id="recTabSpecial">专项报告 (<span id="recCntSpecial">0</span>)</button>
+  <button class="rec-tab" id="recTabDaily">平时自动记录 (<span id="recCntDaily">0</span>)</button>
+ </div>
+
+ <div class="inline-actions" style="margin-bottom:9px">
+  <button class="mini-btn" id="btnRefreshRecords">刷新列表</button>
+  <button class="mini-btn primary" id="btnExportZip">打包 ZIP 分享</button>
+ </div>
+
+ <div id="recListSpecial"><div class="empty">正在读取真实记录…</div></div>
+ <div id="recListDaily" style="display:none"><div class="empty">正在读取平时自动记录…</div></div>
+
+ <div class="info">全面排查报告保存在本机浏览器（最多 10 条），刷新不丢；插件专项报告最多保留 30 条，均支持单条删除。</div>
+</section>
+
+<!-- ⚙ 设置 -->
+<section class="panel" id="settings">
+ <div class="section-title">设置与运行说明</div>
+ <div class="result-card">
+  <div class="settings-row">
+   <div>
+    <b>星馆 App 联动状态</b>
+    <small id="appStatusDesc">正在检查是否处于星馆 App 内…</small>
+   </div>
+   <button class="mini-btn" id="btnOpenHostSettings">去星馆开启</button>
+  </div>
+  <div class="settings-row">
+   <div><b>界面外观</b><small>选择会自动记住，下次打开保持不变</small></div>
+   <select id="themeChoice" class="settings-theme" aria-label="界面外观">
+    <option value="system">跟随系统</option>
+    <option value="light">温白</option>
+    <option value="dark">星空</option>
+   </select>
+  </div>
+ </div>
+
+ <div class="result-card">
+  <b style="font-size:13px">已锁定的默认策略（只读）</b>
+  <div id="lockedPolicyRows" style="margin-top:6px">
+   <div class="kv-row"><span>日常监听</span><b>平时自动轻监听（ALWAYS）</b></div>
+   <div class="kv-row"><span>全面排查</span><b>默认深度，忙时自动降档（DEEP）</b></div>
+   <div class="kv-row"><span>给 AI 发数据</span><b>每次手动二选一（MANUAL）</b></div>
+   <div class="kv-row"><span>耗电检测</span><b>仅估算风险，不编电量（ESTIMATE）</b></div>
+  </div>
+ </div>
+
+ <div class="result-card">
+  <b style="font-size:13px">检测器健康与降档记录</b>
+  <div class="detail-box" id="diagHealthBox" style="margin-top:8px">连上星馆 App 后，点「01 日常监听 → 刷新三端状态」即可查看。</div>
+ </div>
+</section>
+</main>
+
+<!-- 报告 / 导出预览弹窗（顶部带卡顿排查结论卡） -->
+<div class="modal-mask" id="reportModal" hidden>
+ <div class="modal-card">
+  <div class="modal-head">
+   <b id="modalTitle">报告详情</b>
+   <button class="close-icon-btn" id="modalCloseBtn" aria-label="关闭报告">×</button>
+  </div>
+  <div class="modal-body">
+   <div id="modalVerdictHost"></div>
+   <pre class="modal-pre" id="modalPre"></pre>
+  </div>
+  <div class="modal-foot">
+   <button class="rec-btn" id="modalCopyBtn">复制全文</button>
+   <button class="rec-btn primary" id="modalDownloadBtn">下载文件</button>
+  </div>
+ </div>
+</div>
+
+<!-- 内置轻量确认弹窗（避免 iframe 拦截原生确认框） -->
+<div class="modal-mask" id="confirmModal" hidden>
+ <div class="modal-card confirm-card">
+  <div class="modal-head">
+   <b id="confirmTitle">请确认</b>
+  </div>
+  <div class="modal-body" style="font-size:13px;line-height:1.65;color:var(--text)" id="confirmMsg"></div>
+  <div class="modal-foot">
+   <button class="rec-btn" id="confirmCancelBtn">取消</button>
+   <button class="rec-btn primary" id="confirmOkBtn">确定</button>
+  </div>
+ </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  "use strict";
+
+  const THEME_STORAGE_KEY = "perfCheck.v2.theme.v1";
+  const SCAN_REPORTS_KEY = "perfCheck.v2.scanReports.v1";
+  const SCAN_REPORTS_LIMIT = 10;
+
+  // ---- 宿主与插件探测（兼容独立打开与同源 iframe 嵌入） ----
+  function pickHostGlobal(name) {
+    try { if (globalThis[name]) return globalThis[name]; } catch (_) {}
+    try { if (window.parent && window.parent !== window && window.parent[name]) return window.parent[name]; } catch (_) {}
+    return null;
+  }
+  const getController = () => pickHostGlobal("__perfCheckController");
+  const getMonitor = () => pickHostGlobal("__perfCheckMonitor");
+  const getAdapter = () => pickHostGlobal("__stDiagAdapterInstalled");
+
+  function loadScanReports() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(SCAN_REPORTS_KEY) || "[]");
+      return Array.isArray(raw) ? raw.filter((x) => x && x.reportId && x.fullText).slice(0, SCAN_REPORTS_LIMIT) : [];
+    } catch (_) {
+      return [];
+    }
+  }
+  function saveScanReports(list) {
+    try {
+      localStorage.setItem(SCAN_REPORTS_KEY, JSON.stringify((list || []).slice(0, SCAN_REPORTS_LIMIT)));
+    } catch (_) { /* 空间不足时忽略，不阻断页面 */ }
+  }
+
+  const pageState = {
+    lastSnapshot: null,
+    scanReports: loadScanReports(),
+    lastScanReportId: "",
+    scanningAll: false,
+    cancelScanFlag: false,
+    tracePreset: "deep",
+    traceTimer: 0,
+    traceStartedAt: 0,
+    traceWasRunning: false,
+    traceAwaitingReport: false,
+    tracePrevLatestId: "",
+    frameRunning: false,
+    framePollTimer: 0,
+    backendTaskBusy: false,
+    modalText: "",
+    modalFileName: "perf-check-report.txt",
+    modalMime: "text/plain;charset=utf-8",
+    confirmResolve: null,
+  };
+
+  function el(id) { return document.getElementById(id); }
+  function escapeHtml(s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+  function fmtBytes(bytes) {
+    const n = Number(bytes);
+    if (!Number.isFinite(n) || n < 0) return "暂不可用";
+    if (n < 1024) return `${n} B`;
+    if (n < 1048576) return `${(n / 1024).toFixed(1)} KB`;
+    return `${(n / 1048576).toFixed(2)} MB`;
+  }
+  function fmtUptime(ms) {
+    const sec = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
+    if (sec < 60) return `${sec} 秒`;
+    const min = Math.floor(sec / 60);
+    if (min < 60) return `${min} 分钟`;
+    return `${Math.floor(min / 60)} 小时 ${min % 60} 分`;
+  }
+  function fmtVal(v, suffix = "") {
+    if (v === undefined || v === null || Number.isNaN(Number(v)) || Number(v) < 0) return "暂不可用";
+    return `${v}${suffix}`;
+  }
+  function tierLabel(tier) {
+    const t = String(tier || "").toLowerCase();
+    if (t === "deep") return "深度检查";
+    if (t === "standard") return "标准检查";
+    if (t === "light") return "轻量检查";
+    return tier || "未知档位";
+  }
+  function errText(err) {
+    if (!err) return "未知原因";
+    const reason = err.reason || err.message || String(err);
+    if (err.degraded && err.requestedTier && err.effectiveTier) {
+      return `手机较忙，已自动降级为「${tierLabel(err.effectiveTier)}」（原因：${reason}）`;
+    }
+    return reason;
+  }
+  function showToast(msg) {
+    const t = el("toast");
+    if (!t) return;
+    t.textContent = msg;
+    t.classList.add("show");
+    clearTimeout(showToast._tm);
+    showToast._tm = setTimeout(() => t.classList.remove("show"), 2600);
+  }
+  function setPill(id, cls, text) {
+    const node = el(id);
+    if (!node) return;
+    node.className = `source-pill ${cls}`;
+    node.textContent = text;
+  }
+  function askConfirm(title, message, okText = "确定") {
+    return new Promise((resolve) => {
+      pageState.confirmResolve = resolve;
+      el("confirmTitle").textContent = title || "请确认";
+      el("confirmMsg").textContent = message || "";
+      el("confirmOkBtn").textContent = okText;
+      el("confirmModal").hidden = false;
+    });
+  }
+  function settleConfirm(answer) {
+    el("confirmModal").hidden = true;
+    const fn = pageState.confirmResolve;
+    pageState.confirmResolve = null;
+    if (fn) fn(Boolean(answer));
+  }
+
+  function downloadText(text, fileName, mime) {
+    try {
+      const blob = new Blob([text], { type: mime || "text/plain;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url; a.download = fileName; a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      showToast(`已触发下载：${fileName}`);
+    } catch (_) {
+      showToast("当前环境不支持直接下载，请点「复制全文」");
+    }
+  }
+  async function copyTextSafe(text) {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        showToast("已复制到剪贴板");
+        return;
+      }
+    } catch (_) {}
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select();
+      const ok = document.execCommand("copy");
+      ta.remove();
+      showToast(ok ? "已复制到剪贴板" : "复制失败，请手动选中");
+    } catch (_) {
+      showToast("复制失败，请手动选中");
+    }
+  }
+
+  // ---- 统一「卡顿排查结论卡」组件（严格区分证据等级，不编因果） ----
+  function buildVerdictCard(ctx) {
+    const items = [];
+    let level = "good"; // good | warn | bad
+    const bump = (next) => {
+      if (next === "bad") level = "bad";
+      else if (next === "warn" && level === "good") level = "warn";
+    };
+
+    const suspects = Array.isArray(ctx?.suspects) ? ctx.suspects : [];
+    if (suspects.length > 0) {
+      const top = suspects[0];
+      const name = top.name || "未知脚本";
+      const totalMs = Math.round(Number(top.totalMs) || 0);
+      const maxMs = Math.round(Number(top.maxMs) || 0);
+      if (totalMs >= 100 || maxMs >= 50) {
+        bump(maxMs >= 200 || totalMs >= 500 ? "bad" : "warn");
+        items.push({
+          cls: "confirmed",
+          badge: "已确认线索",
+          text: `${name}：累计耗时 ${totalMs}ms，单次最慢 ${maxMs}ms${top.count ? `（触发 ${top.count} 次）` : ""}`,
+        });
+        if (suspects.length > 1) {
+          const second = suspects[1];
+          items.push({
+            cls: "suspect",
+            badge: "其次关注",
+            text: `${second.name || "未知脚本"}：累计 ${Math.round(Number(second.totalMs) || 0)}ms，最慢 ${Math.round(Number(second.maxMs) || 0)}ms`,
+          });
+        }
+      }
+    }
+
+    const domCount = Number(ctx?.domCount || 0);
+    const msgCount = Number(ctx?.messageCount || 0);
+    if (domCount > 8000 || msgCount > 200) {
+      bump("warn");
+      items.push({
+        cls: "suspect",
+        badge: "高度疑似",
+        text: `当前页面内容较长（${domCount > 0 ? `${domCount} 个页面元素` : ""}${domCount > 0 && msgCount > 0 ? "，" : ""}${msgCount > 0 ? `${msgCount} 条聊天楼层` : ""}），容易拖慢滚动和重绘`,
+      });
+    }
+
+    const ar = ctx?.androidRuntime;
+    if (ar) {
+      const lowMem = Boolean(ar.systemMemory?.lowMemory);
+      const pss = Number(ar.appPss?.totalPssMb);
+      const thermalCode = Number(ar.thermal?.rawCode);
+      if (lowMem || (Number.isFinite(pss) && pss >= 700)) {
+        bump("bad");
+        items.push({
+          cls: "confirmed",
+          badge: "已确认线索",
+          text: `手机内存偏紧（星馆实际占用 ${fmtVal(ar.appPss?.totalPssMb, " MB")}${lowMem ? "，系统已报低内存" : ""}）`,
+        });
+      }
+      if (Number.isFinite(thermalCode) && thermalCode >= 2) {
+        bump(thermalCode >= 3 ? "bad" : "warn");
+        items.push({
+          cls: "suspect",
+          badge: "高度疑似",
+          text: `手机处于发热状态（${ar.thermal?.label || "温度偏高"}），系统可能正在降频导致变卡`,
+        });
+      }
+    }
+
+    const ns = ctx?.nodeStatus;
+    if (ns && ns.nodeProbe?.status === "realtime") {
+      const p99 = Number(ns.eventLoopP99Ms ?? ns.nodeEventLoop?.p99Ms);
+      if (Number.isFinite(p99) && p99 >= 150) {
+        bump("warn");
+        items.push({
+          cls: "suspect",
+          badge: "高度疑似",
+          text: `本地酒馆后台近期有延迟尖峰（P99 约 ${Math.round(p99)}ms）`,
+        });
+      }
+      const topFn = ns.latestProfile?.topFunctions?.[0];
+      if (topFn?.functionName) {
+        const loc = topFn.url ? `（${String(topFn.url).split("/").pop()}${topFn.lineNumber ? `:${topFn.lineNumber}` : ""}）` : "";
+        items.push({
+          cls: "confirmed",
+          badge: "后台热点",
+          text: `最近抓取到的慢函数：${topFn.functionName}${loc}`,
+        });
+      } else if (ns.latestProfile?.captureNotice) {
+        items.push({
+          cls: "suspect",
+          badge: "提示",
+          text: ns.latestProfile.captureNotice,
+        });
+      }
+    }
+
+    const card = document.createElement("div");
+    card.className = `verdict-card ${level}`;
+    const title = level === "bad"
+      ? "抓到明显拖慢线索"
+      : (level === "warn" ? "发现可能影响流畅度的线索" : "目前运行平稳");
+    const emptyMsg = ctx?.emptyText || "暂未抓到拖慢酒馆的插件、内存告警或异常发热。";
+    const rowsHtml = items.length
+      ? items.map((it) => `<li class="verdict-item"><span class="verdict-badge ${it.cls}">${escapeHtml(it.badge)}</span><span>${escapeHtml(it.text)}</span></li>`).join("")
+      : `<li class="verdict-item"><span class="verdict-badge ok">正常</span><span>${escapeHtml(emptyMsg)}</span></li>`;
+    const noteHtml = ctx?.note
+      ? `<div class="verdict-note">${escapeHtml(ctx.note)}</div>`
+      : (items.some((it) => it.cls === "suspect") ? `<div class="verdict-note">注：「高度疑似」表示有间接证据或时间重合，不等同于已实锤的唯一原因。</div>` : "");
+    card.innerHTML = `<div class="verdict-head"><b>${escapeHtml(ctx?.title || title)}</b></div><ul class="verdict-list">${rowsHtml}</ul>${noteHtml}`;
+    return card;
+  }
+
+  function renderVerdictInto(hostId, ctx) {
+    const host = el(hostId);
+    if (!host) return;
+    if (!ctx) { host.replaceChildren(); return; }
+    host.replaceChildren(buildVerdictCard(ctx));
+  }
+
+  function openModal(title, text, fileName, mime = "text/plain;charset=utf-8", verdictCtx = null) {
+    pageState.modalText = text || "";
+    pageState.modalFileName = fileName || "perf-check-report.txt";
+    pageState.modalMime = mime;
+    el("modalTitle").textContent = title || "报告详情";
+    renderVerdictInto("modalVerdictHost", verdictCtx);
+    el("modalPre").textContent = pageState.modalText || "(空内容)";
+    el("reportModal").hidden = false;
+  }
+  function closeModal() { el("reportModal").hidden = true; }
+
+  // ---- 目录切换与主题（持久化） ----
+  const tabs = [...document.querySelectorAll(".tab")];
+  const panels = [...document.querySelectorAll(".panel")];
+  const dirWrap = document.querySelector(".directory-wrap");
+  function syncPanelMinHeight() {
+    if (!dirWrap) return;
+    const appBottomPad = parseFloat(getComputedStyle(document.querySelector("main.app")).paddingBottom) || 0;
+    const dirMarginBottom = parseFloat(getComputedStyle(dirWrap).marginBottom) || 0;
+    const offset = Math.ceil(dirWrap.getBoundingClientRect().height + dirMarginBottom + appBottomPad);
+    document.documentElement.style.setProperty("--dir-offset", offset + "px");
+  }
+  syncPanelMinHeight();
+  window.addEventListener("resize", syncPanelMinHeight);
+  tabs.forEach((t) => t.addEventListener("click", () => {
+    tabs.forEach((x) => x.classList.toggle("active", x === t));
+    panels.forEach((p) => p.classList.toggle("active", p.id === t.dataset.tab));
+    syncPanelMinHeight();
+    if (t.dataset.tab === "reports") renderReports();
+    const scroller = t.parentElement;
+    const delta = (t.getBoundingClientRect().left - scroller.getBoundingClientRect().left) - (scroller.clientWidth - t.offsetWidth) / 2;
+    scroller.scrollBy({ left: delta, behavior: "smooth" });
+  }));
+  const tabsScroller = document.querySelector(".tabs");
+  tabsScroller.addEventListener("wheel", (e) => {
+    if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+    e.preventDefault();
+    tabsScroller.scrollLeft += e.deltaY;
+  }, { passive: false });
+
+  function readSavedTheme() {
+    try {
+      const v = localStorage.getItem(THEME_STORAGE_KEY);
+      if (v === "light" || v === "dark" || v === "system") return v;
+    } catch (_) {}
+    return "system";
+  }
+  function saveTheme(v) {
+    try { localStorage.setItem(THEME_STORAGE_KEY, v); } catch (_) {}
+  }
+  let themeChoice = readSavedTheme();
+  function applyTheme() {
+    const isDark = themeChoice === "dark" || (themeChoice === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+    document.body.classList.toggle("dark", isDark);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute("content", isDark ? "#111a29" : "#f5f6f4");
+  }
+  applyTheme();
+  const themeSelect = el("themeChoice");
+  themeSelect.value = themeChoice;
+  themeSelect.onchange = () => {
+    themeChoice = themeSelect.value;
+    saveTheme(themeChoice);
+    applyTheme();
+    showToast("外观已保存");
+  };
+
+  // 右上角关闭按钮：优先关闭嵌入浮层，其次尝试关闭独立窗口
+  el("closeBtn").onclick = () => {
+    const closeOverlay = pickHostGlobal("__perfCheckCloseNewUi");
+    if (typeof closeOverlay === "function") {
+      closeOverlay();
+      return;
+    }
+    try { window.close(); } catch (_) {}
+    showToast("当前窗口由浏览器管理，请直接关闭标签页");
+  };
+  el("modalCloseBtn").onclick = closeModal;
+  el("reportModal").addEventListener("click", (ev) => { if (ev.target === el("reportModal")) closeModal(); });
+  el("confirmCancelBtn").onclick = () => settleConfirm(false);
+  el("confirmOkBtn").onclick = () => settleConfirm(true);
+  el("confirmModal").addEventListener("click", (ev) => { if (ev.target === el("confirmModal")) settleConfirm(false); });
+  el("modalCopyBtn").onclick = () => void copyTextSafe(pageState.modalText);
+  el("modalDownloadBtn").onclick = () => downloadText(pageState.modalText, pageState.modalFileName, pageState.modalMime);
+
+  // 来源卡片折叠
+  document.querySelectorAll("[data-source-card]").forEach((card) => {
+    card.addEventListener("click", (ev) => {
+      if (ev.target.closest("details")) return;
+      const isOpening = !card.classList.contains("open");
+      card.classList.toggle("open");
+      if (isOpening) {
+        requestAnimationFrame(() => {
+          const rect = card.getBoundingClientRect();
+          const vh = window.innerHeight || document.documentElement.clientHeight;
+          const nav = document.querySelector(".directory-wrap");
+          const dirBottom = (nav ? nav.getBoundingClientRect().height : 80) + 8;
+          const toCardBottom = rect.bottom - (vh - 16);
+          if (toCardBottom <= 0) return;
+          const toPageBottom = Math.max(0, document.documentElement.scrollHeight - vh - window.scrollY);
+          const toDirBottom = Math.max(0, rect.top - dirBottom);
+          const scrollDist = Math.min(toCardBottom, toPageBottom, toDirBottom);
+          if (scrollDist > 0) window.scrollBy({ top: scrollDist, behavior: "smooth" });
+        });
+      }
+    });
+  });
+
+  // ---- 状态与人话格式化 ----
+  function isBridgeConnected() {
+    const ad = getAdapter();
+    const st = ad?.getHostState?.() || {};
+    return Boolean(st.bridgeEnabled && st.connected);
+  }
+  function updateCancelTaskVisibility() {
+    const btn = el("btnCancelAppTask");
+    if (btn) btn.hidden = !(pageState.backendTaskBusy || pageState.frameRunning);
+  }
+
+  function formatNodeStatusText(ns) {
+    if (!ns) return "还没读到本地酒馆状态";
+    const lines = [
+      `1. Termux 通信：${ns.termuxComm?.text || "未知"}`,
+      `2. Node 后台探针：${ns.nodeProbe?.text || "未知"}`,
+      `3. 后台繁忙度（事件循环）：${ns.nodeEventLoop?.text || "未知"}`,
+      `4. 慢函数抓取能力：${ns.nodeProfiler?.text || "未知"}`,
+    ];
+    const topFns = Array.isArray(ns.latestProfile?.topFunctions) ? ns.latestProfile.topFunctions.slice(0, 3) : [];
+    if (topFns.length) {
+      lines.push("最近抓取到的前 3 个慢函数：");
+      topFns.forEach((fn, idx) => {
+        const file = fn.url ? String(fn.url).split("/").pop() : "未知文件";
+        lines.push(`  ${idx + 1}. ${fn.functionName || "(匿名函数)"} — ${file}${fn.lineNumber ? `:${fn.lineNumber}` : ""}${fn.selfTimeMs ? `（${fn.selfTimeMs}ms）` : ""}`);
+      });
+    }
+    if (ns.latestProfile?.captureNotice) lines.push(`说明：${ns.latestProfile.captureNotice}`);
+    return lines.join("\n");
+  }
+
+  function formatAndroidDetail(ar) {
+    if (!ar || !ar.appPss) return "未读取到手机实时快照";
+    const pss = ar.appPss;
+    const sys = ar.systemMemory || {};
+    const th = ar.thermal || {};
+    const pw = ar.power || {};
+    const env = ar.runtimeEnv || {};
+    const lines = [
+      `系统剩余内存：${fmtVal(sys.availMemMb, " MB")} / ${fmtVal(sys.totalMemMb, " MB")}${sys.lowMemory ? "（低内存）" : ""}`,
+      `星馆实际内存（PSS）：总 ${fmtVal(pss.totalPssMb, " MB")}（Java ${fmtVal(pss.javaHeapMb, "MB")} · Native ${fmtVal(pss.nativeHeapMb, "MB")} · Graphics ${fmtVal(pss.graphicsPssMb, "MB")} · Code ${fmtVal(pss.codePssMb, "MB")}）`,
+      `温控：${th.label || "暂不可用"} · 省电模式：${pw.powerSaveStatus === "realtime" ? (pw.powerSaveMode ? "已开启" : "关闭") : "暂不可用"} · 电量：${pw.batteryStatus === "realtime" ? `${pw.batteryPct}%${pw.charging ? "（充电中）" : ""}` : "暂不可用"}`,
+      `内核：WebView ${env.webViewVersion || "未知"} · Android SDK ${env.androidSdkInt || "?"}`,
+    ];
+    if (ar.quality) lines.push(`采样质量：${ar.quality.badgeLabel || ar.quality.badge}（完整度 ${ar.quality.completenessPct}% · 可信度 ${ar.quality.reliabilityPct}%）`);
+    return lines.join("\n");
+  }
+
+  function estimatePowerRisk(ar) {
+    if (!ar || !ar.thermal) return { val: "—", note: "连接星馆 App 后显示" };
+    const code = Number(ar.thermal.rawCode);
+    const pw = ar.power || {};
+    if (Number.isFinite(code) && code >= 3) return { val: "偏高", note: `手机偏烫（${ar.thermal.label}）· 仅估算` };
+    if (Number.isFinite(code) && code >= 1) return { val: "中度", note: `略有发热（${ar.thermal.label}）· 仅估算` };
+    if (pw.powerSaveMode) return { val: "偏低（省电）", note: "已开启系统省电模式" };
+    if (ar.thermal.status === "realtime") return { val: "较低", note: `温度正常${pw.charging ? " · 充电中" : ""} · 仅估算` };
+    return { val: "暂不可用", note: ar.thermal.label || "设备不支持读温控" };
+  }
+
+  function paintLockedPolicy(policy) {
+    const box = el("lockedPolicyRows");
+    if (!box || !policy) return;
+    box.innerHTML = [
+      ["日常监听", `平时自动轻监听（${escapeHtml(policy.dailyListening || "ALWAYS")}）`],
+      ["全面排查", `默认深度，忙时自动降档（${escapeHtml(policy.fullScanDefault || "DEEP")}）`],
+      ["给 AI 发数据", `每次手动二选一（${escapeHtml(policy.aiDataExport || policy.aiExportMode || "MANUAL")}）`],
+      ["耗电检测", `仅估算风险，不编电量（${escapeHtml(policy.powerDetection || policy.powerMode || "ESTIMATE")}）`],
+    ].map(([k, v]) => `<div class="kv-row"><span>${k}</span><b>${v}</b></div>`).join("");
+  }
+
+  function stopTraceTicker() {
+    if (pageState.traceTimer) {
+      clearInterval(pageState.traceTimer);
+      pageState.traceTimer = 0;
+    }
+  }
+  function startTraceTicker(elapsedMs = 0) {
+    stopTraceTicker();
+    pageState.traceStartedAt = Date.now() - Math.max(0, Number(elapsedMs) || 0);
+    const box = el("traceLiveBox");
+    const tick = () => {
+      const sec = Math.max(0, Math.floor((Date.now() - pageState.traceStartedAt) / 1000));
+      if (box) {
+        box.hidden = false;
+        box.textContent = `正在检测中，已测 ${sec} 秒… 请去操作觉得卡的地方，好了点「停止并看报告」。`;
+      }
+      el("stTrace").textContent = `已测 ${sec}s`;
+    };
+    tick();
+    pageState.traceTimer = setInterval(tick, 1000);
+  }
+
+  function stopFramePolling() {
+    if (pageState.framePollTimer) {
+      clearInterval(pageState.framePollTimer);
+      pageState.framePollTimer = 0;
+    }
+  }
+  function syncFrameToggleBtn() {
+    const btn = el("btnFrameToggle");
+    if (!btn) return;
+    btn.textContent = pageState.frameRunning ? "停止并看结果" : "开始测掉帧";
+    updateCancelTaskVisibility();
+  }
+
+  function maybePopLatestTraceReport(ctrl) {
+    if (!pageState.traceAwaitingReport || !ctrl) return;
+    const latestId = ctrl.getStatus?.()?.latestReportId || "";
+    if (!latestId || latestId === pageState.tracePrevLatestId) return;
+    pageState.traceAwaitingReport = false;
+    const rep = ctrl.getReport?.(latestId);
+    if (!rep) return;
+    const ctx = {
+      title: "定向检测结论",
+      suspects: rep.structuredSummary?.suspects || [],
+      androidRuntime: pageState.lastSnapshot?.androidRuntime || null,
+      nodeStatus: pageState.lastSnapshot?.nodeStatus || null,
+    };
+    openModal(rep.title || "定向检测报告", rep.fullText || "", `Perf-Check-${rep.reportId}.txt`, "text/plain;charset=utf-8", ctx);
+    renderReports();
+  }
+
+  function renderAllStatus() {
+    const ctrl = getController();
+    const mon = getMonitor();
+    const ad = getAdapter();
+    const hostSt = ad?.getHostState?.() || {};
+    const ctrlStatus = ctrl?.getStatus?.() || null;
+    const monSum = mon?.getSummary?.() || null;
+    const connected = Boolean(hostSt.bridgeEnabled && hostSt.connected);
+
+    // 顶部状态条
+    const dot = el("topStatusDot");
+    const txt = el("topStatusText");
+    const badge = el("topStatusBadge");
+    if (pageState.scanningAll) {
+      dot.className = "dot warn";
+      txt.innerHTML = "<strong>全面排查进行中…</strong>　正在按顺序采集";
+      badge.textContent = "排查中";
+    } else if (ctrlStatus?.traceState === "running") {
+      dot.className = "dot warn";
+      const s = Math.round((ctrlStatus.elapsedMs || 0) / 1000);
+      txt.innerHTML = `<strong>定向检测进行中</strong>　已测 ${s} 秒`;
+      badge.textContent = "检测中";
+    } else if (connected && ctrlStatus) {
+      dot.className = "dot ok";
+      txt.innerHTML = "<strong>星馆与插件已连通</strong>　随时可查";
+      badge.textContent = ctrlStatus.dailyEnabled ? "轻监听中" : "已暂停";
+    } else if (connected) {
+      dot.className = "dot warn";
+      txt.innerHTML = "<strong>已连上星馆 App</strong>　网页插件未就绪";
+      badge.textContent = "仅星馆已连";
+    } else if (ctrlStatus) {
+      dot.className = "dot ok";
+      txt.innerHTML = "<strong>网页插件独立运行</strong>　未连星馆 App";
+      badge.textContent = "独立模式";
+    } else {
+      dot.className = "dot";
+      txt.innerHTML = "<strong>独立打开模式</strong>　未连星馆或插件";
+      badge.textContent = "未连接";
+    }
+
+    // 01 日常监听卡片与迷你结论卡
+    const dailySuspectsInfo = ctrl?.getDailySuspects ? ctrl.getDailySuspects(3) : null;
+    if (ctrlStatus || monSum) {
+      const enabled = Boolean(ctrlStatus?.dailyEnabled ?? monSum?.enabled);
+      const upMs = ctrlStatus?.dailyUptimeMs ?? monSum?.uptimeMs ?? 0;
+      const anom = ctrlStatus?.dailyAnomalies ?? monSum?.anomalyTotal ?? 0;
+      el("dailyModeTag").textContent = enabled ? "平时轻量监听正在运行" : "平时监听已暂停";
+      el("dailyModeTag").className = `tag ${enabled ? "good" : "warn"}`;
+      el("mDailyState").textContent = enabled ? "运行中" : "已暂停";
+      el("mDailyVal").textContent = enabled ? fmtUptime(upMs) : "已暂停";
+      el("mDailyNote").textContent = monSum?.selfOverhead ? `自身仅耗时 ${monSum.selfOverhead.totalMs || 0}ms` : "很省电的轻量记录";
+      el("mAnomalyVal").innerHTML = `${anom}<em>次</em>`;
+      el("mAnomalyNote").textContent = `画面卡顿 ${monSum?.totals?.loafs ?? "—"} · 严重卡顿 ${monSum?.totals?.longTasks ?? "—"} · 报错 ${monSum?.totals?.errors ?? "—"}`;
+      el("dailyToggleBtn").textContent = enabled ? "暂停日常监听" : "恢复日常监听";
+      el("dailyToggleBtn").disabled = false;
+      setPill("pillPlugin", "plugin", `● 网页插件：已就绪 v${ctrlStatus?.pluginVersion || "?"}`);
+      setPill("cardBadgePlugin", "plugin", enabled ? "监听中" : "已暂停");
+      el("livePluginPlain").textContent = enabled
+        ? `正在安静记录卡顿与报错（已跑 ${fmtUptime(upMs)}），累计异常 ${anom} 次。`
+        : "目前处于暂停状态，点上方「恢复日常监听」可重新开始。";
+      el("livePluginDetail").textContent = [
+        `版本：${ctrlStatus?.pluginVersion || "未知"}`,
+        `定向检测状态：${ctrlStatus?.traceState || "idle"} · 打开聊天计时：${ctrlStatus?.cardState || "idle"}`,
+        `当前环境限制：${(ctrlStatus?.blindSpots || []).slice(0, 3).join("；") || "无"}`,
+      ].join("\n");
+    } else {
+      el("dailyModeTag").textContent = "未检测到酒馆里的 Perf-Check 插件";
+      el("dailyModeTag").className = "tag";
+      el("mDailyState").textContent = "未连接";
+      el("mDailyVal").textContent = "—";
+      el("mDailyNote").textContent = "请在酒馆中启用插件后打开";
+      el("mAnomalyVal").textContent = "—";
+      el("mAnomalyNote").textContent = "未连接插件";
+      el("dailyToggleBtn").disabled = true;
+      setPill("pillPlugin", "multi", "● 网页插件：未连接");
+      setPill("cardBadgePlugin", "multi", "未连接");
+    }
+
+    // 实时结论卡
+    const snap = pageState.lastSnapshot;
+    renderVerdictInto("dailyVerdictHost", (dailySuspectsInfo || snap) ? {
+      suspects: dailySuspectsInfo?.suspects || [],
+      domCount: dailySuspectsInfo?.domCount || 0,
+      messageCount: dailySuspectsInfo?.messageCount || 0,
+      androidRuntime: snap?.androidRuntime || null,
+      nodeStatus: snap?.nodeStatus || null,
+      emptyText: "目前运行平稳，暂未抓到拖慢酒馆的插件。",
+    } : null);
+
+    // 星馆 App 状态
+    if (connected) {
+      setPill("pillApp", "app", "● 星馆 App：已连通");
+      setPill("cardBadgeApp", "app", snap?.androidRuntime ? "已读到" : "已连通");
+      el("appStatusDesc").textContent = hostSt.fullBackendReady
+        ? "已连上星馆 App 全端诊断功能"
+        : "已连上星馆 App，等待后端就绪";
+      el("btnOpenHostSettings").disabled = false;
+      el("btnNodeProfile").disabled = false;
+    } else {
+      setPill("pillApp", "multi", ad ? "● 星馆 App：未开启联动" : "● 星馆 App：不在 App 内");
+      setPill("cardBadgeApp", "multi", "未连接");
+      el("appStatusDesc").textContent = ad
+        ? "为省电默认关闭，需要时去星馆「性能检测」手动开启双向联动"
+        : "当前不在星馆 App 内，仍可使用网页插件各项检测";
+      el("btnOpenHostSettings").disabled = !ad;
+      el("btnNodeProfile").disabled = true;
+    }
+
+    if (snap?.androidRuntime) {
+      const ar = snap.androidRuntime;
+      const pss = ar.appPss?.totalPssMb;
+      el("mMemVal").innerHTML = (pss != null && pss >= 0) ? `${pss}<em>MB</em>` : "暂不可用";
+      el("mMemNote").textContent = `手机剩余 ${fmtVal(ar.systemMemory?.availMemMb, "MB")}${ar.systemMemory?.lowMemory ? " · 偏紧" : ""}`;
+      const risk = estimatePowerRisk(ar);
+      el("mThermalVal").textContent = risk.val;
+      el("mThermalNote").textContent = risk.note;
+      el("liveAppPlain").textContent = ar.systemMemory?.lowMemory
+        ? `手机内存偏紧（星馆占用 ${fmtVal(pss, " MB")}），建议先清理后台或减少重型插件。`
+        : `星馆当前实际占用内存 ${fmtVal(pss, " MB")}，发热与耗电风险：${risk.val}。`;
+      el("liveAppDetail").textContent = formatAndroidDetail(ar);
+    }
+
+    if (snap?.nodeStatus) {
+      const ns = snap.nodeStatus;
+      const probeOk = ns.nodeProbe?.status === "realtime";
+      setPill("pillNode", probeOk ? "node" : "multi", probeOk ? "● 本地酒馆：已连接" : "● 本地酒馆：未连接");
+      setPill("cardBadgeNode", probeOk ? "node" : "multi", probeOk ? "已连接" : "未连接");
+      el("liveNodePlain").textContent = probeOk
+        ? `本地酒馆后台正常在线，繁忙度状态：${ns.nodeEventLoop?.text || "已连接"}。`
+        : "当前未连到本地酒馆后台（如果是云酒馆，属正常情况）。";
+      el("liveNodeDetail").textContent = formatNodeStatusText(ns);
+    } else if (!connected) {
+      setPill("pillNode", "multi", "● 本地酒馆：需连星馆");
+      setPill("cardBadgeNode", "multi", "未连接");
+    }
+
+    if (snap?.lockedPolicy || hostSt.lockedPolicy) paintLockedPolicy(snap?.lockedPolicy || hostSt.lockedPolicy);
+    if (snap?.diagHealth || snap?.degradeSummary) {
+      const dh = snap.diagHealth || {};
+      const ds = snap.degradeSummary || {};
+      const running = dh.androidLightweightRunning ?? dh.enabled;
+      const lastDeg = dh.lastDegrade || ds.lastDegrade || (ds.lastReason ? { requestedTier: "", effectiveTier: ds.lastEffectiveTier, reason: ds.lastReason } : null);
+      const degText = lastDeg
+        ? (lastDeg.requestedTier
+            ? `最近一次降档：${tierLabel(lastDeg.requestedTier)} → ${tierLabel(lastDeg.effectiveTier)}（${lastDeg.reason || "手机较忙"}）`
+            : `最近一次降档：降至 ${tierLabel(lastDeg.effectiveTier)}（${lastDeg.reason || "手机较忙"}）`)
+        : "最近一次降档：无";
+      el("diagHealthBox").textContent = [
+        `日常监听：${running ? "运行中" : (running === false ? "已暂停" : "未知")}`,
+        `自动保护：${dh.fuseTripped ? "已触发降级保护" : "正常"} · 丢弃旧记录：${dh.ringBufferDropped ?? 0} 条`,
+        `正在运行任务数：${dh.activeTaskCount ?? 0}`,
+        degText,
+      ].join("\n");
+    }
+
+    // 02 专项状态同步与跳秒
+    const cState = ctrlStatus?.cardState || "idle";
+    el("stCard").textContent = cState === "armed" ? "等待切聊" : (cState === "active" ? "计时中" : "空闲");
+    el("btnCardTiming").textContent = (cState === "armed" || cState === "active") ? "取消切聊计时" : "开始切聊计时";
+
+    const tState = ctrlStatus?.traceState || "idle";
+    if (tState === "running") {
+      pageState.traceWasRunning = true;
+      el("btnTraceToggle").textContent = "停止并看报告";
+      if (!pageState.traceTimer) startTraceTicker(ctrlStatus?.elapsedMs || 0);
+    } else if (tState === "stopping") {
+      stopTraceTicker();
+      el("stTrace").textContent = "生成报告中";
+      el("btnTraceToggle").textContent = "收尾中…";
+      const box = el("traceLiveBox");
+      if (box) { box.hidden = false; box.textContent = "正在汇总本次卡顿证据并生成报告，请稍候…"; }
+    } else {
+      stopTraceTicker();
+      el("stTrace").textContent = "空闲";
+      el("btnTraceToggle").textContent = "开始定向检测";
+      if (pageState.traceWasRunning) {
+        pageState.traceWasRunning = false;
+        const box = el("traceLiveBox");
+        if (box) { box.hidden = false; box.textContent = "本次检测已结束，报告已存入「04 生成报告」。"; }
+        maybePopLatestTraceReport(ctrl);
+      }
+    }
+    el("stStatic").textContent = ctrlStatus?.staticScanning ? "检查中" : "空闲";
+    el("btnStaticScan").disabled = Boolean(ctrlStatus?.staticScanning);
+    updateCancelTaskVisibility();
+  }
+
+  // ---- 01 动作 ----
+  el("dailyToggleBtn").addEventListener("click", () => {
+    const ctrl = getController();
+    const mon = getMonitor();
+    if (!ctrl && !mon) { showToast("未检测到 Perf-Check 插件"); return; }
+    const cur = Boolean(ctrl?.getStatus?.()?.dailyEnabled ?? mon?.isEnabled?.());
+    if (ctrl?.setDailyEnabled) {
+      const res = ctrl.setDailyEnabled(!cur);
+      showToast(res?.ok ? (!cur ? "已恢复日常监听" : "已暂停日常监听") : (res?.message || "操作失败"));
+    } else if (mon?.setEnabled) {
+      mon.setEnabled(!cur);
+      showToast(!cur ? "已恢复日常监听" : "已暂停日常监听");
+    }
+    renderAllStatus();
+  });
+
+  async function refreshBackendSnapshot(silent = false) {
+    const ad = getAdapter();
+    if (!ad?.requestFullBackendSnapshot) {
+      if (!silent) showToast("当前不在星馆 App 内，无法刷新手机与后台状态");
+      return null;
+    }
+    try {
+      const snap = await ad.requestFullBackendSnapshot();
+      pageState.lastSnapshot = snap;
+      renderAllStatus();
+      if (!silent) showToast("三端状态已更新");
+      return snap;
+    } catch (err) {
+      if (!silent) showToast(`刷新失败：${errText(err)}`);
+      renderAllStatus();
+      return null;
+    }
+  }
+  el("refreshSnapshotBtn").addEventListener("click", () => void refreshBackendSnapshot(false));
+
+  // ---- 02 专项动作 ----
+  el("btnStartupTest").addEventListener("click", async () => {
+    const ctrl = getController();
+    if (!ctrl?.startStartupTest) { showToast("未连接 Perf-Check 插件"); return; }
+    const ok = await askConfirm("开始开机测速", "测速会刷新一次当前酒馆页面，完成后自动统计启动慢在哪。确定现在开始吗？", "刷新并测速");
+    if (!ok) return;
+    ctrl.startStartupTest();
+  });
+
+  el("btnCardTiming").addEventListener("click", () => {
+    const ctrl = getController();
+    if (!ctrl) { showToast("未连接 Perf-Check 插件"); return; }
+    const st = ctrl.getStatus?.()?.cardState || "idle";
+    if (st === "armed" || st === "active") {
+      ctrl.cancelCardTiming?.();
+      showToast("已取消打开聊天计时");
+    } else {
+      const res = ctrl.armCardTiming?.();
+      showToast(res?.ok ? "已准备好，请去切换任意聊天" : (res?.message || "暂时无法开始"));
+    }
+    renderAllStatus();
+  });
+
+  document.querySelectorAll("#tracePresetGroup .seg-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      pageState.tracePreset = btn.dataset.preset === "standard" ? "standard" : "deep";
+      document.querySelectorAll("#tracePresetGroup .seg-btn").forEach((x) => x.classList.toggle("active", x === btn));
+    });
+  });
+
+  el("btnTraceToggle").addEventListener("click", () => {
+    const ctrl = getController();
+    const ad = getAdapter();
+    if (!ctrl) { showToast("未连接 Perf-Check 插件"); return; }
+    const st = ctrl.getStatus?.()?.traceState || "idle";
+    if (st === "running") {
+      pageState.traceAwaitingReport = true;
+      const res = ctrl.stopTrace?.();
+      showToast(res?.ok ? "正在收尾并弹出结论报告…" : (res?.message || "停止失败"));
+    } else {
+      pageState.tracePrevLatestId = ctrl.getStatus?.()?.latestReportId || "";
+      pageState.traceAwaitingReport = false;
+      const preset = pageState.tracePreset || "deep";
+      if (isBridgeConnected() && ad?.requestJointTrace) {
+        const ok = ad.requestJointTrace(preset, 0);
+        showToast(ok ? `已开始联合检测（${tierLabel(preset)}）` : "联合检测启动失败");
+        if (ok) startTraceTicker(0);
+      } else {
+        const res = ctrl.startTrace?.({ preset });
+        showToast(res?.ok ? `已开始定向检测（${tierLabel(preset)}）` : (res?.message || "启动失败"));
+        if (res?.ok) startTraceTicker(0);
+      }
+    }
+    renderAllStatus();
+  });
+
+  el("btnStaticScan").addEventListener("click", () => {
+    const ctrl = getController();
+    if (!ctrl?.runStaticScan) { showToast("未连接 Perf-Check 插件"); return; }
+    const res = ctrl.runStaticScan({
+      onCompleted: () => {
+        showToast("脚本与正则检查完成，已放入报告列表");
+        renderAllStatus();
+        renderReports();
+      },
+    });
+    showToast(res?.ok ? "正在检查脚本与正则风险…" : (res?.message || "检查正在运行中"));
+    renderAllStatus();
+  });
+
+  el("btnExtOrder").addEventListener("click", async () => {
+    const ctrl = getController();
+    const host = el("extOrderResult");
+    const st = el("stExtOrder");
+    host.hidden = false;
+    if (!ctrl?.getExtensionOrder) {
+      st.textContent = "未连接";
+      st.className = "state";
+      host.innerHTML = `<div class="ext-issue-list"><div class="ext-issue warn">未检测到 Perf-Check 扩展检查接口，请在酒馆内启用插件后重试。</div></div>`;
+      return;
+    }
+    st.textContent = "检查中";
+    st.className = "state warn";
+    host.innerHTML = `<div class="detail-box">正在读取酒馆扩展清单与依赖关系…</div>`;
+    try {
+      const res = await ctrl.getExtensionOrder(true);
+      const issues = Array.isArray(res.issues) ? res.issues : [];
+      if (!issues.length) {
+        st.textContent = "正常";
+        st.className = "state good";
+        host.innerHTML = `<div class="ext-issue-list"><div class="ext-issue ok">顺序与依赖正常（已启用 ${res.enabledCount} / ${res.total} 个扩展）</div></div>`;
+      } else {
+        const hasErr = issues.some((i) => i.level === "error");
+        st.textContent = `${issues.length} 个问题`;
+        st.className = `state ${hasErr ? "bad" : "warn"}`;
+        host.innerHTML = `<div class="detail-box" style="margin-bottom:6px">已启用 ${res.enabledCount} / ${res.total} 个扩展，发现以下需注意项：</div>` +
+          `<div class="ext-issue-list">${issues.map((i) => `<div class="ext-issue ${i.level === "error" ? "error" : "warn"}">${escapeHtml(i.message)}</div>`).join("")}</div>`;
+      }
+    } catch (err) {
+      st.textContent = "失败";
+      st.className = "state bad";
+      host.innerHTML = `<div class="ext-issue-list"><div class="ext-issue error">检查失败：${escapeHtml(errText(err))}</div></div>`;
+    }
+  });
+
+  function showSpecialAppResult(text, stateLabel, cls = "") {
+    const box = el("specialAppResult");
+    box.hidden = false;
+    box.textContent = text;
+    if (stateLabel) {
+      el("stAppSpecial").textContent = stateLabel;
+      el("stAppSpecial").className = `state ${cls}`.trim();
+    }
+  }
+  el("btnDiskCache").addEventListener("click", async () => {
+    const ad = getAdapter();
+    if (!ad?.requestDiskCacheScan) { showSpecialAppResult("还没连上星馆 App，暂时测不了手机缓存。", "未连接"); return; }
+    pageState.backendTaskBusy = true;
+    updateCancelTaskVisibility();
+    showSpecialAppResult("正在后台测量缓存大小，不会卡住界面…", "测量中", "warn");
+    try {
+      const r = await ad.requestDiskCacheScan();
+      const lines = [
+        `星馆自身缓存：${fmtBytes(r.appCacheBytes)}（${r.appCacheFiles ?? 0} 个文件）`,
+        `网页浏览器缓存：${fmtBytes(r.webViewTotalBytes)}（${r.webViewTotalFiles ?? 0} 个文件）`,
+        `本次耗时：${r.scanDurationMs ?? 0}ms${r.scanTruncated ? "（文件过多，已安全截断）" : ""}`,
+      ];
+      if (r.note) lines.push(r.note);
+      showSpecialAppResult(lines.join("\n"), "已完成", "good");
+    } catch (err) {
+      showSpecialAppResult(`测量未完成：${errText(err)}`, err.degraded ? "已降级" : "未完成", "warn");
+    } finally {
+      pageState.backendTaskBusy = false;
+      updateCancelTaskVisibility();
+    }
+  });
+
+  function formatFrameResult(r, liveMode = false) {
+    const st = r.stages || {};
+    const f = (o) => o ? `均${o.avgMs}ms/峰${o.maxMs}ms` : "—";
+    const lines = [
+      `${liveMode ? "实时采集中" : "本次掉帧结果"}：已采 ${Math.round((r.effectiveDurationMs || 0) / 1000)} 秒 · 共 ${r.p95SampleCount ?? r.totalFrames ?? 0} 帧`,
+      `轻微掉帧（≥33ms）：${r.jank33Count ?? 0} 次 · 严重掉帧（≥100ms）：${r.jank100Count ?? 0} 次 · 最慢一帧：${r.worstFrameMs ?? 0}ms`,
+    ];
+    if (!liveMode) {
+      lines.push(`细项：输入 ${f(st.inputHandling)} · 动画 ${f(st.animation)} · 布局 ${f(st.layoutMeasure)} · 绘制 ${f(st.draw)}`);
+    }
+    if (r.degraded) {
+      lines.push(`手机较忙，已自动降级为「${tierLabel(r.effectiveTier)}」（原因：${r.degradeReason || "负载保护"}）`);
+    }
+    return lines.join("\n");
+  }
+
+  el("btnFrameToggle").addEventListener("click", async () => {
+    const ad = getAdapter();
+    if (!ad?.requestFrameBreakdown) { showSpecialAppResult("还没连上星馆 App，暂时测不了手机掉帧。", "未连接"); return; }
+    if (!pageState.frameRunning) {
+      try {
+        const r = await ad.requestFrameBreakdown("start");
+        pageState.frameRunning = true;
+        syncFrameToggleBtn();
+        showSpecialAppResult(formatFrameResult(r, true), "采集中", "warn");
+        stopFramePolling();
+        pageState.framePollTimer = setInterval(async () => {
+          if (!pageState.frameRunning) { stopFramePolling(); return; }
+          try {
+            const snap = await ad.requestFrameBreakdown("snapshot");
+            showSpecialAppResult(formatFrameResult(snap, true), "采集中", "warn");
+          } catch (_) { /* 单次轮询失败静默等待下一轮 */ }
+        }, 1200);
+      } catch (err) {
+        pageState.frameRunning = false;
+        syncFrameToggleBtn();
+        showSpecialAppResult(`启动测掉帧失败：${errText(err)}`, "未启动", "warn");
+      }
+    } else {
+      stopFramePolling();
+      try {
+        const r = await ad.requestFrameBreakdown("stop");
+        pageState.frameRunning = false;
+        syncFrameToggleBtn();
+        showSpecialAppResult(formatFrameResult(r, false), "已完成", "good");
+      } catch (err) {
+        pageState.frameRunning = false;
+        syncFrameToggleBtn();
+        showSpecialAppResult(`停止测掉帧失败：${errText(err)}`, "异常", "bad");
+      }
+    }
+  });
+
+  el("btnCancelAppTask").addEventListener("click", async () => {
+    const ad = getAdapter();
+    stopFramePolling();
+    pageState.frameRunning = false;
+    pageState.backendTaskBusy = false;
+    syncFrameToggleBtn();
+    if (!ad?.cancelBackendTask) { showToast("未连接星馆 App"); return; }
+    try {
+      await ad.cancelBackendTask("all");
+      showSpecialAppResult("已取消当前手机侧检测任务。", "已取消");
+    } catch (err) {
+      showSpecialAppResult(`取消时提示：${errText(err)}`, "异常", "warn");
+    }
+  });
+
+  el("btnNodeCheck").addEventListener("click", async () => {
+    const box = el("specialNodeResult");
+    box.hidden = false;
+    const snap = await refreshBackendSnapshot(false);
+    if (!snap?.nodeStatus) {
+      el("stNodeSpecial").textContent = "未连接";
+      el("stNodeSpecial").className = "state";
+      box.textContent = "还没连上星馆或本地酒馆后台（云酒馆无需此项）。";
+      return;
+    }
+    const ok = snap.nodeStatus.nodeProbe?.status === "realtime";
+    el("stNodeSpecial").textContent = ok ? "已连接" : "未连接";
+    el("stNodeSpecial").className = `state ${ok ? "good" : ""}`.trim();
+    box.textContent = formatNodeStatusText(snap.nodeStatus);
+  });
+
+  el("btnNodeProfile").addEventListener("click", () => {
+    const ad = getAdapter();
+    if (!ad?.openHostPanel?.()) {
+      showToast("请先在星馆「性能检测」中开启双向联动");
+    }
+  });
+
+  // ---- 03 全面排查（默认深度 · 持久化 · 结论卡） ----
+  function setAllStep(idx, stateText, descText, cls = "") {
+    const st = el(`allStep${idx}State`);
+    st.textContent = stateText;
+    st.className = `state ${cls}`.trim();
+    if (descText !== undefined) el(`allStep${idx}Desc`).textContent = descText;
+  }
+  el("btnCancelAllScan").addEventListener("click", async () => {
+    pageState.cancelScanFlag = true;
+    const ad = getAdapter();
+    if (ad?.cancelBackendTask && isBridgeConnected()) {
+      try { await ad.cancelBackendTask("all"); } catch (_) {}
+    }
+    showToast("正在取消全面排查…");
+  });
+  el("btnViewLastScan").addEventListener("click", () => {
+    const item = pageState.scanReports.find((r) => r.reportId === pageState.lastScanReportId) || pageState.scanReports[0];
+    if (!item) return;
+    openModal(item.title, item.fullText, `ST星馆-全面排查-${item.reportId}.txt`, "text/plain;charset=utf-8", item.verdictCtx || null);
+  });
+
+  el("btnStartAllScan").addEventListener("click", async () => {
+    if (pageState.scanningAll) return;
+    pageState.scanningAll = true;
+    pageState.cancelScanFlag = false;
+    el("btnStartAllScan").disabled = true;
+    el("btnCancelAllScan").disabled = false;
+    el("btnViewLastScan").hidden = true;
+    el("allScanTag").textContent = "正在执行全面排查…";
+    el("allScanTag").className = "tag warn";
+    renderVerdictInto("allScanVerdictHost", null);
+    [1, 2, 3, 4].forEach((i) => setAllStep(i, "等待", "排队中…"));
+    renderAllStatus();
+
+    const ad = getAdapter();
+    const ctrl = getController();
+    const sections = [];
+    const startedAt = new Date().toLocaleString("zh-CN");
+    const degradedNotes = [];
+    let latestSnap = pageState.lastSnapshot;
+    let suspectsInfo = null;
+
+    // 1) 手机与后台快照
+    setAllStep(1, "采集中", "正在读取手机内存、温控与本地酒馆状态…", "warn");
+    if (isBridgeConnected() && ad?.requestFullBackendSnapshot) {
+      try {
+        const snap = await ad.requestFullBackendSnapshot();
+        latestSnap = snap;
+        pageState.lastSnapshot = snap;
+        setAllStep(1, "完成", `星馆内存 ${fmtVal(snap.androidRuntime?.appPss?.totalPssMb, "MB")} · 后台 ${snap.nodeStatus?.nodeProbe?.text || "未连接"}`, "good");
+        sections.push(`[1] 手机与后台实时快照\n${formatAndroidDetail(snap.androidRuntime)}\n\n${formatNodeStatusText(snap.nodeStatus)}`);
+      } catch (err) {
+        setAllStep(1, "失败", errText(err), "bad");
+        sections.push(`[1] 手机与后台实时快照：失败 — ${errText(err)}`);
+      }
+    } else {
+      setAllStep(1, "未连接", "未开启星馆 App 联动");
+      sections.push("[1] 手机与后台实时快照：未连上星馆 App");
+    }
+
+    // 2) 缓存空间实测
+    if (!pageState.cancelScanFlag) {
+      setAllStep(2, "测量中", "正在后台统计缓存文件大小…", "warn");
+      if (isBridgeConnected() && ad?.requestDiskCacheScan) {
+        try {
+          const dc = await ad.requestDiskCacheScan();
+          setAllStep(2, "完成", `星馆 ${fmtBytes(dc.appCacheBytes)} · 网页 ${fmtBytes(dc.webViewTotalBytes)}`, "good");
+          sections.push(`[2] 手机缓存空间实测\n星馆自身缓存: ${fmtBytes(dc.appCacheBytes)} (${dc.appCacheFiles} 文件)\n网页浏览器缓存: ${fmtBytes(dc.webViewTotalBytes)} (${dc.webViewTotalFiles} 文件)`);
+        } catch (err) {
+          const lb = err.degraded ? "已降级" : "未完成";
+          if (err.degraded) degradedNotes.push(errText(err));
+          setAllStep(2, lb, errText(err), "warn");
+          sections.push(`[2] 手机缓存空间实测：${lb} — ${errText(err)}`);
+        }
+      } else {
+        setAllStep(2, "未连接", "未开启星馆 App 联动");
+        sections.push("[2] 手机缓存空间实测：未连上星馆 App");
+      }
+    } else setAllStep(2, "已取消", "已由用户取消");
+
+    // 3) 最近 60 秒跨端对齐
+    if (!pageState.cancelScanFlag) {
+      setAllStep(3, "分析中", "对齐最近 60 秒各端记录并去重…", "warn");
+      if (isBridgeConnected() && ad?.requestCrossLayerTimeline) {
+        try {
+          const tl = await ad.requestCrossLayerTimeline(Date.now() - 60000);
+          const lb = tl.degraded ? "已降级" : "完成";
+          if (tl.degraded) degradedNotes.push(`跨端对齐因手机较忙降为「${tierLabel(tl.effectiveTier)}」（${tl.degradeReason || "负载保护"}）`);
+          setAllStep(3, lb, `共 ${tl.events?.length ?? 0} 条记录 · 已去重 ${tl.deduplicatedEventCount ?? 0} 条`, tl.degraded ? "warn" : "good");
+          const obs = (tl.observations || []).map((x) => `· ${x}`).join("\n");
+          const evf = (tl.evidenceFindings || []).map((f) => `· [${f.evidenceLevel}] ${f.layer} · ${f.target} — ${f.summary}`).join("\n");
+          sections.push(`[3] 最近 60 秒跨端对齐（${lb}）\n${tl.correlationWarning ? `提示：${tl.correlationWarning}\n` : ""}观察到的现象：\n${obs || "暂无异常现象"}\n保守判断：\n${evf || "暂无可归因线索"}`);
+        } catch (err) {
+          if (err.degraded) degradedNotes.push(errText(err));
+          setAllStep(3, err.degraded ? "已降级" : "失败", errText(err), "warn");
+          sections.push(`[3] 最近 60 秒跨端对齐：${errText(err)}`);
+        }
+      } else {
+        setAllStep(3, "未连接", "未开启星馆 App 联动");
+        sections.push("[3] 最近 60 秒跨端对齐：未连上星馆 App");
+      }
+    } else setAllStep(3, "已取消", "已由用户取消");
+
+    // 4) 网页大小与可疑插件
+    if (!pageState.cancelScanFlag) {
+      if (ctrl?.getDailySuspects) {
+        suspectsInfo = ctrl.getDailySuspects(5);
+        const topName = suspectsInfo.suspects?.[0]?.name;
+        const desc = `页面元素 ${suspectsInfo.domCount} · 聊天楼层 ${suspectsInfo.messageCount}${topName ? ` · 首位线索：${topName}` : " · 暂未抓到慢插件"}`;
+        setAllStep(4, "完成", desc, "good");
+        const listText = (suspectsInfo.suspects || []).map((s, i) => `  ${i + 1}. ${s.name}（累计 ${s.totalMs}ms / 最慢 ${s.maxMs}ms / ${s.count} 次）`).join("\n");
+        sections.push(`[4] 网页大小与可疑插件\n${desc}\n前几名嫌疑：\n${listText || "暂无"}`);
+      } else {
+        setAllStep(4, "未连接", "未检测到网页插件 Perf-Check");
+        sections.push("[4] 网页大小与可疑插件：未检测到 Perf-Check 插件");
+      }
+    } else setAllStep(4, "已取消", "已由用户取消");
+
+    const verdictCtx = {
+      title: pageState.cancelScanFlag ? "排查已取消（已完成部分结论）" : (degradedNotes.length ? "排查结论（已自动降级部分项目）" : "本次排查结论"),
+      suspects: suspectsInfo?.suspects || [],
+      domCount: suspectsInfo?.domCount || 0,
+      messageCount: suspectsInfo?.messageCount || 0,
+      androidRuntime: latestSnap?.androidRuntime || null,
+      nodeStatus: latestSnap?.nodeStatus || null,
+      note: degradedNotes.length ? degradedNotes.join("；") : "",
+    };
+
+    const finalText = [
+      `=== ST星馆 全面排查报告 ===`,
+      `时间：${startedAt}`,
+      `状态：${pageState.cancelScanFlag ? "已取消（保留已完成部分）" : (degradedNotes.length ? "已完成（部分降级）" : "已完成")}`,
+      degradedNotes.length ? `降级说明：\n${degradedNotes.map((d) => `· ${d}`).join("\n")}` : "",
+      "",
+      ...sections,
+    ].filter(Boolean).join("\n\n");
+
+    const reportObj = {
+      reportId: `scan-${Date.now()}`,
+      group: "special",
+      type: "全面排查",
+      title: pageState.cancelScanFlag ? "全面排查（已取消）" : (degradedNotes.length ? "全面排查（有降级）" : "全面排查"),
+      createdAt: startedAt,
+      summary: degradedNotes.length ? degradedNotes[0] : (suspectsInfo?.suspects?.[0] ? `首位线索：${suspectsInfo.suspects[0].name}` : "已完成所有可用端实测排查"),
+      verdictCtx,
+      fullText: finalText,
+    };
+    pageState.scanReports.unshift(reportObj);
+    if (pageState.scanReports.length > SCAN_REPORTS_LIMIT) pageState.scanReports.length = SCAN_REPORTS_LIMIT;
+    pageState.lastScanReportId = reportObj.reportId;
+    saveScanReports(pageState.scanReports);
+
+    renderVerdictInto("allScanVerdictHost", verdictCtx);
+    el("btnViewLastScan").hidden = false;
+    el("allScanTag").textContent = pageState.cancelScanFlag ? "已取消（已存部分结果）" : (degradedNotes.length ? "已完成（部分降级）" : "已完成并保存");
+    el("allScanTag").className = `tag ${pageState.cancelScanFlag || degradedNotes.length ? "warn" : "good"}`;
+    pageState.scanningAll = false;
+    el("btnStartAllScan").disabled = false;
+    el("btnCancelAllScan").disabled = true;
+    renderAllStatus();
+    renderReports();
+  });
+
+  // ---- 04 报告列表、ZIP 打包、删除与手动二选一导出 ----
+  function renderGroup(listEl, items, emptyText, allowDelete) {
+    if (!items.length) {
+      listEl.innerHTML = `<div class="empty">${escapeHtml(emptyText)}</div>`;
+      return;
+    }
+    listEl.replaceChildren(...items.map((item) => {
+      const card = document.createElement("article");
+      card.className = "rec-item";
+      const pillCls = item.group === "dailyAuto" ? "app" : "plugin";
+      card.innerHTML = `
+        <div class="rec-item-head">
+          <div class="rec-item-title"><span class="source-pill ${pillCls}">${escapeHtml(item.type || "报告")}</span><b>${escapeHtml(item.title || "未命名报告")}</b></div>
+          <span class="rec-item-time">${escapeHtml(item.createdAt || "")}</span>
+        </div>
+        <div class="rec-item-summary">${escapeHtml(item.summary || "点「查看」看详情")}</div>
+        <div class="rec-item-actions">
+          <button class="rec-btn primary" data-act="view">查看</button>
+          <button class="rec-btn" data-act="copy">复制</button>
+          <button class="rec-btn" data-act="dl">下载</button>
+          ${allowDelete ? `<button class="rec-btn danger" data-act="del">删除</button>` : ""}
+        </div>`;
+
+      async function fetchReportObj() {
+        if (item.fullText) return item;
+        const ctrl = getController();
+        if (!ctrl?.getReport) return null;
+        return ctrl.getReport(item.reportId);
+      }
+
+      card.querySelector('[data-act="view"]').onclick = async () => {
+        const rep = await fetchReportObj();
+        const verdict = rep?.verdictCtx || (rep?.structuredSummary?.suspects ? { title: "本次报告结论", suspects: rep.structuredSummary.suspects } : null);
+        openModal(item.title || "报告详情", rep?.fullText || "未能读取报告正文", `Perf-Check-${item.reportId}.txt`, "text/plain;charset=utf-8", verdict);
+      };
+      card.querySelector('[data-act="copy"]').onclick = async () => {
+        const rep = await fetchReportObj();
+        if (rep?.fullText) void copyTextSafe(rep.fullText); else showToast("未能读取报告正文");
+      };
+      card.querySelector('[data-act="dl"]').onclick = async () => {
+        const rep = await fetchReportObj();
+        if (rep?.fullText) downloadText(rep.fullText, `Perf-Check-${item.reportId}.txt`, "text/plain;charset=utf-8");
+        else showToast("未能读取报告正文");
+      };
+      const delBtn = card.querySelector('[data-act="del"]');
+      if (delBtn) {
+        delBtn.onclick = async () => {
+          const ok = await askConfirm("删除这条报告", `确定删除「${item.title || "这条报告"}」吗？删除后无法恢复。`, "删除");
+          if (!ok) return;
+          if (item.type === "全面排查" || String(item.reportId).startsWith("scan-")) {
+            pageState.scanReports = pageState.scanReports.filter((r) => r.reportId !== item.reportId);
+            saveScanReports(pageState.scanReports);
+            showToast("已删除该排查报告");
+          } else {
+            const ctrl = getController();
+            if (ctrl?.deleteReport) {
+              const res = ctrl.deleteReport(item.reportId);
+              showToast(res?.deleted ? "已删除该检测报告" : "未找到该记录");
+            } else {
+              showToast("当前未连接插件，无法删除该条记录");
+            }
+          }
+          renderReports();
+        };
+      }
+      return card;
+    }));
+  }
+
+  function renderReports() {
+    const ctrl = getController();
+    const remote = ctrl?.listAllReports ? ctrl.listAllReports(40) : [];
+    const specials = [...pageState.scanReports, ...remote.filter((r) => r.group !== "dailyAuto")];
+    const dailies = remote.filter((r) => r.group === "dailyAuto");
+    el("recCntSpecial").textContent = String(specials.length);
+    el("recCntDaily").textContent = String(dailies.length);
+    renderGroup(el("recListSpecial"), specials, "还没有专项报告。可以先去跑一次「全面排查」或任意专项检测。", true);
+    renderGroup(el("recListDaily"), dailies, "还没有平时自动记录（需在酒馆里开启 Perf-Check 轻监听）。", false);
+  }
+
+  el("recTabSpecial").onclick = () => {
+    el("recTabSpecial").classList.add("active");
+    el("recTabDaily").classList.remove("active");
+    el("recListSpecial").style.display = "block";
+    el("recListDaily").style.display = "none";
+  };
+  el("recTabDaily").onclick = () => {
+    el("recTabDaily").classList.add("active");
+    el("recTabSpecial").classList.remove("active");
+    el("recListDaily").style.display = "block";
+    el("recListSpecial").style.display = "none";
+  };
+  el("btnRefreshRecords").onclick = () => { renderReports(); showToast("报告列表已刷新"); };
+  el("btnExportZip").onclick = async () => {
+    const ctrl = getController();
+    if (!ctrl?.exportBundleZip) {
+      showToast("未连接 Perf-Check 插件，暂时无法打包 ZIP");
+      return;
+    }
+    try {
+      showToast("正在打包全量诊断 ZIP…");
+      await ctrl.exportBundleZip();
+    } catch (err) {
+      showToast(`打包失败：${errText(err)}`);
+    }
+  };
+
+  async function runManualExport(mode) {
+    const ad = getAdapter();
+    const box = el("exportResultBox");
+    box.hidden = false;
+    if (!ad?.requestBackendExport) {
+      box.textContent = "还没连上星馆 App，暂时无法导出全端数据。";
+      return;
+    }
+    const label = mode === "share_redacted" ? "脱敏分享版（可发给 AI）" : "完整本地版（仅存手机）";
+    box.textContent = `正在后台准备「${label}」…`;
+    try {
+      const res = await ad.requestBackendExport(mode);
+      if (!res?.ok) {
+        box.textContent = `导出已安全中止（未回退原始数据）：${res?.reason || "未知原因"}`;
+        return;
+      }
+      const sum = res.summary || {};
+      box.textContent = `已生成：${label}\n大小：${fmtBytes(res.byteSize)} · 已隐去敏感信息：${sum.redactedCount ?? 0} 处${res.truncated ? " · 内容较长已自动裁剪明细" : ""}\n${sum.notice || ""}`;
+      openModal(`星馆导出 · ${label}`, res.json || "", `st-full-diag-${mode}-${Date.now()}.json`, "application/json;charset=utf-8");
+    } catch (err) {
+      box.textContent = `导出未完成：${errText(err)}`;
+    }
+  }
+  el("btnExportShare").addEventListener("click", () => void runManualExport("share_redacted"));
+  el("btnExportFull").addEventListener("click", () => void runManualExport("full_local"));
+
+  // ---- 设置页动作 ----
+  el("btnOpenHostSettings").addEventListener("click", () => {
+    const ad = getAdapter();
+    if (!ad?.openHostPanel?.()) showToast("请先在星馆「性能检测」中开启双向联动");
+  });
+
+  // ---- 跨 frame 事件监听与退出清理 ----
+  const onHostState = () => {
+    renderAllStatus();
+    if (isBridgeConnected() && !pageState.lastSnapshot) void refreshBackendSnapshot(true);
+  };
+  const onStartupUpdated = () => {
+    renderAllStatus();
+    renderReports();
+  };
+  const onUiOpened = () => {
+    renderAllStatus();
+    renderReports();
+    if (isBridgeConnected()) void refreshBackendSnapshot(true);
+  };
+
+  const eventTargets = [window];
+  try {
+    if (window.parent && window.parent !== window) {
+      void window.parent.location.href;
+      eventTargets.push(window.parent);
+    }
+  } catch (_) {}
+
+  eventTargets.forEach((tgt) => {
+    tgt.addEventListener("perf-check:st-host-state", onHostState);
+    tgt.addEventListener("perf-check:startup-updated", onStartupUpdated);
+    tgt.addEventListener("perf-check:ui-opened", onUiOpened);
+  });
+
+  function cleanupListeners() {
+    stopTraceTicker();
+    stopFramePolling();
+    eventTargets.forEach((tgt) => {
+      try {
+        tgt.removeEventListener("perf-check:st-host-state", onHostState);
+        tgt.removeEventListener("perf-check:startup-updated", onStartupUpdated);
+        tgt.removeEventListener("perf-check:ui-opened", onUiOpened);
+      } catch (_) {}
+    });
+  }
+  window.addEventListener("pagehide", cleanupListeners);
+  window.addEventListener("beforeunload", cleanupListeners);
+
+  renderAllStatus();
+  renderReports();
+  if (isBridgeConnected()) void refreshBackendSnapshot(true);
+})();
+</script>
+</body>
+</html>

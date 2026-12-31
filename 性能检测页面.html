@@ -983,8 +983,8 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
     box.innerHTML = [
       ["日常监听", `平时自动轻监听（${escapeHtml(policy.dailyListening || "ALWAYS")}）`],
       ["全面排查", `默认深度，忙时自动降档（${escapeHtml(policy.fullScanDefault || "DEEP")}）`],
-      ["给 AI 发数据", `每次手动二选一（${escapeHtml(policy.aiExportMode || "MANUAL")}）`],
-      ["耗电检测", `仅估算风险，不编电量（${escapeHtml(policy.powerMode || "ESTIMATE")}）`],
+      ["给 AI 发数据", `每次手动二选一（${escapeHtml(policy.aiDataExport || policy.aiExportMode || "MANUAL")}）`],
+      ["耗电检测", `仅估算风险，不编电量（${escapeHtml(policy.powerDetection || policy.powerMode || "ESTIMATE")}）`],
     ].map(([k, v]) => `<div class="kv-row"><span>${k}</span><b>${v}</b></div>`).join("");
   }
 
@@ -1180,12 +1180,18 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
     if (snap?.diagHealth || snap?.degradeSummary) {
       const dh = snap.diagHealth || {};
       const ds = snap.degradeSummary || {};
-      const lastDeg = ds.lastDegrade;
+      const running = dh.androidLightweightRunning ?? dh.enabled;
+      const lastDeg = dh.lastDegrade || ds.lastDegrade || (ds.lastReason ? { requestedTier: "", effectiveTier: ds.lastEffectiveTier, reason: ds.lastReason } : null);
+      const degText = lastDeg
+        ? (lastDeg.requestedTier
+            ? `最近一次降档：${tierLabel(lastDeg.requestedTier)} → ${tierLabel(lastDeg.effectiveTier)}（${lastDeg.reason || "手机较忙"}）`
+            : `最近一次降档：降至 ${tierLabel(lastDeg.effectiveTier)}（${lastDeg.reason || "手机较忙"}）`)
+        : "最近一次降档：无";
       el("diagHealthBox").textContent = [
-        `日常监听：${dh.enabled ? "运行中" : (dh.enabled === false ? "已暂停" : "未知")}`,
+        `日常监听：${running ? "运行中" : (running === false ? "已暂停" : "未知")}`,
         `自动保护：${dh.fuseTripped ? "已触发降级保护" : "正常"} · 丢弃旧记录：${dh.ringBufferDropped ?? 0} 条`,
         `正在运行任务数：${dh.activeTaskCount ?? 0}`,
-        lastDeg ? `最近一次降档：${tierLabel(lastDeg.requestedTier)} → ${tierLabel(lastDeg.effectiveTier)}（${lastDeg.reason || "手机较忙"}）` : "最近一次降档：无",
+        degText,
       ].join("\n");
     }
 

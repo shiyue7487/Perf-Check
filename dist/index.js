@@ -3,7 +3,7 @@
 // 1. 常驻监控（L0/L1/轻量L2）默认开启、低开销、环形缓冲、可随时关闭并彻底释放。
 // 2. 不原地篡改 eventSource.events[name] 数组，彻底保留 once / removeListener / this / autoFireAfterEmit 语义。
 // 3. 深度 Hook（启动期控件归属、逐监听器追踪）仅在启动检测或用户手动开启时生效，结束立即卸载。
-const PERF_CHECK_VERSION = "1.0.0-dev.50";
+const PERF_CHECK_VERSION = "1.0.0-dev.51";
 globalThis.__perfCheckVersion = PERF_CHECK_VERSION;
 const PC_ATTRIB_RESULT_KEY = "perfCheck.attributionResult";
 const STARTUP_TEST_KEY = "perfCheck.startupTest";
@@ -1583,6 +1583,8 @@ async function openFromExtensionPage(button) {
     await mountPerfCheck();
     if (typeof globalThis.__perfCheckOpenPanel === "function") {
       globalThis.__perfCheckOpenPanel();
+    } else if (typeof globalThis.__perfCheckOpenNewUi === "function") {
+      globalThis.__perfCheckOpenNewUi();
     } else {
       throw new Error("面板尚未挂载，请查看浏览器控制台。");
     }
@@ -1590,6 +1592,10 @@ async function openFromExtensionPage(button) {
   } catch (error) {
     console.error("[性能检测] 打开面板失败。", error);
     setExtensionStatus(`打开失败：${error.message}`, true);
+    globalThis.toastr?.error?.(`打开失败：${error.message}`, "性能检测");
+    if (typeof globalThis.__perfCheckOpenNewUi === "function") {
+      try { globalThis.__perfCheckOpenNewUi(`检测发动机挂载异常：${error.message}`); } catch { /* 忽略二次异常 */ }
+    }
   } finally {
     button.disabled = false;
   }
@@ -1712,7 +1718,11 @@ function ensureExtensionControls() {
     entriesRow.appendChild(wrapper);
   });
 
-  content.append(footer, entriesRow);
+  const statusNote = document.createElement("div");
+  statusNote.className = "perf-check-update-status";
+  statusNote.style.cssText = "margin: 6px 4px 2px; font-size: 0.8em; line-height: 1.45; opacity: 0.85; word-break: break-word;";
+
+  content.append(footer, entriesRow, statusNote);
   section.append(head, content);
   host.appendChild(section);
   controlsObserver?.disconnect();
@@ -1854,8 +1864,94 @@ async function mountPerfCheck() {
 }
 globalThis.__perfCheckMount = mountPerfCheck;
 
-// ---- 唯一新版 5 目录主界面浮层壳（懒创建同源 iframe，旧 index.html 仅在后台充当检测发动机） ----
+// ---- 唯一新版 5 目录主界面浮层壳（懒创建同源 iframe，优先 fetch+srcdoc 绕开中文 URL / CSP 拦截，旧 index.html 仅在后台充当检测发动机） ----
 let newUiKeyListenerBound = false;
+let newUiLoadedOnce = false;
+let newUiLoading = false;
+
+function showNewUiErrorCard(overlay, errText) {
+  let card = document.getElementById("perf-check-v2-error");
+  if (!card) {
+    card = document.createElement("div");
+    card.id = "perf-check-v2-error";
+    card.style.cssText = [
+      "position:relative",
+      "width:min(92vw,380px)",
+      "background:#ffffff",
+      "color:#27333d",
+      "border-radius:16px",
+      "padding:18px 16px",
+      "box-shadow:0 18px 48px rgba(0,0,0,0.28)",
+      "font:14px/1.6 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif",
+      "box-sizing:border-box",
+    ].join(";");
+    overlay.appendChild(card);
+  }
+  const safeMsg = String(errText || "页面未能加载")
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  card.innerHTML = `<div style="font-weight:700;font-size:15px;margin-bottom:8px;">性能检测界面加载失败</div>` +
+    `<div style="font-size:12px;color:#6e7b86;word-break:break-word;margin-bottom:14px;">${safeMsg}</div>` +
+    `<div style="display:flex;gap:8px;">` +
+    `<button type="button" data-pc-err="retry" style="flex:1;padding:9px 12px;border:0;border-radius:10px;background:#d65c61;color:#fff;font-weight:700;cursor:pointer;">重试</button>` +
+    `<button type="button" data-pc-err="close" style="flex:1;padding:9px 12px;border:1px solid #d7dfe4;border-radius:10px;background:#edf1f3;color:#27333d;font-weight:700;cursor:pointer;">关闭</button>` +
+    `</div>`;
+  card.style.display = "block";
+  const frame = document.getElementById("perf-check-v2-frame");
+  if (frame) frame.style.display = "none";
+  card.querySelector('[data-pc-err="retry"]')?.addEventListener("click", () => {
+    card.style.display = "none";
+    newUiLoadedOnce = false;
+    if (frame) frame.style.display = "block";
+    void loadNewUiContent(overlay, frame);
+  });
+  card.querySelector('[data-pc-err="close"]')?.addEventListener("click", closeNewUi);
+}
+
+async function loadNewUiContent(overlay, frame) {
+  if (newUiLoadedOnce || newUiLoading) return;
+  newUiLoading = true;
+  const asciiUrl = new URL("../panel-v2.html", import.meta.url).href;
+  const zhUrl = new URL("../性能检测页面.html", import.meta.url).href;
+  let lastErr = "";
+  const supportsSrcdoc = "srcdoc" in frame;
+  try {
+    for (const url of [asciiUrl, zhUrl]) {
+      try {
+        const resp = await fetch(url, { cache: "no-cache" });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status} (${url})`);
+        const htmlText = await resp.text();
+        if (!htmlText || htmlText.length < 200) throw new Error(`页面内容异常 (${url})`);
+        if (supportsSrcdoc) {
+          frame.srcdoc = htmlText;
+        } else {
+          frame.src = url;
+        }
+        const errCard = document.getElementById("perf-check-v2-error");
+        if (errCard) errCard.style.display = "none";
+        frame.style.display = "block";
+        newUiLoadedOnce = true;
+        return;
+      } catch (err) {
+        lastErr = err?.message || String(err);
+      }
+    }
+    // 兜底直接切 iframe src（兼容不支持 fetch 同源脚本的极老 WebView）
+    if (!supportsSrcdoc) {
+      frame.src = asciiUrl;
+      frame.style.display = "block";
+      newUiLoadedOnce = true;
+      return;
+    }
+    throw new Error(lastErr || "无法读取界面文件");
+  } catch (err) {
+    console.error("[性能检测] 新版界面加载失败。", err);
+    setExtensionStatus(`界面加载失败：${err?.message || err}`, true);
+    showNewUiErrorCard(overlay, err?.message || String(err));
+  } finally {
+    newUiLoading = false;
+  }
+}
+
 function ensureNewUiOverlay() {
   let overlay = document.getElementById("perf-check-v2-overlay");
   if (overlay) return overlay;
@@ -1863,30 +1959,40 @@ function ensureNewUiOverlay() {
   overlay = document.createElement("div");
   overlay.id = "perf-check-v2-overlay";
   overlay.style.cssText = [
-    "position:fixed",
-    "inset:0",
-    "z-index:2147483000",
+    "position:fixed !important",
+    "top:0 !important",
+    "right:0 !important",
+    "bottom:0 !important",
+    "left:0 !important",
+    "width:100vw !important",
+    "height:100vh !important",
+    "height:100dvh !important",
+    "z-index:2147483000 !important",
     "display:none",
     "align-items:center",
     "justify-content:center",
     "background:rgba(15,23,35,0.34)",
-    "backdrop-filter:blur(4px)",
-    "-webkit-backdrop-filter:blur(4px)",
     "padding:0",
     "box-sizing:border-box",
+    "pointer-events:auto !important",
+    "visibility:visible !important",
+    "opacity:1 !important",
   ].join(";");
 
   const frame = document.createElement("iframe");
   frame.id = "perf-check-v2-frame";
   frame.title = "ST 星馆 · 性能检测";
-  frame.src = new URL("../性能检测页面.html", import.meta.url).href;
   frame.setAttribute("allow", "clipboard-write");
+  frame.addEventListener("error", () => {
+    newUiLoadedOnce = false;
+    showNewUiErrorCard(overlay, "iframe 渲染失败，请点重试或检查酒馆扩展文件是否完整。");
+  });
   const syncFrameSize = () => {
     const wide = (window.innerWidth || 0) >= 600;
     overlay.style.padding = wide ? "16px" : "0";
     frame.style.cssText = wide
-      ? "width:100%;max-width:540px;height:min(92dvh,880px);border:0;border-radius:18px;box-shadow:0 18px 48px rgba(0,0,0,0.28);background:#f5f6f4;"
-      : "width:100%;height:100%;border:0;border-radius:0;box-shadow:none;background:#f5f6f4;";
+      ? "width:100%;max-width:540px;height:min(92vh,880px);height:min(92dvh,880px);border:0;border-radius:18px;box-shadow:0 18px 48px rgba(0,0,0,0.28);background:#f5f6f4;display:block;"
+      : "width:100%;height:100%;border:0;border-radius:0;box-shadow:none;background:#f5f6f4;display:block;";
   };
   syncFrameSize();
   window.addEventListener("resize", syncFrameSize);
@@ -1908,9 +2014,18 @@ function ensureNewUiOverlay() {
   return overlay;
 }
 
-function openNewUi() {
+function openNewUi(warnMsg = "") {
   const overlay = ensureNewUiOverlay();
-  overlay.style.display = "flex";
+  if (overlay.parentElement === document.body && document.body.lastElementChild !== overlay) {
+    document.body.appendChild(overlay);
+  }
+  overlay.style.setProperty("display", "flex", "important");
+  const frame = document.getElementById("perf-check-v2-frame");
+  if (warnMsg) {
+    showNewUiErrorCard(overlay, warnMsg);
+  } else if (frame) {
+    void loadNewUiContent(overlay, frame);
+  }
   try {
     window.dispatchEvent(new CustomEvent("perf-check:ui-opened"));
   } catch { /* 忽略派发异常 */ }
@@ -1918,7 +2033,7 @@ function openNewUi() {
 
 function closeNewUi() {
   const overlay = document.getElementById("perf-check-v2-overlay");
-  if (overlay) overlay.style.display = "none";
+  if (overlay) overlay.style.setProperty("display", "none", "important");
 }
 
 globalThis.__perfCheckOpenNewUi = openNewUi;

@@ -1347,7 +1347,7 @@
       if (!fabDrag.active) return;
       const dx = ev.clientX - fabDrag.startX;
       const dy = ev.clientY - fabDrag.startY;
-      if (!fabDrag.moved && Math.hypot(dx, dy) > 5) {
+      if (!fabDrag.moved && Math.hypot(dx, dy) > 8) {
         fabDrag.moved = true;
         fab.classList.add("dragging");
       }
@@ -5800,7 +5800,7 @@
       const packet = {
         manifest: {
           tool: "Perf-Check (SillyTavern Deep Trace Profiler)",
-          version: globalThis.__perfCheckVersion || "1.0.0-dev.50",
+          version: globalThis.__perfCheckVersion || "1.0.0-dev.51",
           exportedAt: new Date().toISOString(),
           reportType: rec?.type || "检测报告",
         },
@@ -5953,7 +5953,7 @@
 
       files["overview.json"] = {
         tool: "Perf-Check",
-        version: globalThis.__perfCheckVersion || "1.0.0-dev.50",
+        version: globalThis.__perfCheckVersion || "1.0.0-dev.51",
         exportedAt: new Date().toISOString(),
         environment: {
           browser: getBrowser(),
@@ -6574,14 +6574,14 @@
 
     // 最小受控编程式门面：供 ST星馆独立通信适配器调用，不改变独立运行行为
     globalThis.__perfCheckController = {
-      getVersion: () => globalThis.__perfCheckVersion || "1.0.0-dev.50",
+      getVersion: () => globalThis.__perfCheckVersion || "1.0.0-dev.51",
       isMounted: () => true,
       openPanel: () => openPanel(),
       getStatus() {
         const mon = getMonitor();
         const monSummary = mon?.getSummary?.() || null;
         return {
-          pluginVersion: globalThis.__perfCheckVersion || "1.0.0-dev.50",
+          pluginVersion: globalThis.__perfCheckVersion || "1.0.0-dev.51",
           mounted: true,
           traceState: state.finalizing ? "stopping" : (state.running ? "running" : "idle"),
           cardState: state.card.active ? "active" : (state.card.armed ? "armed" : "idle"),
