@@ -1809,7 +1809,7 @@ function createAlwaysOnMonitor() {
     const chromeM = ua.match(/Chrome\/(\d+)/i);
     const webViewVer = chromeM ? `Chromium ${chromeM[1]}` : "未知内核";
     const pssMb = Number(androidRuntime?.appPss?.totalPssMb ?? -1);
-    const availMb = Number(androidRuntime?.systemMem?.availMb ?? -1);
+    const availMb = Number(androidRuntime?.systemMemory?.availMemMb ?? androidRuntime?.systemMem?.availMb ?? -1);
     const thermalLabel = String(androidRuntime?.thermal?.label || "未知");
     const idleMs = Number(idleRafAvgMs);
 

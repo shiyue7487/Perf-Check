@@ -584,6 +584,7 @@ function createAdapter() {
       case "FRAME_BREAKDOWN_RESULT":
       case "CROSS_LAYER_TIMELINE_RESULT":
       case "BACKEND_EXPORT_RESULT":
+      case "SAFE_BACKUP_PRECHECK_RESULT":
       case "COMMAND_ACK":
       case "COMMAND_REJECTED": {
         settlePendingBackend(requestId, msg.type, payload);
