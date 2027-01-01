@@ -295,12 +295,63 @@ function createAdapter() {
     }
   }
 
+  function readProbeHealth() {
+    const mon = globalThis.__perfCheckMonitor;
+    if (!mon) {
+      return {
+        probeInstalled: false,
+        dailyEnabled: false,
+        activeObserverCount: 0,
+        observerErrorCount: 1,
+        lastError: "monitor_missing",
+        probeHealthy: false,
+        stoppedAtMs: 0,
+      };
+    }
+    try {
+      if (typeof mon.getHealth === "function") {
+        const h = mon.getHealth() || {};
+        return {
+          probeInstalled: Boolean(h.probeInstalled !== false),
+          dailyEnabled: Boolean(h.dailyEnabled),
+          activeObserverCount: Number(h.activeObserverCount || 0) || 0,
+          observerErrorCount: Number(h.observerErrorCount || 0) || 0,
+          lastError: String(h.lastError || "").slice(0, 120),
+          probeHealthy: Boolean(h.probeHealthy),
+          stoppedAtMs: Number(h.stoppedAtMs || h.lastStoppedAt || 0) || 0,
+        };
+      }
+      const enabled = Boolean(mon.isEnabled?.());
+      return {
+        probeInstalled: true,
+        dailyEnabled: enabled,
+        activeObserverCount: 0,
+        observerErrorCount: 0,
+        lastError: "monitor_getHealth_unavailable",
+        probeHealthy: false,
+        stoppedAtMs: 0,
+      };
+    } catch (err) {
+      return {
+        probeInstalled: true,
+        dailyEnabled: false,
+        activeObserverCount: 0,
+        observerErrorCount: 1,
+        lastError: String(err?.message || err || "probe_health_read_error").slice(0, 120),
+        probeHealthy: false,
+        stoppedAtMs: 0,
+      };
+    }
+  }
+
   function readStatusSnapshot() {
     const ctrl = globalThis.__perfCheckController;
     const mon = globalThis.__perfCheckMonitor;
+    const probeHealth = readProbeHealth();
     if (ctrl && typeof ctrl.getStatus === "function") {
       return {
         ...ctrl.getStatus(),
+        probeHealth,
         adapterOverhead: { ...adapterOverhead },
       };
     }
@@ -326,6 +377,7 @@ function createAdapter() {
       monitorSelfOverhead: monSummary?.selfOverhead || null,
       latestReportId: "",
       recordCount: 0,
+      probeHealth,
       adapterOverhead: { ...adapterOverhead },
     };
   }
@@ -540,6 +592,8 @@ function createAdapter() {
           traceState: snap.traceState,
           elapsedMs: snap.elapsedMs,
           mounted: snap.mounted,
+          dailyEnabled: Boolean(snap.dailyEnabled),
+          probeHealth: snap.probeHealth,
           adapterOverhead: { ...adapterOverhead },
         }, { requestId, sessionId: snap.sessionId || sessionId });
         return;
@@ -576,7 +630,7 @@ function createAdapter() {
           return;
         }
         send("COMMAND_ACK", { status: "accepted", command: msg.type, enabled: res.enabled }, { requestId, sessionId });
-        send("DAILY_STATUS", { enabled: res.enabled, uptimeMs: res.uptimeMs, anomalies: res.anomalies }, { requestId, sessionId });
+        send("DAILY_STATUS", { enabled: res.enabled, uptimeMs: res.uptimeMs, anomalies: res.anomalies, probeHealth: readProbeHealth() }, { requestId, sessionId });
         return;
       }
       case "GET_DAILY_REPORT": {
@@ -765,6 +819,18 @@ function createAdapter() {
   };
 
   if (typeof globalThis.addEventListener === "function") {
+    globalThis.addEventListener("perf-check:monitor-changed", () => {
+      if (!hostState.bridgeEnabled || !hostState.connected) return;
+      const mon = globalThis.__perfCheckMonitor;
+      const s = mon?.getSummary?.() || null;
+      const ph = readProbeHealth();
+      send("DAILY_STATUS", {
+        enabled: Boolean(ph.dailyEnabled),
+        uptimeMs: s?.uptimeMs || 0,
+        anomalies: s?.anomalyTotal || 0,
+        probeHealth: ph,
+      });
+    });
     globalThis.addEventListener("pagehide", () => {
       rejectAllPendingBackend("PAGE_EXIT", "页面已退出，挂起请求已取消");
       if (hostState.bridgeEnabled) {

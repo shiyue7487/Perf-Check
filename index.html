@@ -3949,7 +3949,14 @@
         cur.forcedLayoutMs += s.forcedLayoutMs || 0;
         cur.files.push(s);
       });
-      return [...byExt.values()].sort((a, b) => b.totalMs - a.totalMs);
+      return [...byExt.values()]
+        .map((cur) => ({
+          ...cur,
+          cumulativeMs: Math.round(cur.totalMs),
+          maxSingleMs: Math.round(cur.maxMs),
+          avgMs: cur.count ? Math.round(cur.totalMs / cur.count) : 0,
+        }))
+        .sort((a, b) => b.totalMs - a.totalMs);
     }
 
     function createDailyUserReport(customSum = null, isPrevious = false) {
@@ -3985,10 +3992,23 @@
         lines.push(`${index + 1}. ${at} · 峰值 ${formatDuration(incident.impact)} · ${indicators}${incident.source ? ` · 来源线索：${incident.source}` : ""}`);
       });
 
-      lines.push("", "二、扩展卡顿总账排行（按前端原样名称合并统计）");
+      const r60 = sum.recent60s || null;
+      if (r60) {
+        const covSec = Math.round((r60.coveredMs || 0) / 1000);
+        lines.push("", `二、最近 60 秒窗口内卡顿统计（实际覆盖 ${covSec}s${r60.truncated ? "，缓冲溢出已截断" : ""}；单次最长 vs 离散累计分开看）`);
+        lines.push(`· 长帧 ${r60.loafCount} 次：单次最长 ${formatDuration(r60.maxSingleLoafMs)} · 窗口离散累计 ${formatDuration(r60.totalLoafMs)}（非连续卡顿）`);
+        lines.push(`· 长任务 ${r60.longTaskCount} 次：单次最长 ${formatDuration(r60.longTaskMaxSingleMs)} · 窗口离散累计 ${formatDuration(r60.longTaskTotalMs)}`);
+        const r60Exts = aggregateDailyByExtension(r60.scriptRank60s || []);
+        if (!r60Exts.length) lines.push("· 最近 60 秒内暂未捕获到带脚本来源的慢长帧。");
+        else r60Exts.slice(0, 6).forEach((ext, i) => {
+          lines.push(`  ${i + 1}. ${ext.name}：单次最长 ${formatDuration(ext.maxSingleMs)} · 60秒累计 ${formatDuration(ext.cumulativeMs)}（${ext.count} 次）`);
+        });
+      }
+
+      lines.push("", `二·补、扩展卡顿全会话累计总账（已持续 ${formatUptime(sum.uptimeMs)}；累计执行时间 ≠ 连续卡顿，请结合单次最长判断）`);
       if (!extTotals.length) lines.push("暂未捕获到明确来源的卡顿。");
       else extTotals.slice(0, 10).forEach((ext, i) => {
-        lines.push(`${i + 1}. ${ext.name}：卡顿 ${ext.count} 次，累计耗时 ${formatDuration(ext.totalMs)}，最长单次 ${formatDuration(ext.maxMs)}`);
+        lines.push(`${i + 1}. ${ext.name}：${ext.count} 次，单次最长 ${formatDuration(ext.maxSingleMs)}，全会话离散累计 ${formatDuration(ext.cumulativeMs)}`);
       });
 
       if (errGroups.length) {
@@ -6810,21 +6830,57 @@
         const n = Math.max(1, Math.min(20, Number(limit) || 8));
         const mon = getMonitor();
         const sum = mon?.getSummary?.() || null;
+        const uptimeMs = sum?.uptimeMs || 0;
         const suspects = sum?.scriptRank
           ? aggregateDailyByExtension(sum.scriptRank).slice(0, n).map((e) => ({
             name: e.name,
             count: e.count,
             totalMs: Math.round(e.totalMs),
+            cumulativeMs: Math.round(e.totalMs),
             maxMs: Math.round(e.maxMs),
+            maxSingleMs: Math.round(e.maxMs),
+            avgMs: e.count ? Math.round(e.totalMs / e.count) : 0,
+            sessionUptimeMs: uptimeMs,
+            scope: "session_cumulative",
             category: e.category || "",
           }))
           : [];
+        const r60Raw = sum?.recent60s || null;
+        const recent60s = r60Raw
+          ? {
+            windowMs: r60Raw.windowMs || 60000,
+            coveredMs: r60Raw.coveredMs || 0,
+            windowComplete: Boolean(r60Raw.windowComplete),
+            truncated: Boolean(r60Raw.truncated),
+            loafCount: r60Raw.loafCount || 0,
+            totalLoafMs: Math.round(r60Raw.totalLoafMs || 0),
+            maxSingleLoafMs: Math.round(r60Raw.maxSingleLoafMs || 0),
+            longTaskCount: r60Raw.longTaskCount || 0,
+            longTaskMaxSingleMs: Math.round(r60Raw.longTaskMaxSingleMs || 0),
+            suspects: aggregateDailyByExtension(r60Raw.scriptRank60s || []).slice(0, n).map((e) => ({
+              name: e.name,
+              count: e.count,
+              cumulativeMs: Math.round(e.totalMs),
+              totalMs: Math.round(e.totalMs),
+              maxSingleMs: Math.round(e.maxMs),
+              maxMs: Math.round(e.maxMs),
+              avgMs: e.count ? Math.round(e.totalMs / e.count) : 0,
+              scope: "recent_60s",
+            })),
+            pureLayoutLoaf: {
+              count: r60Raw.unattributedCount || 0,
+              cumulativeMs: Math.round(r60Raw.unattributedMs || 0),
+              maxSingleMs: Math.round(r60Raw.unattributedMaxMs || 0),
+            },
+          }
+          : null;
         return {
           available: Boolean(sum),
           enabled: Boolean(sum?.enabled),
-          uptimeMs: sum?.uptimeMs || 0,
+          uptimeMs,
           totals: sum?.totals || null,
           suspects,
+          recent60s,
           domCount: document.getElementsByTagName("*").length,
           messageCount: document.querySelectorAll("#chat .mes").length,
           pureLayoutLoaf: {

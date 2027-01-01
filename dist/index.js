@@ -592,6 +592,10 @@ function createAlwaysOnMonitor() {
     unattributedLoafMs: 0,
     resourceStats: new Map(), // shortPath -> { url, shortPath, category, label, count, maxMs, totalMs, failCount }
     selfOverhead: { callbacks: 0, totalMs: 0, maxMs: 0 },
+    activeObservers: [],
+    observerErrorCount: 0,
+    lastObserverError: "",
+    lastStoppedAt: 0,
   };
 
   const cleanups = [];
@@ -603,14 +607,38 @@ function createAlwaysOnMonitor() {
     const t0 = performance.now();
     try {
       return fn();
-    } catch {
-      /* 监控器内部异常完全隔离，绝不影响酒馆 */
+    } catch (err) {
+      /* 监控器内部异常完全隔离，同时计入探针健康状态 */
+      state.observerErrorCount += 1;
+      state.lastObserverError = String(err?.message || err || "observer_callback_error").slice(0, 120);
     } finally {
       const dt = performance.now() - t0;
       state.selfOverhead.callbacks += 1;
       state.selfOverhead.totalMs += dt;
       if (dt > state.selfOverhead.maxMs) state.selfOverhead.maxMs = dt;
     }
+  }
+
+  function resolveLoafScriptKey(sc) {
+    let key = sc.shortPath;
+    let label = sc.categoryLabel;
+    if (!key) {
+      const itype = String(sc.invokerType || "").toLowerCase();
+      const hint = String(sc.invoker || sc.fn || "").trim().slice(0, 40);
+      if (itype === "event-listener") {
+        key = `内联事件监听:${hint || "匿名"}`;
+      } else if (itype === "user-callback") {
+        key = `定时器/回调:${hint || "setTimeout/rAF"}`;
+      } else if (itype === "resolve-promise" || itype === "reject-promise") {
+        key = `异步微任务:${hint || "Promise"}`;
+      } else if (itype === "classic-script" || itype === "module-script") {
+        key = `内联/角色卡脚本:${hint || "inline"}`;
+      } else {
+        key = `动态/匿名脚本:${hint || itype || "无文件名"}`;
+      }
+      label = key;
+    }
+    return { key, label };
   }
 
   function recordLoaf(parsed) {
@@ -636,24 +664,7 @@ function createAlwaysOnMonitor() {
       return;
     }
     for (const sc of parsed.scripts) {
-      let key = sc.shortPath;
-      let label = sc.categoryLabel;
-      if (!key) {
-        const itype = String(sc.invokerType || "").toLowerCase();
-        const hint = String(sc.invoker || sc.fn || "").trim().slice(0, 40);
-        if (itype === "event-listener") {
-          key = `内联事件监听:${hint || "匿名"}`;
-        } else if (itype === "user-callback") {
-          key = `定时器/回调:${hint || "setTimeout/rAF"}`;
-        } else if (itype === "resolve-promise" || itype === "reject-promise") {
-          key = `异步微任务:${hint || "Promise"}`;
-        } else if (itype === "classic-script" || itype === "module-script") {
-          key = `内联/角色卡脚本:${hint || "inline"}`;
-        } else {
-          key = `动态/匿名脚本:${hint || itype || "无文件名"}`;
-        }
-        label = key;
-      }
+      const { key, label } = resolveLoafScriptKey(sc);
       let item = state.scriptStats.get(key);
       if (!item) {
         if (state.scriptStats.size >= 160) continue;
@@ -968,11 +979,39 @@ function createAlwaysOnMonitor() {
     } catch { /* 忽略无法连接 eventSource */ }
   }
 
+  function getHealth() {
+    const activeCount = state.activeObservers.length;
+    return {
+      probeInstalled: true,
+      dailyEnabled: Boolean(state.enabled),
+      activeObserverCount: activeCount,
+      activeObservers: state.activeObservers.slice(),
+      observerErrorCount: state.observerErrorCount,
+      lastError: state.lastObserverError,
+      probeHealthy: Boolean(state.enabled && activeCount > 0 && state.observerErrorCount === 0),
+      startedAt: state.startedAt,
+      lastStoppedAt: state.lastStoppedAt,
+      stoppedAtMs: state.enabled ? 0 : state.lastStoppedAt,
+      uptimeMs: state.enabled ? Math.max(0, Math.round(performance.now() - state.startedPerf)) : 0,
+    };
+  }
+
+  function emitMonitorHealthChanged() {
+    try {
+      window.dispatchEvent(new CustomEvent("perf-check:monitor-changed", {
+        detail: { enabled: Boolean(state.enabled), probeHealth: getHealth() },
+      }));
+    } catch { /* 忽略派发异常 */ }
+  }
+
   function start() {
     if (state.enabled) return;
     state.enabled = true;
     state.startedAt = Date.now();
     state.startedPerf = performance.now();
+    state.activeObservers = [];
+    state.observerErrorCount = 0;
+    state.lastObserverError = "";
 
     // 1. LongTask
     if (capabilities.longTask) {
@@ -996,8 +1035,12 @@ function createAlwaysOnMonitor() {
           }
         }));
         obs.observe({ type: "longtask", buffered: true });
+        state.activeObservers.push("longtask");
         cleanups.push(() => obs.disconnect());
-      } catch { /* 忽略 */ }
+      } catch (err) {
+        state.observerErrorCount += 1;
+        state.lastObserverError = String(err?.message || err || "longtask_observe_failed").slice(0, 120);
+      }
     }
 
     // 2. LoAF (Long Animation Frames)
@@ -1010,8 +1053,12 @@ function createAlwaysOnMonitor() {
           }
         }));
         obs.observe({ type: "long-animation-frame", buffered: true });
+        state.activeObservers.push("long-animation-frame");
         cleanups.push(() => obs.disconnect());
-      } catch { /* 忽略 */ }
+      } catch (err) {
+        state.observerErrorCount += 1;
+        state.lastObserverError = String(err?.message || err || "loaf_observe_failed").slice(0, 120);
+      }
     }
 
     // 3. Event Timing（点击/输入/按键等交互延迟 >= 40ms）
@@ -1043,8 +1090,12 @@ function createAlwaysOnMonitor() {
           }
         }));
         obs.observe({ type: "event", buffered: true, durationThreshold: 40 });
+        state.activeObservers.push("event");
         cleanups.push(() => obs.disconnect());
-      } catch { /* 忽略 */ }
+      } catch (err) {
+        state.observerErrorCount += 1;
+        state.lastObserverError = String(err?.message || err || "event_observe_failed").slice(0, 120);
+      }
     }
 
     // 4. Layout Shift（非用户主动输入导致的布局抖动）
@@ -1071,8 +1122,12 @@ function createAlwaysOnMonitor() {
           }
         }));
         obs.observe({ type: "layout-shift", buffered: true });
+        state.activeObservers.push("layout-shift");
         cleanups.push(() => obs.disconnect());
-      } catch { /* 忽略 */ }
+      } catch (err) {
+        state.observerErrorCount += 1;
+        state.lastObserverError = String(err?.message || err || "layout_shift_observe_failed").slice(0, 120);
+      }
     }
 
     // 5. Resource Timing（高频重复请求 & 慢请求）
@@ -1114,8 +1169,12 @@ function createAlwaysOnMonitor() {
           }
         }));
         obs.observe({ type: "resource", buffered: true });
+        state.activeObservers.push("resource");
         cleanups.push(() => obs.disconnect());
-      } catch { /* 忽略 */ }
+      } catch (err) {
+        state.observerErrorCount += 1;
+        state.lastObserverError = String(err?.message || err || "resource_observe_failed").slice(0, 120);
+      }
     }
 
     // 6. L0 全局错误 / 未捕获 Promise / 资源加载失败
@@ -1175,11 +1234,14 @@ function createAlwaysOnMonitor() {
 
     // 8. 轻量 L2 酒馆事件总线追踪
     void attachEventBus();
+    emitMonitorHealthChanged();
   }
 
   function stop() {
     if (!state.enabled) return;
     state.enabled = false;
+    state.activeObservers = [];
+    state.lastStoppedAt = Date.now();
     while (cleanups.length) {
       const fn = cleanups.pop();
       try { fn(); } catch { /* 忽略 */ }
@@ -1187,6 +1249,7 @@ function createAlwaysOnMonitor() {
     if (!deepEventCallback && !STARTUP_ACTIVE && typeof eventBusRestore === "function") {
       try { eventBusRestore(); } catch { /* 忽略 */ }
     }
+    emitMonitorHealthChanged();
   }
 
   function clear() {
@@ -1235,12 +1298,134 @@ function createAlwaysOnMonitor() {
     return { loafs, longTasks, interactions, layoutShifts, errors, events };
   }
 
+  /**
+   * P0-4：基于现有环形缓冲按需计算最近 N 毫秒窗口统计（零新增定时器/监听器）
+   * 严格区分窗口离散累计（cumulativeMs）与单次最长（maxSingleMs），绝不将累计等同连续卡顿。
+   */
+  function computeRecentWindowStats(windowMs = 60000) {
+    const winMs = Math.max(1000, Number(windowMs) || 60000);
+    const now = Date.now();
+    const cutoff = now - winMs;
+    const uptimeMs = Math.max(0, Math.round(performance.now() - state.startedPerf));
+
+    const oldestLoafAt = state.loafs.length ? (Number(state.loafs[0].at) || now) : now;
+    const oldestLtAt = state.longTasks.length ? (Number(state.longTasks[0].at) || now) : now;
+    const loafBufferOverflowedInWindow = state.totals.droppedLoafs > 0 && oldestLoafAt > cutoff;
+    const ltBufferOverflowedInWindow = state.totals.droppedLongTasks > 0 && oldestLtAt > cutoff;
+    const truncated = loafBufferOverflowedInWindow || ltBufferOverflowedInWindow;
+
+    const effectiveStart = Math.max(
+      Number(state.startedAt) || cutoff,
+      cutoff,
+      loafBufferOverflowedInWindow ? oldestLoafAt : cutoff,
+      ltBufferOverflowedInWindow ? oldestLtAt : cutoff,
+    );
+    const coveredMs = Math.max(0, Math.min(winMs, now - effectiveStart));
+    const windowComplete = !truncated && uptimeMs >= winMs;
+
+    const recentLoafs = state.loafs.filter((x) => (Number(x.at) || 0) >= cutoff);
+    const recentLongTasks = state.longTasks.filter((x) => (Number(x.at) || 0) >= cutoff);
+
+    let totalLoafMs = 0;
+    let maxSingleLoafMs = 0;
+    let blockingTotalMs = 0;
+    let maxSingleBlockingMs = 0;
+    let unattributedCount = 0;
+    let unattributedMs = 0;
+    let unattributedMaxMs = 0;
+    const statsMap = new Map();
+
+    for (const lf of recentLoafs) {
+      const dur = Number(lf.duration) || 0;
+      const blk = Number(lf.blockingDuration) || 0;
+      totalLoafMs += dur;
+      if (dur > maxSingleLoafMs) maxSingleLoafMs = dur;
+      blockingTotalMs += blk;
+      if (blk > maxSingleBlockingMs) maxSingleBlockingMs = blk;
+
+      const scripts = Array.isArray(lf.scripts) ? lf.scripts : [];
+      if (!scripts.length) {
+        unattributedCount += 1;
+        unattributedMs += dur;
+        if (dur > unattributedMaxMs) unattributedMaxMs = dur;
+        continue;
+      }
+      for (const sc of scripts) {
+        const { key, label } = resolveLoafScriptKey(sc);
+        const scDur = Number(sc.duration) || 0;
+        let cur = statsMap.get(key);
+        if (!cur) {
+          cur = {
+            key,
+            label,
+            shortPath: sc.shortPath || key,
+            category: sc.category || "unknown",
+            count: 0,
+            totalMs: 0,
+            maxMs: 0,
+            forcedLayoutMs: 0,
+          };
+          statsMap.set(key, cur);
+        }
+        cur.count += 1;
+        cur.totalMs += scDur;
+        if (scDur > cur.maxMs) cur.maxMs = scDur;
+        cur.forcedLayoutMs += Number(sc.forcedLayoutMs) || 0;
+      }
+    }
+
+    const scriptRank60s = [...statsMap.values()]
+      .map((s) => ({
+        ...s,
+        totalMs: Number(s.totalMs.toFixed(1)),
+        cumulativeMs: Number(s.totalMs.toFixed(1)),
+        maxMs: Number(s.maxMs.toFixed(1)),
+        maxSingleMs: Number(s.maxMs.toFixed(1)),
+        avgMs: s.count ? Number((s.totalMs / s.count).toFixed(1)) : 0,
+        scope: "recent_60s",
+      }))
+      .sort((a, b) => (b.maxSingleMs - a.maxSingleMs) || (b.cumulativeMs - a.cumulativeMs));
+
+    let longTaskTotalMs = 0;
+    let longTaskMaxSingleMs = 0;
+    for (const lt of recentLongTasks) {
+      const d = Number(lt.duration) || 0;
+      longTaskTotalMs += d;
+      if (d > longTaskMaxSingleMs) longTaskMaxSingleMs = d;
+    }
+
+    return {
+      windowMs: winMs,
+      coveredMs,
+      windowComplete,
+      truncated,
+      loafCount: recentLoafs.length,
+      totalLoafMs: Number(totalLoafMs.toFixed(1)),
+      maxSingleLoafMs: Number(maxSingleLoafMs.toFixed(1)),
+      blockingTotalMs: Number(blockingTotalMs.toFixed(1)),
+      maxSingleBlockingMs: Number(maxSingleBlockingMs.toFixed(1)),
+      longTaskCount: recentLongTasks.length,
+      longTaskTotalMs: Number(longTaskTotalMs.toFixed(1)),
+      longTaskMaxSingleMs: Number(longTaskMaxSingleMs.toFixed(1)),
+      unattributedCount,
+      unattributedMs: Number(unattributedMs.toFixed(1)),
+      unattributedMaxMs: Number(unattributedMaxMs.toFixed(1)),
+      scriptRank60s,
+      semanticsNote: "60秒窗口统计与会话累计分开计算；cumulativeMs 为多次离散执行累计，不等于用户连续卡顿时长，单次体感卡顿以 maxSingleMs 为准",
+    };
+  }
+
   function getSummary() {
     const scriptRank = [...state.scriptStats.values()]
       .map((s) => ({
         ...s,
         fnSamples: [...s.fnSamples],
+        totalMs: Number(s.totalMs.toFixed(1)),
+        cumulativeMs: Number(s.totalMs.toFixed(1)),
+        maxMs: Number(s.maxMs.toFixed(1)),
+        maxSingleMs: Number(s.maxMs.toFixed(1)),
         avgMs: s.count ? Number((s.totalMs / s.count).toFixed(1)) : 0,
+        scope: "session_cumulative",
       }))
       .sort((a, b) => b.totalMs - a.totalMs);
 
@@ -1292,6 +1477,7 @@ function createAlwaysOnMonitor() {
       repeatResources,
       unattributedLoafCount: state.unattributedLoafCount,
       unattributedLoafMs: state.unattributedLoafMs,
+      recent60s: computeRecentWindowStats(60000),
       selfOverhead: {
         callbacks: state.selfOverhead.callbacks,
         totalMs: Number(state.selfOverhead.totalMs.toFixed(1)),
@@ -1358,11 +1544,12 @@ function createAlwaysOnMonitor() {
     stop,
     clear,
     isEnabled: () => state.enabled,
+    getHealth,
     setEnabled(flag) {
       writeMonitorConfig({ enabled: Boolean(flag) });
       if (flag) start();
       else stop();
-      window.dispatchEvent(new CustomEvent("perf-check:monitor-changed", { detail: { enabled: state.enabled } }));
+      emitMonitorHealthChanged();
     },
     isAutoSaveEnabled: () => readMonitorConfig().autoSave,
     setAutoSaveEnabled(flag) {

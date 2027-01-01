@@ -704,25 +704,44 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
       else if (next === "warn" && level === "good") level = "warn";
     };
 
+    const r60Suspects = Array.isArray(ctx?.recent60s?.suspects) ? ctx.recent60s.suspects : [];
     const suspects = Array.isArray(ctx?.suspects) ? ctx.suspects : [];
-    if (suspects.length > 0) {
-      const top = suspects[0];
-      const name = top.name || "未知脚本";
-      const totalMs = Math.round(Number(top.totalMs) || 0);
-      const maxMs = Math.round(Number(top.maxMs) || 0);
-      if (totalMs >= 100 || maxMs >= 50) {
-        bump(maxMs >= 200 || totalMs >= 500 ? "bad" : "warn");
+    const primary = r60Suspects[0] || suspects[0] || null;
+    if (primary) {
+      const name = primary.name || "未知脚本";
+      const matchSess = suspects.find((s) => s.name === name) || (r60Suspects.length ? null : primary);
+      const matchR60 = r60Suspects.find((s) => s.name === name) || null;
+      const maxMs = Math.round(Number(matchR60?.maxSingleMs ?? matchR60?.maxMs ?? primary.maxSingleMs ?? primary.maxMs) || 0);
+      const r60Ms = Math.round(Number(matchR60?.cumulativeMs ?? matchR60?.totalMs) || 0);
+      const r60Cnt = Number(matchR60?.count) || 0;
+      const cumMs = Math.round(Number(matchSess?.cumulativeMs ?? matchSess?.totalMs ?? primary.cumulativeMs ?? primary.totalMs) || 0);
+      const uptimeLabel = ctx?.sessionUptimeMs ? fmtUptime(ctx.sessionUptimeMs) : "本会话";
+
+      // P0-4：判级以「单次最慢」和「最近 60 秒窗口」为主；绝不因长时间会话累计 >=500ms 就误亮红卡
+      if (maxMs >= 200) {
+        bump("bad");
+      } else if (maxMs >= 80 || (r60Ms >= 400 && r60Cnt >= 3)) {
+        bump("warn");
+      } else if (r60Ms >= 150 || cumMs >= 1000) {
+        bump("warn");
+      }
+
+      if (maxMs >= 50 || r60Ms >= 100 || cumMs >= 300) {
+        const r60Part = matchR60 ? ` · 最近60秒累计 ${r60Ms}ms（${r60Cnt}次）` : " · 最近60秒无慢帧";
         items.push({
           cls: "confirmed",
-          badge: "已确认线索",
-          text: `${name}：累计耗时 ${totalMs}ms，单次最慢 ${maxMs}ms${top.count ? `（触发 ${top.count} 次）` : ""}`,
+          badge: "来源已确认",
+          text: `${name}：单次最慢 ${maxMs}ms${r60Part} · 全会话累计 ${cumMs}ms（已运行${uptimeLabel}，离散总和≠连续卡顿）`,
         });
-        if (suspects.length > 1) {
-          const second = suspects[1];
+        const altList = r60Suspects.length ? r60Suspects : suspects;
+        if (altList.length > 1) {
+          const second = altList[1];
+          const sMax = Math.round(Number(second.maxSingleMs ?? second.maxMs) || 0);
+          const sCum = Math.round(Number(second.cumulativeMs ?? second.totalMs) || 0);
           items.push({
             cls: "suspect",
             badge: "其次关注",
-            text: `${second.name || "未知脚本"}：累计 ${Math.round(Number(second.totalMs) || 0)}ms，最慢 ${Math.round(Number(second.maxMs) || 0)}ms`,
+            text: `${second.name || "未知脚本"}：单次最慢 ${sMax}ms · ${r60Suspects.length ? "60秒累计" : "会话累计"} ${sCum}ms（${second.count || 0}次）`,
           });
         }
       }
@@ -836,9 +855,10 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
     const rowsHtml = items.length
       ? items.map((it) => `<li class="verdict-item"><span class="verdict-badge ${it.cls}">${escapeHtml(it.badge)}</span><span>${escapeHtml(it.text)}</span></li>`).join("")
       : `<li class="verdict-item"><span class="verdict-badge ok">正常</span><span>${escapeHtml(emptyMsg)}</span></li>`;
+    const boundaryNote = "口径与边界：① 累计时间为多次离散耗时总和，不等于用户连续卡顿时长，单次卡顿请看「单次最慢」；②「来源已确认」仅代表抓到文件出处，不等于已证实责任或因果关系。";
     const noteHtml = ctx?.note
-      ? `<div class="verdict-note">${escapeHtml(ctx.note)}</div>`
-      : (items.some((it) => it.cls === "suspect") ? `<div class="verdict-note">注：「高度疑似」表示有间接证据或时间重合，不等同于已实锤的唯一原因。</div>` : "");
+      ? `<div class="verdict-note">${escapeHtml(ctx.note)}<br>${escapeHtml(boundaryNote)}</div>`
+      : `<div class="verdict-note">${escapeHtml(boundaryNote)}</div>`;
     card.innerHTML = `<div class="verdict-head"><b>${escapeHtml(ctx?.title || title)}</b></div><ul class="verdict-list">${rowsHtml}</ul>${noteHtml}`;
     return card;
   }
@@ -977,15 +997,48 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
       `3. 后台繁忙度（事件循环）：${ns.nodeEventLoop?.text || "未知"}`,
       `4. 慢函数抓取能力：${ns.nodeProfiler?.text || "未知"}`,
     ];
-    const topFns = Array.isArray(ns.latestProfile?.topFunctions) ? ns.latestProfile.topFunctions.slice(0, 3) : [];
-    if (topFns.length) {
-      lines.push("最近抓取到的前 3 个慢函数：");
-      topFns.forEach((fn, idx) => {
-        const file = fn.url ? String(fn.url).split("/").pop() : "未知文件";
-        lines.push(`  ${idx + 1}. ${fn.functionName || "(匿名函数)"} — ${file}${fn.lineNumber ? `:${fn.lineNumber}` : ""}${fn.selfTimeMs ? `（${fn.selfTimeMs}ms）` : ""}`);
-      });
+    const lp = ns.latestProfile;
+    if (lp && lp.available !== false) {
+      const intervalMs = Math.max(1, Math.round((Number(lp.samplingIntervalUs) || 5000) / 1000));
+      let timeMeta = "采样时间未知";
+      if (Number(lp.endedAtMs) > 0) {
+        const endDate = new Date(Number(lp.endedAtMs));
+        const endStr = endDate.toTimeString().slice(0, 8);
+        const ageSec = Math.max(0, Math.floor((Date.now() - Number(lp.endedAtMs)) / 1000));
+        let ageStr = `${ageSec} 秒前`;
+        if (ageSec >= 3600) ageStr = `${Math.floor(ageSec / 3600)} 小时 ${Math.floor((ageSec % 3600) / 60)} 分前`;
+        else if (ageSec >= 60) ageStr = `${Math.floor(ageSec / 60)} 分 ${ageSec % 60} 秒前`;
+        timeMeta = `结束于 ${endStr} · 距今 ${ageStr}`;
+      }
+      lines.push(`最近一次慢函数采样（历史记录 · ${timeMeta} · ${intervalMs}ms 抽样估算，非精确 CPU 时间）：`);
+      const topFns = Array.isArray(lp.topFunctions) ? lp.topFunctions.slice(0, 3) : [];
+      if (topFns.length) {
+        topFns.forEach((fn, idx) => {
+          const rawUrl = fn.url ? String(fn.url) : "";
+          const file = rawUrl ? rawUrl.split("/").pop() : "未知文件";
+          const uncertain = fn.sourceCertainty === "uncertain" || !rawUrl || rawUrl === "(unknown)";
+          const selfVal = Number.isFinite(Number(fn.selfMs))
+            ? Number(fn.selfMs)
+            : (Number.isFinite(Number(fn.selfTimeMs)) ? Number(fn.selfTimeMs) : null);
+          const metaParts = [];
+          if (selfVal !== null) metaParts.push(`抽样估算 ${selfVal}ms`);
+          if (Number(fn.hitCount) > 0) metaParts.push(`${fn.hitCount} 样本`);
+          lines.push(`  ${idx + 1}. ${fn.functionName || "(匿名函数)"} — ${file}${fn.lineNumber ? `:${fn.lineNumber}` : ""}${uncertain ? " [来源不确定]" : ""}${metaParts.length ? `（${metaParts.join(" · ")}）` : ""}`);
+        });
+      } else {
+        lines.push(`  本次采样未捕获到业务慢函数（不伪造排名；原因：${lp.captureNotice || "窗口内未命中业务阻塞"}）`);
+      }
+      const overheadVal = Number.isFinite(Number(lp.selfOverheadMs)) ? Number(lp.selfOverheadMs) : 0;
+      const diagHits = Number(lp.diagSelfHitCount) || 0;
+      const diagSampleMs = Number.isFinite(Number(lp.diagSelfSampleMs)) ? Number(lp.diagSelfSampleMs) : 0;
+      const diagPart = diagHits > 0
+        ? ` · 采样命中探针自身帧 ${diagHits} 样本/抽样估算约 ${diagSampleMs}ms（原始帧证据已保留在 AI 数据）`
+        : "";
+      lines.push(`诊断器自身开销（独立统计，已剥离业务排行）：启停解析实测 ${overheadVal}ms${diagPart}`);
+      if (lp.captureNotice && topFns.length) lines.push(`说明：${lp.captureNotice}`);
+    } else if (lp?.captureNotice) {
+      lines.push(`说明：${lp.captureNotice}`);
     }
-    if (ns.latestProfile?.captureNotice) lines.push(`说明：${ns.latestProfile.captureNotice}`);
     return lines.join("\n");
   }
 
@@ -1162,6 +1215,8 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
     const snap = pageState.lastSnapshot;
     renderVerdictInto("dailyVerdictHost", (dailySuspectsInfo || snap) ? {
       suspects: dailySuspectsInfo?.suspects || [],
+      recent60s: dailySuspectsInfo?.recent60s || null,
+      sessionUptimeMs: dailySuspectsInfo?.uptimeMs || 0,
       domCount: dailySuspectsInfo?.domCount || 0,
       messageCount: dailySuspectsInfo?.messageCount || 0,
       androidRuntime: snap?.androidRuntime || null,
@@ -1764,7 +1819,20 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
           if (tl.degraded) degradedNotes.push(`跨端对齐因手机较忙降为「${tierLabel(tl.effectiveTier)}」（${tl.degradeReason || "负载保护"}）`);
           const obs = (tl.observations || []).map((x) => `· ${x}`).join("\n");
           const evf = (tl.evidenceFindings || []).map((f) => `· [${f.evidenceLevel}] ${f.layer} · ${f.target} — ${f.summary}`).join("\n");
-          parts.push(`跨端时间线（${lb}，${tl.events?.length ?? 0} 条 · 去重 ${tl.deduplicatedEventCount ?? 0} 条）\n${tl.correlationWarning ? `提示：${tl.correlationWarning}\n` : ""}观察：\n${obs || "暂无异常现象"}\n保守判断：\n${evf || "暂无可归因线索"}`);
+          const covLine = tl.layerCoverage
+            ? `实际覆盖：请求 ${Math.round((tl.layerCoverage.requestedWindowMs || 0) / 1000)}s · Android ${Math.round((tl.layerCoverage.androidCoveredMs || 0) / 1000)}s · Web ${Math.round((tl.layerCoverage.webCoveredMs || 0) / 1000)}s（主采：${tl.layerCoverage.webCollectorSourceLabel || "未知"}${tl.layerCoverage.webProbeAlive ? "·存活" : "·未存活"}${(tl.layerCoverage.webBlindGapMs || 0) > 0 ? `·空窗${tl.layerCoverage.webBlindGapMs}ms` : ""}） · Node 约 ${Math.round((tl.layerCoverage.nodeCoveredMs || 0) / 1000)}s${tl.layerCoverage.nodeCoverageEstimated === false ? "" : "(按1s采样估算)"}\n`
+            : "";
+          const evictLine = tl.evictionStats
+            ? `缓冲淘汰：满载丢弃 ${tl.evictionStats.overflowDroppedCount ?? 0} 条 / 超龄自然淘汰 ${tl.evictionStats.ageEvictedCount ?? 0} 条（超龄严重异常 ${tl.agedSummary?.agedSevereCount ?? 0} 条）\n`
+            : "";
+          const ts = tl.timingSummary;
+          const timingLine = ts
+            ? `耗时口径（单次最长 vs 60s离散累计，非连续卡顿）：` +
+              `网页 最长${Math.round(ts.web?.maxSingleMs || 0)}ms/累计${Math.round(ts.web?.cumulativeMs || 0)}ms(${ts.web?.uniqueGroupCount || 0}组) · ` +
+              `手机掉帧 最长${Math.round(ts.nativeFrame?.maxSingleMs || 0)}ms/累计${Math.round(ts.nativeFrame?.cumulativeMs || 0)}ms(${ts.nativeFrame?.uniqueGroupCount || 0}次) · ` +
+              `Node阻塞 最长${Math.round(ts.nodeEventLoop?.maxSingleMs || 0)}ms/累计${Math.round(ts.nodeEventLoop?.cumulativeMs || 0)}ms(${ts.nodeEventLoop?.uniqueGroupCount || 0}次)\n`
+            : "";
+          parts.push(`跨端时间线（${lb}，${tl.events?.length ?? 0} 条 · 去重 ${tl.deduplicatedEventCount ?? 0} 条）\n${covLine}${evictLine}${timingLine}${tl.correlationWarning ? `提示：${tl.correlationWarning}\n` : ""}观察：\n${obs || "暂无异常现象"}\n保守判断：\n${evf || "暂无可归因线索"}`);
         } catch (err) {
           if (err.degraded) degradedNotes.push(errText(err));
           parts.push(`跨端时间线：${errText(err)}`);
@@ -1775,12 +1843,19 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
 
       if (ctrl?.getDailySuspects) {
         suspectsInfo = ctrl.getDailySuspects(8);
-        const listText = (suspectsInfo.suspects || []).map((s, i) => `  ${i + 1}. ${s.name}（累计 ${s.totalMs}ms / 最慢 ${s.maxMs}ms / ${s.count} 次）`).join("\n");
+        const r60 = suspectsInfo.recent60s || null;
+        const cov60 = r60 ? Math.round((r60.coveredMs || 0) / 1000) : 0;
+        const r60List = (r60?.suspects || []).map((s, i) => `  ${i + 1}. ${s.name}（单次最长 ${s.maxSingleMs}ms / 60s累计 ${s.cumulativeMs}ms / ${s.count} 次）`).join("\n");
+        const r60Pl = r60?.pureLayoutLoaf || { count: 0, cumulativeMs: 0, maxSingleMs: 0 };
+        const sessList = (suspectsInfo.suspects || []).map((s, i) => `  ${i + 1}. ${s.name}（单次最长 ${s.maxSingleMs ?? s.maxMs}ms / 会话累计 ${s.cumulativeMs ?? s.totalMs}ms / ${s.count} 次）`).join("\n");
         const pl = suspectsInfo.pureLayoutLoaf || { count: 0, totalMs: 0 };
-        const plLine = `纯浏览器重排/绘制（无 JS 文件）：${pl.count} 次 / 累计 ${pl.totalMs}ms`;
-        parts.push(`细分卡顿来源排行：\n${listText || "  暂无"}\n${plLine}`);
-        const topName = suspectsInfo.suspects?.[0]?.name;
-        setAllStep(7, "完成", `${topName ? `首位：${topName}` : "暂无慢脚本"} · 纯重排 ${pl.count} 次`, topName ? "warn" : "good");
+        const secA = r60
+          ? `A. 最近 60 秒窗口内卡顿来源（与上方 60s 跨端时间线同口径，实际覆盖 ${cov60}s${r60.truncated ? " · 缓冲溢出已截断" : ""}）：\n${r60List || "  最近 60 秒无慢脚本"}\n纯浏览器重排/绘制：${r60Pl.count} 次 / 单次最长 ${r60Pl.maxSingleMs}ms / 60s累计 ${r60Pl.cumulativeMs}ms`
+          : `A. 最近 60 秒窗口内卡顿来源：当前插件版本未提供窗口拆解`;
+        const secB = `B. 本次会话累计总账（已运行 ${fmtUptime(suspectsInfo.uptimeMs || 0)}；离散执行累计 ≠ 用户连续卡顿时间）：\n${sessList || "  暂无"}\n纯浏览器重排/绘制：${pl.count} 次 / 会话累计 ${pl.totalMs}ms`;
+        parts.push(`${secA}\n\n${secB}`);
+        const topName = r60?.suspects?.[0]?.name || suspectsInfo.suspects?.[0]?.name;
+        setAllStep(7, "完成", `${topName ? `首位：${topName}` : "暂无慢脚本"} · 60s长帧 ${r60?.loafCount ?? "—"} 次`, topName ? "warn" : "good");
       } else {
         setAllStep(7, "未连接", "未检测到 Perf-Check 插件");
         parts.push("细分卡顿来源排行：未检测到 Perf-Check 插件");
@@ -1792,6 +1867,8 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
     const verdictCtx = {
       title: pageState.cancelScanFlag ? "7 步排查已取消（已保留完成部分）" : (degradedNotes.length ? "7 步排查结论（部分已自动降级）" : "7 步深度排查结论"),
       suspects: suspectsInfo?.suspects || [],
+      recent60s: suspectsInfo?.recent60s || null,
+      sessionUptimeMs: suspectsInfo?.uptimeMs || 0,
       domCount: webAudit?.domCount || suspectsInfo?.domCount || 0,
       messageCount: webAudit?.chatFloors || suspectsInfo?.messageCount || 0,
       topContainers: webAudit?.topContainers || [],
@@ -1966,7 +2043,11 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
         return;
       }
       const sum = res.summary || {};
-      box.textContent = `已生成：${label}\n大小：${fmtBytes(res.byteSize)} · 已隐去敏感信息：${sum.redactedCount ?? 0} 处${res.truncated ? " · 内容较长已自动裁剪明细" : ""}\n${sum.notice || ""}`;
+      let integrityObj = null;
+      try { integrityObj = res.json ? JSON.parse(res.json)?.exportIntegrity : null; } catch (_) {}
+      const isTruncated = Boolean(res.truncated || sum.truncated || integrityObj?.exportTruncated);
+      const truncHint = isTruncated ? " · 体积超 512KB 已裁剪明细数组（非完整原始证据）" : "";
+      box.textContent = `已生成：${label}\n大小：${fmtBytes(res.byteSize)} · 已隐去敏感信息：${sum.redactedCount ?? 0} 处${truncHint}\n${integrityObj?.integrityNote || sum.notice || ""}`;
       openModal(`星馆导出 · ${label}`, res.json || "", `st-full-diag-${mode}-${Date.now()}.json`, "application/json;charset=utf-8");
     } catch (err) {
       box.textContent = `导出未完成：${errText(err)}`;
