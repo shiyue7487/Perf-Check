@@ -2274,9 +2274,14 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
           const hr = staticRes.highRiskCount || 0;
           const cb = staticRes.confirmedBothCount || 0;
           const rr = staticRes.riskyRegexCount || 0;
-          const cls = cb > 0 ? "bad" : ((hr > 0 || rr > 0) ? "warn" : "good");
-          setAllStep(6, (cb > 0 || hr > 0 || rr > 0) ? "发现风险" : "完成", `${staticRes.totalScripts ?? 0} 脚本 · 高危 ${hr} · 双实锤 ${cb} · 风险正则 ${rr}`, cls);
-          sections.push(`[6] 脚本与正则逐条静态风险扫描\n扫描脚本 ${staticRes.totalScripts ?? 0} 个（启用 ${staticRes.enabledScripts ?? 0} 个）\n运行中高风险脚本：${hr} · 运行态双重实锤：${cb} · 高危启用正则：${rr}\n摘要：${staticRes.summary || "完整明细与行号已存入「04 生成报告 → 静态风险扫描」"}`);
+          const fb = typeof staticRes.futureBombCount === "number" ? staticRes.futureBombCount : 0;
+          const fbHits = Array.isArray(staticRes.futureBombHits) ? staticRes.futureBombHits : [];
+          const fbDetail = fbHits.length
+            ? `\n未来必炸命中（前 ${Math.min(5, fbHits.length)} 处）：\n${fbHits.slice(0, 5).map((h) => `  · ${h.name} · ${h.rule}${h.line ? ` (第${h.line}行)` : ""}`).join("\n")}`
+            : "";
+          const cls = cb > 0 ? "bad" : ((hr > 0 || rr > 0 || fb > 0) ? "warn" : "good");
+          setAllStep(6, (cb > 0 || hr > 0 || rr > 0 || fb > 0) ? "发现风险" : "完成", `${staticRes.totalScripts ?? 0} 脚本 · 高危 ${hr} · 双实锤 ${cb} · 未来必炸 ${fb} · 风险正则 ${rr}`, cls);
+          sections.push(`[6] 脚本与正则逐条静态风险扫描\n扫描脚本 ${staticRes.totalScripts ?? 0} 个（启用 ${staticRes.enabledScripts ?? 0} 个）\n运行中高风险脚本：${hr} · 运行态双重实锤：${cb} · 未来必炸隐患：${fb} 处 · 高危启用正则：${rr}${fbDetail}\n摘要：${staticRes.summary || "完整明细与行号已存入「04 生成报告 → 静态风险扫描」"}`);
         }
       } else {
         setAllStep(6, "未连接", "未检测到 Perf-Check 扫描接口");
@@ -2458,7 +2463,7 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
       hasApp,
       hasNode,
       hasPlugin,
-      hasNativeFrames: Boolean(frameResult && (frameResult.totalFrames || 0) > 0),
+      hasNativeFrames: Boolean(frameResult && ((frameResult.p95SampleCount || frameResult.totalFrames || 0) > 0)),
       hasNodeProfile: Boolean(latestSnap?.nodeStatus?.latestProfile?.available),
       hasStaticScan: Boolean(staticRes && !staticRes.timeout && !staticRes.skipped && !staticRes.aborted),
       staticSkipped: Boolean(staticRes && (staticRes.timeout || staticRes.skipped || staticRes.aborted)),
@@ -2469,16 +2474,22 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
       hasDeviceProfile: Boolean(deviceProfile),
     });
 
-    const futureBombCount = (staticRes && Array.isArray(staticRes.scripts))
-      ? staticRes.scripts.reduce((acc, sc) => acc + ((sc.findings || []).filter((f) => f.futureBomb).length), 0)
-      : 0;
-    const enabledExtNames = Array.isArray(extAudit?.list)
-      ? extAudit.list.filter((x) => x && x.enabled !== false && x.disabled !== true).map((x) => String(x.display_name || x.displayName || x.name || "").replace(/^third-party\//, "")).filter(Boolean)
-      : [];
+    const futureBombCount = typeof staticRes?.futureBombCount === "number"
+      ? staticRes.futureBombCount
+      : ((staticRes && Array.isArray(staticRes.scripts))
+        ? staticRes.scripts.reduce((acc, sc) => acc + ((sc.findings || []).filter((f) => f.futureBomb).length), 0)
+        : 0);
+    const extListRaw = Array.isArray(extAudit?.entries)
+      ? extAudit.entries
+      : (Array.isArray(extAudit?.list) ? extAudit.list : []);
+    const enabledExtNames = extListRaw
+      .filter((x) => x && x.enabled !== false && x.disabled !== true)
+      .map((x) => String(x.name || x.display_name || x.displayName || x.key || "").replace(/^third-party\//, ""))
+      .filter(Boolean);
     const top10Metrics = buildTop10MetricsSnapshot({
       loafMaxMs: suspectsInfo?.recent60s?.maxSingleLoafMs ?? null,
       loafCnt: suspectsInfo?.recent60s?.loafCount ?? null,
-      nativeJank100: frameResult?.jank100 ?? null,
+      nativeJank100: frameResult?.jank100Count ?? frameResult?.jank100 ?? null,
       appPssMb: latestSnap?.androidRuntime?.appPss?.totalPssMb ?? null,
       domCount: verdictCtx.domCount || null,
       floors: verdictCtx.messageCount || null,
@@ -2611,7 +2622,13 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
   function renderReports() {
     const ctrl = getController();
     const remote = ctrl?.listAllReports ? ctrl.listAllReports(40) : [];
-    const specials = [...pageState.scanReports, ...remote.filter((r) => r.group !== "dailyAuto")];
+    const seenSpecial = new Set();
+    const specials = [];
+    for (const item of [...pageState.scanReports, ...remote.filter((r) => r.group !== "dailyAuto")]) {
+      if (!item || !item.reportId || seenSpecial.has(item.reportId)) continue;
+      seenSpecial.add(item.reportId);
+      specials.push(item);
+    }
     const dailies = remote.filter((r) => r.group === "dailyAuto");
     el("recCntSpecial").textContent = String(specials.length);
     el("recCntDaily").textContent = String(dailies.length);
@@ -2640,7 +2657,14 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
     }
     try {
       showToast("正在打包全量诊断 ZIP…");
-      await ctrl.exportBundleZip();
+      const res = await ctrl.exportBundleZip({
+        scanReports: pageState.scanReports,
+        backendSnapshot: pageState.lastSnapshot || null,
+      });
+      if (res && typeof res.includedFullScanCount === "number") {
+        const snapTip = res.includedBackendSnapshot ? " + 星馆快照" : "";
+        showToast(`已打包 ZIP（含 ${res.includedFullScanCount} 条全面排查${snapTip}）`);
+      }
     } catch (err) {
       showToast(`打包失败：${errText(err)}`);
     }

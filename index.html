@@ -2592,7 +2592,7 @@
         "6. 不得混淆耗时类型：严格区分同步 CPU 阻塞、Promise 异步等待、请求等待、响应传输、DOM/样式/布局/绘制；无服务端探针时不得把请求响应慢直接归因给 Node.js 某函数，不得把整页内存归因给单一扩展。",
         "7. 必须核对数据完整度与盲区：检查支持/不支持的 API、缓冲截断丢弃数、检测器自身开销，没有采到数据不等于没有问题。",
         "8. 优化建议必须可验证且克制：优先给低风险、可逆调整，说明可能影响的功能与复测验证指标；无 A/B 对照测试时不得承诺具体提速百分比，不得随意让用户乱关扩展。",
-        "9. 充分挖掘已有证据：先从本日志给出明确结论；仅当确有关键缺口时，指出缺少哪个具体字段、为何重要，并指导用户下一步在 Perf-Check 4 大功能（启动检测 / 打开聊天 / 日常全天监听 / 主动定向检测）中测哪一项，禁止笼统说“需要更多日志”。",
+        "9. 充分挖掘已有证据：先从本日志给出明确结论；仅当确有关键缺口时，指出缺少哪个具体字段、为何重要，并指导用户下一步在 Perf-Check 功能模块（01 日常监听 / 02 专项检测：启动、打开聊天、定向、静态扫描 / 03 全面扫描）中测哪一项，禁止笼统说“需要更多日志”。",
         "10. 最终回答必须清晰覆盖：哪里卡、什么时候卡、为什么卡、最可疑的扩展/脚本/浏览器环节、直接证据、确定程度、优先处理步骤与验证方式。",
       ];
 
@@ -3868,6 +3868,23 @@
       state.remoteStaticCb = null;
       if (staticCb) {
         try {
+          let futureBombCount = 0;
+          const futureBombHits = [];
+          for (const sc of verified) {
+            const fList = Array.isArray(sc?.findings) ? sc.findings : [];
+            for (const f of fList) {
+              if (f && f.futureBomb) {
+                futureBombCount += 1;
+                if (futureBombHits.length < 10) {
+                  futureBombHits.push({
+                    name: sc.name || sc.source || sc.id || "未知脚本",
+                    rule: f.rule || "潜在性能隐患",
+                    line: f.line || 0,
+                  });
+                }
+              }
+            }
+          }
           staticCb({
             reportId: rec?.id || "",
             totalScripts: verified.length,
@@ -3875,6 +3892,8 @@
             highRiskCount: highRunning,
             confirmedBothCount: confirmedCount,
             riskyRegexCount: regex.riskyEnabled.length,
+            futureBombCount,
+            futureBombHits,
             summary: rec?.summary || "",
           });
         } catch { /* 隔离远端回调异常 */ }
@@ -5991,17 +6010,63 @@
       return "downloaded";
     }
 
-    async function shareBundleZip() {
+    const V2_SCAN_REPORTS_KEY = "perfCheck.v2.scanReports.v1";
+    const V2_SCAN_REPORTS_LIMIT = 10;
+
+    function readV2ScanReports() {
+      try {
+        const raw = JSON.parse(localStorage.getItem(V2_SCAN_REPORTS_KEY) || "[]");
+        return Array.isArray(raw)
+          ? raw.filter((x) => x && typeof x.reportId === "string" && x.reportId && typeof x.fullText === "string" && x.fullText).slice(0, V2_SCAN_REPORTS_LIMIT)
+          : [];
+      } catch {
+        return [];
+      }
+    }
+
+    function deleteV2ScanReport(reportId) {
+      if (typeof reportId !== "string" || !reportId.trim()) return false;
+      const list = readV2ScanReports();
+      const next = list.filter((x) => x.reportId !== reportId);
+      if (next.length === list.length) return false;
+      try {
+        localStorage.setItem(V2_SCAN_REPORTS_KEY, JSON.stringify(next.slice(0, V2_SCAN_REPORTS_LIMIT)));
+      } catch {
+        return false;
+      }
+      return true;
+    }
+
+    function mergeScanReports(primary = null) {
+      const merged = [];
+      const seen = new Set();
+      const pushList = (arr) => {
+        if (!Array.isArray(arr)) return;
+        for (const item of arr) {
+          if (!item || typeof item.reportId !== "string" || !item.reportId || typeof item.fullText !== "string" || !item.fullText) continue;
+          if (seen.has(item.reportId)) continue;
+          seen.add(item.reportId);
+          merged.push(item);
+        }
+      };
+      pushList(primary);
+      pushList(readV2ScanReports());
+      return merged.slice(0, V2_SCAN_REPORTS_LIMIT);
+    }
+
+    async function shareBundleZip(extra = null) {
       const mon = getMonitor();
       await collectStorageDiagnostics();
       const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
       const eventAudit = collectEventListenerAudit();
+      const scanReports = mergeScanReports(extra?.scanReports);
+      const backendSnapshot = (extra && extra.backendSnapshot && typeof extra.backendSnapshot === "object") ? extra.backendSnapshot : null;
       const files = {};
 
       files["AI-分析说明.txt"] = [
         ...buildAiPromptHeader("综合全量诊断包 (ZIP)"),
         "本 ZIP 包内各文件相互独立，保留各自原始时间戳与来源，请勿把不同时间点的检测误合并为同一次事件。",
-        "文件清单：overview.json（环境/能力/存储/自身开销）、daily-monitor.json（日常全天监听）、extension-events.json（事件监听三层分布），以及按实际存在写入的 startup.json / chat.json / targeted-trace.json / static-scan.json / all-records-text.txt。",
+        "文件清单：overview.json（环境/能力/存储/自身开销）、daily-monitor.json（日常全天监听）、extension-events.json（事件监听三层分布），以及按实际存在写入的 full-scan-latest.txt（最新 03 全面排查含 14 项纯硬证据自检回执表/图片负担/8维画像）、full-scan-reports.json（03 全面排查结构化历史）、st-backend-snapshot.json（已连星馆时附带的 Android/Node 后端快照）、startup.json / chat.json / targeted-trace.json / static-scan.json / all-records-text.txt。",
       ].join("\n");
 
       files["overview.json"] = {
@@ -6020,6 +6085,8 @@
         capabilities: mon?.capabilities || null,
         selfOverhead: mon?.getSummary?.()?.selfOverhead || null,
         storage: state.storageDiag || null,
+        includedFullScanCount: scanReports.length,
+        includedBackendSnapshot: Boolean(backendSnapshot),
       };
 
       if (mon) {
@@ -6028,6 +6095,22 @@
         if (autoHist.length) files["daily-auto-history.json"] = autoHist;
       }
       if (eventAudit?.available) files["extension-events.json"] = eventAudit;
+
+      if (scanReports.length) {
+        files["full-scan-latest.txt"] = scanReports[0].fullText;
+        files["full-scan-reports.json"] = scanReports.map((r) => ({
+          reportId: r.reportId,
+          type: r.type || "全面排查",
+          title: r.title || "7步深度全面排查",
+          createdAt: r.createdAt || "",
+          summary: r.summary || "",
+          top10Metrics: r.top10Metrics || null,
+          verdictCtx: r.verdictCtx || null,
+        }));
+      }
+      if (backendSnapshot) {
+        files["st-backend-snapshot.json"] = backendSnapshot;
+      }
 
       const latestStartup = state.records.find((r) => r.type === "启动检测");
       if (latestStartup) files["startup.json"] = { createdAt: latestStartup.createdAt, summary: latestStartup.summary, data: latestStartup.data };
@@ -6045,12 +6128,28 @@
           issues: extensionState.issues,
         };
       }
+      const allTextParts = [];
+      if (scanReports.length) {
+        scanReports.slice(0, 3).forEach((r) => {
+          allTextParts.push(`==================== ${r.title || "7步深度全面排查"} (${r.createdAt || ""}) ====================\n${r.fullText}`);
+        });
+      }
       if (state.records.length) {
-        files["all-records-text.txt"] = state.records.map((r) => `==================== ${r.title} (${r.createdAt}) ====================\n${recordText(r)}`).join("\n\n");
+        state.records.forEach((r) => {
+          allTextParts.push(`==================== ${r.title} (${r.createdAt}) ====================\n${recordText(r)}`);
+        });
+      }
+      if (allTextParts.length) {
+        files["all-records-text.txt"] = allTextParts.join("\n\n");
       }
 
       const zipBlob = createZipBlob(files);
       await shareFileOrFallback(zipBlob, `Perf-Check-完整诊断包-${stamp}.zip`, "Perf-Check 完整性能诊断包");
+      return {
+        ok: true,
+        includedFullScanCount: scanReports.length,
+        includedBackendSnapshot: Boolean(backendSnapshot),
+      };
     }
 
     async function shareRecord(record) {
@@ -6773,10 +6872,39 @@
             fullText: rec.text,
           };
         }
+        const v2List = readV2ScanReports();
+        if (reportId) {
+          const scanHit = v2List.find((r) => r.reportId === reportId);
+          if (scanHit) {
+            return {
+              reportId: scanHit.reportId,
+              type: scanHit.type || "全面排查",
+              title: scanHit.title || "7步深度全面排查",
+              createdAt: scanHit.createdAt || "",
+              summary: scanHit.summary || "",
+              structuredSummary: null,
+              fullText: scanHit.fullText,
+            };
+          }
+        }
         const rec = reportId
           ? state.records.find((r) => r.id === reportId)
           : state.records[0];
-        if (!rec) return null;
+        if (!rec) {
+          const fallbackScan = !reportId ? v2List[0] : null;
+          if (fallbackScan) {
+            return {
+              reportId: fallbackScan.reportId,
+              type: fallbackScan.type || "全面排查",
+              title: fallbackScan.title || "7步深度全面排查",
+              createdAt: fallbackScan.createdAt || "",
+              summary: fallbackScan.summary || "",
+              structuredSummary: null,
+              fullText: fallbackScan.fullText,
+            };
+          }
+          return null;
+        }
         const isManualTrace = rec.type === "主动定向检测" || rec.type === "流畅度自检";
         return {
           reportId: rec.id,
@@ -6790,25 +6918,62 @@
       },
       listReports(limit = 10) {
         const n = Math.max(1, Math.min(30, Number(limit) || 10));
-        return state.records.slice(0, n).map((r) => ({
-          reportId: r.id,
-          group: "special",
-          type: r.type || "",
-          title: r.title || "",
-          createdAt: r.createdAt || "",
-          summary: r.summary || "",
-        }));
+        const seen = new Set();
+        const combined = [];
+        for (const s of readV2ScanReports()) {
+          if (seen.has(s.reportId)) continue;
+          seen.add(s.reportId);
+          combined.push({
+            reportId: s.reportId,
+            group: "special",
+            type: s.type || "全面排查",
+            title: s.title || "7步深度全面排查",
+            createdAt: s.createdAt || "",
+            summary: s.summary || "",
+          });
+        }
+        for (const r of state.records) {
+          if (seen.has(r.id)) continue;
+          seen.add(r.id);
+          combined.push({
+            reportId: r.id,
+            group: "special",
+            type: r.type || "",
+            title: r.title || "",
+            createdAt: r.createdAt || "",
+            summary: r.summary || "",
+          });
+        }
+        return combined.slice(0, n);
       },
       listAllReports(limit = 20) {
         const n = Math.max(1, Math.min(40, Number(limit) || 20));
-        const specials = state.records.map((r) => ({
-          reportId: r.id,
-          group: "special",
-          type: r.type || "",
-          title: r.title || "",
-          createdAt: r.createdAt || "",
-          summary: r.summary || "",
-        }));
+        const seen = new Set();
+        const specials = [];
+        for (const s of readV2ScanReports()) {
+          if (seen.has(s.reportId)) continue;
+          seen.add(s.reportId);
+          specials.push({
+            reportId: s.reportId,
+            group: "special",
+            type: s.type || "全面排查",
+            title: s.title || "7步深度全面排查",
+            createdAt: s.createdAt || "",
+            summary: s.summary || "",
+          });
+        }
+        for (const r of state.records) {
+          if (seen.has(r.id)) continue;
+          seen.add(r.id);
+          specials.push({
+            reportId: r.id,
+            group: "special",
+            type: r.type || "",
+            title: r.title || "",
+            createdAt: r.createdAt || "",
+            summary: r.summary || "",
+          });
+        }
         const autos = (getMonitor()?.getAutoHistory?.() || []).map((sum) => ({
           reportId: `auto_${sum.sessionId}`,
           group: "dailyAuto",
@@ -6845,9 +7010,8 @@
           })),
         };
       },
-      async exportBundleZip() {
-        await shareBundleZip();
-        return { ok: true };
+      async exportBundleZip(extra = null) {
+        return await shareBundleZip(extra);
       },
       deleteReport(reportId) {
         if (typeof reportId !== "string" || !reportId.trim()) {
@@ -6855,13 +7019,14 @@
         }
         const before = state.records.length;
         state.records = state.records.filter((item) => item.id !== reportId);
-        const deleted = before !== state.records.length;
-        if (deleted) {
+        const deletedRecord = before !== state.records.length;
+        if (deletedRecord) {
           persistRecords();
           renderRecords();
           if (state.viewRecord?.id === reportId) closeReport();
         }
-        return { ok: true, deleted };
+        const deletedScan = deleteV2ScanReport(reportId);
+        return { ok: true, deleted: deletedRecord || deletedScan };
       },
       getDailySuspects(limit = 8) {
         const n = Math.max(1, Math.min(20, Number(limit) || 8));
