@@ -3371,6 +3371,33 @@
           "源码同时包含 CHAT_CHANGED 与 processAllMessages，建议结合切聊实测确认调用链",
           "用「打开聊天检测」实测核验");
       }
+      // 7. 「未来必炸（定时炸弹）」静态扫雷 4 条增强规则（聊天越长/切聊越多越卡的结构性缺陷）
+      const onCalls = (script.content.match(/eventSource\.on\s*\(|addEventListener\s*\(/g) || []).length;
+      const offCalls = (script.content.match(/removeListener\s*\(|eventSource\.off\s*\(|removeEventListener\s*\(/g) || []).length;
+      if (onCalls >= 2 && offCalls === 0) {
+        pushFinding("high", "[未来必炸] 监听只加不删（疑似累积泄漏）", 1, `on/add=${onCalls}, off/remove=0`,
+          "脚本内多次注册事件监听却未见对应移除逻辑，若每次切聊或重载重复执行，会越用越卡",
+          "建议通过斜率测速或连续切聊 3 次观察耗时/内存是否只涨不落");
+        findings[findings.length - 1].futureBomb = true;
+      }
+      if (/querySelectorAll\s*\(\s*['"][^'"]*\.mes['"]\s*\)/.test(script.content) && /setInterval|STREAM_TOKEN|scroll|input/.test(script.content)) {
+        pushFinding("high", "[未来必炸] 热路径反复全量扫楼", 1, "querySelectorAll('.mes')",
+          "在定时器/流式/滚动/输入等高频路径出现全量消息查询，楼层增多后呈 O(N²) 变慢",
+          "10 楼可能不卡，200+ 楼会明显掉帧");
+        findings[findings.length - 1].futureBomb = true;
+      }
+      if (/Object\.keys\s*\(\s*localStorage\s*\)|JSON\.stringify\s*\(\s*(?:chat|messages)\s*\)/.test(script.content)) {
+        pushFinding("high", "[未来必炸] 全量遍历存储或序列化整段聊天", 1, "Object.keys(localStorage) / JSON.stringify(chat)",
+          "数据变大后每次触发都要全盘扫描或整段序列化，属于典型随时间恶化的结构缺陷",
+          "建议核对该脚本是否缺乏防抖或增量更新");
+        findings[findings.length - 1].futureBomb = true;
+      }
+      if (/\.mes[\s\S]{0,80}(?:backdrop-filter|filter\s*:\s*blur)/i.test(script.content)) {
+        pushFinding("high", "[未来必炸] 动态给每条消息挂毛玻璃/模糊", 1, ".mes + backdrop-filter/blur",
+          "每层消息都叠加毛玻璃，10 楼不卡，长聊天 GPU 合成分层会严重掉帧发热",
+          "建议关闭该特效做对比复测");
+        findings[findings.length - 1].futureBomb = true;
+      }
       if (cssEffects >= 3) {
         pushFinding("low", `CSS 高成本候选特效声明 (${cssEffects} 处)`, 1, "backdrop-filter / filter:blur",
           `静态检测到 ${cssEffects} 处毛玻璃/模糊特效声明（仅静态线索，实际是否掉帧取决于元素面积、滚动容器与手机 GPU）`,
@@ -5826,7 +5853,7 @@
       const packet = {
         manifest: {
           tool: "Perf-Check (SillyTavern Deep Trace Profiler)",
-          version: globalThis.__perfCheckVersion || "1.0.0-dev.52",
+          version: globalThis.__perfCheckVersion || "1.0.0-dev.55",
           exportedAt: new Date().toISOString(),
           reportType: rec?.type || "检测报告",
         },
@@ -5979,7 +6006,7 @@
 
       files["overview.json"] = {
         tool: "Perf-Check",
-        version: globalThis.__perfCheckVersion || "1.0.0-dev.52",
+        version: globalThis.__perfCheckVersion || "1.0.0-dev.55",
         exportedAt: new Date().toISOString(),
         environment: {
           browser: getBrowser(),
@@ -6600,14 +6627,24 @@
 
     // 最小受控编程式门面：供 ST星馆独立通信适配器调用，不改变独立运行行为
     globalThis.__perfCheckController = {
-      getVersion: () => globalThis.__perfCheckVersion || "1.0.0-dev.52",
+      getVersion: () => globalThis.__perfCheckVersion || "1.0.0-dev.55",
+      getBuildIdentity: () => ({
+        perfCheckBuildId: globalThis.__perfCheckBuildId || `perf-check-v${globalThis.__perfCheckVersion || "1.0.0-dev.55"}`,
+        diagSchemaVersion: globalThis.__perfCheckSchemaVersion || "1.1",
+      }),
+      collectImageAndMediaBurden: () => getMonitor()?.collectImageAndMediaBurden?.() || null,
+      buildDeviceCapabilityProfile: (androidRuntime = null, idleRafAvgMs = -1) => getMonitor()?.buildDeviceCapabilityProfile?.(androidRuntime, idleRafAvgMs) || null,
+      getFriendlyNameMap: () => getMonitor()?.getFriendlyNameMap?.() || {},
+      resolveFriendlyPluginName: (extDir, rawPath = "") => getMonitor()?.resolveFriendlyPluginName?.(extDir, rawPath) || { name: String(extDir || rawPath || "未知来源"), resolved: false },
+      translateTermToPlain: (raw) => getMonitor()?.translateTermToPlain?.(raw) || String(raw || ""),
+      getInteractionAndStreamSummary: () => getMonitor()?.getInteractionAndStreamSummary?.() || null,
       isMounted: () => true,
       openPanel: () => openPanel(),
       getStatus() {
         const mon = getMonitor();
         const monSummary = mon?.getSummary?.() || null;
         return {
-          pluginVersion: globalThis.__perfCheckVersion || "1.0.0-dev.52",
+          pluginVersion: globalThis.__perfCheckVersion || "1.0.0-dev.55",
           mounted: true,
           traceState: state.finalizing ? "stopping" : (state.running ? "running" : "idle"),
           cardState: state.card.active ? "active" : (state.card.armed ? "armed" : "idle"),

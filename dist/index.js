@@ -3,8 +3,12 @@
 // 1. 常驻监控（L0/L1/轻量L2）默认开启、低开销、环形缓冲、可随时关闭并彻底释放。
 // 2. 不原地篡改 eventSource.events[name] 数组，彻底保留 once / removeListener / this / autoFireAfterEmit 语义。
 // 3. 深度 Hook（启动期控件归属、逐监听器追踪）仅在启动检测或用户手动开启时生效，结束立即卸载。
-const PERF_CHECK_VERSION = "1.0.0-dev.52";
+const PERF_CHECK_VERSION = "1.0.0-dev.55";
+const PERF_CHECK_BUILD_ID = "perf-check-v1.0.0-dev.55";
+const DIAG_SCHEMA_VERSION = "1.1";
 globalThis.__perfCheckVersion = PERF_CHECK_VERSION;
+globalThis.__perfCheckBuildId = PERF_CHECK_BUILD_ID;
+globalThis.__perfCheckSchemaVersion = DIAG_SCHEMA_VERSION;
 const PC_ATTRIB_RESULT_KEY = "perfCheck.attributionResult";
 const STARTUP_TEST_KEY = "perfCheck.startupTest";
 const STARTUP_RESULT_KEY = "perfCheck.startupResult";
@@ -286,6 +290,166 @@ function classifyScriptSource(rawUrl) {
   return { category: "unknown", label: `未识别路径:${tail.slice(0, 36)}`, extDir: "", shortPath: pathname.slice(0, 80) };
 }
 
+// ---- 高频英文/技术词 → 通俗大白话词典（与 Android UnifiedReportFormatter 对齐）----
+const PLAIN_TERM_DICT = Object.freeze({
+  LongTask: "主线程长卡顿(>50ms)",
+  LoAF: "长动画帧(画面掉帧)",
+  "Forced Reflow": "强制重排(网页反复重新算布局)",
+  "Layout Shift": "画面突然跳动",
+  "Event Timing": "点击/打字响应慢",
+  keydown: "按键打字触发",
+  input: "输入框内容变化",
+  beforeinput: "输入前处理",
+  compositionend: "中文输入法上屏",
+  click: "点击按钮/区域触发",
+  pointerdown: "手指按下瞬间触发",
+  scroll: "页面滚动触发",
+  chat_id_changed: "切换聊天记录",
+  STREAM_TOKEN_RECEIVED: "AI 流式逐字吐字刷新",
+  setInterval: "定时循环任务",
+  setTimeout: "延时回调任务",
+  TTFB: "等服务端返回首字节耗时(网络等待)",
+  "Event Loop Lag": "后台 Node 主线程堵车",
+  "Event Loop": "后台 Node 主线程",
+  ELU: "后台主线程忙碌占比(不等同CPU%)",
+  Thermal: "手机发热降频",
+  RSS: "后台实际占用内存",
+  "V8 Heap": "后台脚本堆内存",
+  "Backdrop-filter": "毛玻璃模糊特效",
+  MutationObserver: "监听网页变化的小助手",
+  ResourceTiming: "图片/脚本加载耗时",
+});
+
+function translateTermToPlain(raw) {
+  const s = String(raw || "");
+  if (!s) return "";
+  if (PLAIN_TERM_DICT[s]) return PLAIN_TERM_DICT[s];
+  let out = s;
+  for (const [k, v] of Object.entries(PLAIN_TERM_DICT)) {
+    if (out.includes(k) && !out.includes(v)) {
+      out = out.split(k).join(`${k}（${v}）`);
+    }
+  }
+  return out;
+}
+
+// ---- 通用库识别与 1~3 帧调用栈回溯归因 ----
+const GENERIC_LIB_RE = /(?:^|\/)(?:lib\.js|lib\/[^/]+\.(?:js|mjs)|lodash|jquery|moment|dayjs|showdown|marked|dompurify|hljs|highlight\.js|handlebars|axios|fuse\.js|uuid|katex|mermaid)(?:[?#]|$)/i;
+
+// ---- 前端真实扩展显示名映射（缓存 30s，低开销安全读取）----
+let friendlyNameCache = { builtAt: 0, map: {} };
+const BUILTIN_FRIENDLY_EXT_ALIASES = Object.freeze({
+  "Perf-Check": "性能检测",
+  "qr-assistant": "QR 助手",
+  "JS-Slash-Runner": "酒馆助手",
+  "SillyTavern-Character-Expressions": "角色表情",
+  "Extension-QuickReplies": "快捷回复",
+  "Extension-Regex": "正则替换",
+  "Extension-Memory": "摘要记忆",
+  "Extension-Vectors": "向量记忆",
+  "Extension-TTS": "语音朗读",
+  "Extension-SD": "文生图",
+});
+
+function buildFriendlyPluginNameMap(force = false) {
+  const now = Date.now();
+  if (!force && now - friendlyNameCache.builtAt < 30000 && Object.keys(friendlyNameCache.map).length > 0) {
+    return friendlyNameCache.map;
+  }
+  const map = { ...BUILTIN_FRIENDLY_EXT_ALIASES };
+  try {
+    // 1. 从 ST 扩展设置 DOM 抽取真实展示名称（兼容 inline-drawer-header / data-extension-name）
+    if (typeof document !== "undefined" && document.querySelectorAll) {
+      const nodes = document.querySelectorAll("[data-extension-name], #extensions_settings .inline-drawer, #extensions_settings2 .inline-drawer, .extension_container");
+      for (let i = 0; i < Math.min(nodes.length, 200); i++) {
+        const node = nodes[i];
+        const key = String(node.getAttribute?.("data-extension-name") || node.id || "").replace(/^third-party\//, "").trim();
+        if (!key) continue;
+        const headerEl = node.querySelector?.(".inline-drawer-header b, .inline-drawer-header span, .extension_name, h3, h4");
+        const title = String(headerEl?.textContent || node.getAttribute?.("title") || "").replace(/\s+/g, " ").trim().slice(0, 48);
+        if (title && title.length >= 2 && !/^settings?$/i.test(title)) {
+          map[key] = title;
+        }
+      }
+    }
+    // 2. 尝试读取全局扩展列表元数据（只读）
+    const ctx = globalThis.SillyTavern?.getContext?.();
+    const extList = ctx?.extensions || globalThis.extensionNames || null;
+    if (Array.isArray(extList)) {
+      for (const item of extList) {
+        if (typeof item === "string") {
+          const clean = item.replace(/^third-party\//, "");
+          if (!map[clean]) map[clean] = clean;
+        } else if (item && typeof item === "object") {
+          const id = String(item.name || item.id || "").replace(/^third-party\//, "").trim();
+          const disp = String(item.display_name || item.displayName || item.title || "").trim();
+          if (id && disp) map[id] = disp.slice(0, 48);
+        }
+      }
+    }
+  } catch { /* 只读安全兜底，绝不影响酒馆 */ }
+  friendlyNameCache = { builtAt: now, map };
+  return map;
+}
+
+function resolveFriendlyPluginName(extDir, rawPath = "") {
+  const dir = String(extDir || "").replace(/^third-party\//, "").trim();
+  const map = buildFriendlyPluginNameMap(false);
+  if (dir && map[dir]) {
+    return { name: map[dir], rawKey: dir, resolved: true, note: "" };
+  }
+  if (rawPath) {
+    const m = String(rawPath).match(/\/scripts\/extensions\/(?:third-party\/)?([^/?#]+)/i);
+    if (m && m[1]) {
+      const k = m[1];
+      if (map[k]) return { name: map[k], rawKey: k, resolved: true, note: "" };
+      return { name: k, rawKey: k, resolved: false, note: "未在前端找到中文展示名" };
+    }
+  }
+  return { name: dir || String(rawPath || "未知来源"), rawKey: dir, resolved: false, note: "未在前端找到中文展示名" };
+}
+
+function attributeGenericLibCaller(stack, rawUrl = "") {
+  const urlStr = String(rawUrl || "").trim();
+  const libMatch = urlStr.match(/([^/?#]+(?:\.(?:js|mjs))?)(?:[?#]|$)/i);
+  const libName = libMatch ? libMatch[1] : (urlStr || "/lib.js");
+  const isGeneric = GENERIC_LIB_RE.test(urlStr);
+  if (!isGeneric) return null;
+
+  const lines = String(stack || "").split(/\r?\n/);
+  let scanned = 0;
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line || line === "Error") continue;
+    if (/Perf-Check|eventemitter\.js|\/scripts\/events\.js/i.test(line)) continue;
+    if (GENERIC_LIB_RE.test(line)) continue;
+    scanned += 1;
+    const extMatch = line.match(/\/scripts\/extensions\/(?:third-party\/)?([^/?#)\s:"']+)/i);
+    if (extMatch && extMatch[1]) {
+      const info = resolveFriendlyPluginName(extMatch[1], line);
+      return {
+        isGenericLib: true,
+        libName,
+        callerExtDir: extMatch[1],
+        callerDisplayName: info.name,
+        displayLabel: `${info.name} 调用通用库 ${libName}`,
+        sourceCertainty: "stack_caller",
+        note: "调用栈命中来源，不等同因果实锤",
+      };
+    }
+    if (scanned >= 3) break;
+  }
+  return {
+    isGenericLib: true,
+    libName,
+    callerExtDir: "",
+    callerDisplayName: "",
+    displayLabel: `通用库 ${libName}（未能从调用栈识别具体调用扩展）`,
+    sourceCertainty: "unattributed_lib",
+    note: "通用库本身不一定是罪魁祸首，需结合事件时间轴判断",
+  };
+}
+
 function parseSourceFromStack(stack, skipPatterns = []) {
   const lines = String(stack || "").split(/\r?\n/);
   let proxyFallback = null;
@@ -467,15 +631,28 @@ function parseLoafEntry(entry) {
         .map((s) => {
           const url = String(s.sourceURL || "");
           const cls = classifyScriptSource(url);
+          const friendly = cls.extDir ? resolveFriendlyPluginName(cls.extDir, url) : null;
+          const isGenericLib = GENERIC_LIB_RE.test(url);
+          const invokerStr = String(s.invoker || "").slice(0, 80);
+          let displayLabel = friendly?.resolved ? `${friendly.name} (${cls.extDir})` : cls.label;
+          let sourceCertainty = cls.extDir ? "extension_url" : (isGenericLib ? "generic_lib" : cls.category);
+          if (isGenericLib) {
+            const libCaller = attributeGenericLibCaller(invokerStr, url);
+            displayLabel = libCaller ? libCaller.displayLabel : `通用库 ${cls.shortPath || url}`;
+            sourceCertainty = libCaller ? libCaller.sourceCertainty : "unattributed_lib";
+          }
           return {
             url,
             shortPath: cls.shortPath,
             category: cls.category,
-            categoryLabel: cls.label,
+            categoryLabel: displayLabel,
             extDir: cls.extDir,
+            displayName: friendly?.name || displayLabel,
+            sourceCertainty,
+            isGenericLib,
             fn: String(s.sourceFunctionName || ""),
             pos: Number(s.sourceCharPosition || 0),
-            invoker: String(s.invoker || "").slice(0, 80),
+            invoker: invokerStr,
             invokerType: String(s.invokerType || ""),
             duration: Math.round(s.duration || 0),
             forcedLayoutMs: Math.round(s.forcedStyleAndLayoutDuration || 0),
@@ -596,7 +773,81 @@ function createAlwaysOnMonitor() {
     observerErrorCount: 0,
     lastObserverError: "",
     lastStoppedAt: 0,
+    interactionBreakdown: {
+      typing: { count: 0, totalMs: 0, maxSingleMs: 0, lastAt: 0, lastTarget: "" },
+      click: { count: 0, totalMs: 0, maxSingleMs: 0, lastAt: 0, lastTarget: "" },
+      other: { count: 0, totalMs: 0, maxSingleMs: 0, lastAt: 0, lastTarget: "" },
+    },
+    streamStats: {
+      currentTokens: 0,
+      lastTokenAt: 0,
+      maxTokenGapMs: 0,
+      rafLagSamples: 0,
+      rafLagTotalMs: 0,
+      rafLagMaxMs: 0,
+      rafPending: false,
+      lastCompleted: null,
+    },
   };
+
+  function resetCurrentStreamStats(saveLast = true) {
+    const st = state.streamStats;
+    if (saveLast && st.currentTokens > 0) {
+      st.lastCompleted = {
+        tokens: st.currentTokens,
+        maxTokenGapMs: Math.round(st.maxTokenGapMs),
+        avgRafLagMs: st.rafLagSamples > 0 ? Math.round(st.rafLagTotalMs / st.rafLagSamples) : 0,
+        maxRafLagMs: Math.round(st.rafLagMaxMs),
+        endedAt: Date.now(),
+      };
+    }
+    st.currentTokens = 0;
+    st.lastTokenAt = 0;
+    st.maxTokenGapMs = 0;
+    st.rafLagSamples = 0;
+    st.rafLagTotalMs = 0;
+    st.rafLagMaxMs = 0;
+    st.rafPending = false;
+  }
+
+  function recordStreamTokenReadOnly() {
+    const now = performance.now();
+    const st = state.streamStats;
+    if (st.lastTokenAt > 0) {
+      const gap = now - st.lastTokenAt;
+      if (gap > st.maxTokenGapMs && gap < 15000) st.maxTokenGapMs = gap;
+    }
+    st.lastTokenAt = now;
+    st.currentTokens += 1;
+    if (!st.rafPending && typeof requestAnimationFrame === "function") {
+      st.rafPending = true;
+      const t0 = now;
+      requestAnimationFrame(() => {
+        st.rafPending = false;
+        const lag = performance.now() - t0;
+        st.rafLagSamples += 1;
+        st.rafLagTotalMs += lag;
+        if (lag > st.rafLagMaxMs) st.rafLagMaxMs = lag;
+      });
+    }
+  }
+
+  function getInteractionAndStreamSummary() {
+    const st = state.streamStats;
+    return {
+      typing: { ...state.interactionBreakdown.typing, label: "打字输入响应" },
+      click: { ...state.interactionBreakdown.click, label: "点击交互响应" },
+      other: { ...state.interactionBreakdown.other, label: "其他慢交互" },
+      streaming: {
+        activeTokens: st.currentTokens,
+        maxTokenGapMs: Math.round(st.maxTokenGapMs),
+        avgRafLagMs: st.rafLagSamples > 0 ? Math.round(st.rafLagTotalMs / st.rafLagSamples) : 0,
+        maxRafLagMs: Math.round(st.rafLagMaxMs),
+        lastCompleted: st.lastCompleted ? { ...st.lastCompleted } : null,
+        readOnly: true,
+      },
+    };
+  }
 
   const cleanups = [];
   let eventBusHooked = false;
@@ -1075,17 +1326,32 @@ function createAlwaysOnMonitor() {
               ? Math.max(0, Math.round(entry.processingStart - entry.startTime))
               : 0;
             const renderWaitMs = Math.max(0, Math.round((entry.duration || 0) - inputDelayMs - processingMs));
+            const evName = String(entry.name || "event");
+            const durVal = Math.round(entry.duration || 0);
+            const targetBrief = describeElementBrief(entry.target);
+            const bucketKey = /^(keydown|keyup|keypress|input|beforeinput|compositionend)$/i.test(evName)
+              ? "typing"
+              : (/^(click|pointerdown|pointerup|mousedown|mouseup|touchstart|touchend)$/i.test(evName) ? "click" : "other");
+            const b = state.interactionBreakdown[bucketKey];
+            b.count += 1;
+            b.totalMs += durVal;
+            if (durVal > b.maxSingleMs) b.maxSingleMs = durVal;
+            b.lastAt = Date.now();
+            b.lastTarget = targetBrief;
+
             state.totals.interactions += 1;
             if (state.interactions.length >= 150) state.totals.droppedInteractions += 1;
             pushRing(state.interactions, {
               at: Date.now(),
               startTime: Math.round(entry.startTime || 0),
-              name: String(entry.name || "event"),
-              duration: Math.round(entry.duration || 0),
+              name: evName,
+              plainName: translateTermToPlain(evName),
+              bucket: bucketKey,
+              duration: durVal,
               inputDelayMs,
               processingMs,
               renderWaitMs,
-              target: describeElementBrief(entry.target),
+              target: targetBrief,
             }, 150);
           }
         }));
@@ -1232,8 +1498,26 @@ function createAlwaysOnMonitor() {
       window.clearInterval(persistTimer);
     });
 
-    // 8. 轻量 L2 酒馆事件总线追踪
+    // 8. 轻量 L2 酒馆事件总线追踪 + 纯只读流式出字延迟观测（绝不修改 ST StreamingProcessor）
     void attachEventBus();
+    void (async () => {
+      try {
+        const mod = await import("/script.js");
+        const es = mod?.eventSource;
+        const et = mod?.event_types;
+        if (!es || typeof es.on !== "function") return;
+        const onToken = () => measureSelf(() => recordStreamTokenReadOnly());
+        const onChatSwitch = () => measureSelf(() => resetCurrentStreamStats(true));
+        const tokEvt = et?.STREAM_TOKEN_RECEIVED || "STREAM_TOKEN_RECEIVED";
+        const chatEvt = et?.CHAT_CHANGED || "chat_id_changed";
+        es.on(tokEvt, onToken);
+        es.on(chatEvt, onChatSwitch);
+        cleanups.push(() => {
+          try { es.removeListener?.(tokEvt, onToken); } catch {}
+          try { es.removeListener?.(chatEvt, onChatSwitch); } catch {}
+        });
+      } catch { /* 非酒馆环境或旧版事件总线忽略 */ }
+    })();
     emitMonitorHealthChanged();
   }
 
@@ -1415,6 +1699,150 @@ function createAlwaysOnMonitor() {
     };
   }
 
+  // ---- C03：酒馆本体高频必遇的图片与媒体加载/解码负担分析（零保留图片内容，纯内存统计）----
+  function collectImageAndMediaBurden() {
+    let imgCount = 0;
+    let decodedMemBytes = 0;
+    let oversizedCount = 0;
+    let downscaleWasteCount = 0;
+    let bgImgCount = 0;
+    const wasteList = [];
+    const sanitizeImgUrl = (u) => {
+      try {
+        const s = String(u || "");
+        if (/^data:/i.test(s)) return "data:image/(内联base64)";
+        const parsed = new URL(s, typeof location !== "undefined" ? location.href : "http://127.0.0.1:8000");
+        return parsed.pathname.slice(0, 72);
+      } catch {
+        return String(u || "").split("?")[0].slice(0, 72);
+      }
+    };
+    try {
+      const imgs = (typeof document !== "undefined" && document.querySelectorAll) ? document.querySelectorAll("img") : [];
+      imgCount = imgs.length;
+      for (let i = 0; i < imgs.length; i++) {
+        const im = imgs[i];
+        const nw = Number(im.naturalWidth || 0);
+        const nh = Number(im.naturalHeight || 0);
+        const cw = Number(im.clientWidth || 0);
+        const ch = Number(im.clientHeight || 0);
+        if (nw > 0 && nh > 0) {
+          decodedMemBytes += nw * nh * 4;
+          if (nw * nh >= 2250000) oversizedCount += 1;
+          if (nw >= 1000 && cw > 0 && nw / cw >= 2) {
+            downscaleWasteCount += 1;
+            if (wasteList.length < 20) {
+              wasteList.push({
+                path: sanitizeImgUrl(im.currentSrc || im.src),
+                natural: `${nw}x${nh}`,
+                display: `${Math.round(cw)}x${Math.round(ch || 0)}`,
+                ratio: Number((nw / cw).toFixed(1)),
+                estMb: Number(((nw * nh * 4) / 1048576).toFixed(1)),
+              });
+            }
+          }
+        }
+      }
+      wasteList.sort((a, b) => b.estMb - a.estMb);
+      if (typeof document !== "undefined" && typeof getComputedStyle === "function") {
+        const els = document.querySelectorAll("#chat .mes, body, #bg1, .character_select, .avatar");
+        const limit = Math.min(els.length, 240);
+        for (let i = 0; i < limit; i++) {
+          const cs = getComputedStyle(els[i]);
+          if (cs && cs.backgroundImage && cs.backgroundImage !== "none" && cs.backgroundImage.includes("url(")) {
+            bgImgCount += 1;
+          }
+        }
+      }
+    } catch { /* 安全兜底 */ }
+
+    let resImgCount = 0;
+    let resTotalMs = 0;
+    let resMaxMs = 0;
+    let resDupCount = 0;
+    try {
+      const entries = (typeof performance !== "undefined" && performance.getEntriesByType)
+        ? (performance.getEntriesByType("resource") || [])
+        : [];
+      const seen = new Map();
+      for (let i = 0; i < entries.length; i++) {
+        const r = entries[i];
+        const name = String(r.name || "");
+        const isImg = r.initiatorType === "img" || /\.(?:png|jpe?g|webp|gif|avif|bmp)(?:[?#]|$)/i.test(name);
+        if (!isImg) continue;
+        resImgCount += 1;
+        const d = Math.max(0, Number(r.duration || 0));
+        resTotalMs += d;
+        if (d > resMaxMs) resMaxMs = d;
+        const key = sanitizeImgUrl(name);
+        seen.set(key, (seen.get(key) || 0) + 1);
+      }
+      for (const c of seen.values()) if (c >= 2) resDupCount += 1;
+    } catch {}
+
+    const decodedMemMb = Number((decodedMemBytes / 1048576).toFixed(1));
+    const frequentRisk = (decodedMemMb >= 60 || downscaleWasteCount >= 2 || oversizedCount >= 2 || resMaxMs >= 600)
+      ? "high"
+      : ((decodedMemMb >= 25 || downscaleWasteCount >= 1 || imgCount >= 15) ? "medium" : "low");
+    return {
+      imgCount,
+      decodedMemMb,
+      oversizedCount,
+      downscaleWasteCount,
+      bgImgCount,
+      topWaste: wasteList.slice(0, 5),
+      resourceImgCount: resImgCount,
+      resourceTotalMs: Math.round(resTotalMs),
+      resourceMaxMs: Math.round(resMaxMs),
+      resourceDupUrls: resDupCount,
+      frequentRisk,
+      categoryLabel: "酒馆本体高频必遇的日常加载负担（非代码缺陷，但每次打开/滑屏都会遇到）",
+    };
+  }
+
+  // ---- C08：8 维实测设备承载画像 ----
+  function buildDeviceCapabilityProfile(androidRuntime = null, idleRafAvgMs = -1) {
+    const cores = Number((typeof navigator !== "undefined" && navigator.hardwareConcurrency) || 0);
+    const devMemGb = Number((typeof navigator !== "undefined" && navigator.deviceMemory) || 0);
+    const dpr = Number((typeof window !== "undefined" && window.devicePixelRatio) || 1);
+    const ua = String((typeof navigator !== "undefined" && navigator.userAgent) || "");
+    const chromeM = ua.match(/Chrome\/(\d+)/i);
+    const webViewVer = chromeM ? `Chromium ${chromeM[1]}` : "未知内核";
+    const pssMb = Number(androidRuntime?.appPss?.totalPssMb ?? -1);
+    const availMb = Number(androidRuntime?.systemMem?.availMb ?? -1);
+    const thermalLabel = String(androidRuntime?.thermal?.label || "未知");
+    const idleMs = Number(idleRafAvgMs);
+
+    let tier = "主流标准";
+    if (
+      (availMb > 0 && availMb < 650) ||
+      (devMemGb > 0 && devMemGb <= 4) ||
+      (cores > 0 && cores <= 4) ||
+      (idleMs > 30) ||
+      (thermalLabel && thermalLabel !== "正常" && thermalLabel !== "未知")
+    ) {
+      tier = "旧机轻载";
+    } else if (
+      (availMb >= 2500 || devMemGb >= 8) &&
+      (cores >= 8 || cores === 0) &&
+      (idleMs <= 0 || idleMs <= 20) &&
+      (thermalLabel === "正常" || thermalLabel === "未知")
+    ) {
+      tier = "充裕";
+    }
+    return {
+      cores: cores || null,
+      deviceMemoryGb: devMemGb || null,
+      appPssMb: pssMb >= 0 ? pssMb : null,
+      systemAvailMb: availMb >= 0 ? availMb : null,
+      thermalLabel,
+      dpr: Number(dpr.toFixed(2)),
+      webViewVer,
+      idleRafAvgMs: idleMs > 0 ? Number(idleMs.toFixed(1)) : null,
+      tier,
+    };
+  }
+
   function getSummary() {
     const scriptRank = [...state.scriptStats.values()]
       .map((s) => ({
@@ -1535,6 +1963,13 @@ function createAlwaysOnMonitor() {
   return {
     capabilities,
     classifyScriptSource,
+    resolveFriendlyPluginName,
+    getFriendlyNameMap: () => ({ ...buildFriendlyPluginNameMap(false) }),
+    translateTermToPlain,
+    attributeGenericLibCaller,
+    getInteractionAndStreamSummary,
+    collectImageAndMediaBurden,
+    buildDeviceCapabilityProfile,
     parseLoafEntry,
     parseSourceFromStack,
     parseFetchSourceFromStack,

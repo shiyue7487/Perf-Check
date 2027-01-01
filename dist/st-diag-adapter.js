@@ -38,6 +38,7 @@ const ALLOWED_INBOUND_TYPES = new Set([
   "FRAME_BREAKDOWN_RESULT",
   "CROSS_LAYER_TIMELINE_RESULT",
   "BACKEND_EXPORT_RESULT",
+  "SAFE_BACKUP_PRECHECK_RESULT",
   "BACKEND_RESPONSE_CHUNK",
   "COMMAND_ACK",
   "COMMAND_REJECTED",
@@ -358,7 +359,7 @@ function createAdapter() {
     const monSummary = mon?.getSummary?.() || null;
     const caps = mon?.capabilities || null;
     return {
-      pluginVersion: globalThis.__perfCheckVersion || "1.0.0-dev.50",
+      pluginVersion: globalThis.__perfCheckVersion || "1.0.0-dev.55",
       mounted: false,
       traceState: "idle",
       cardState: "idle",
@@ -400,6 +401,10 @@ function createAdapter() {
       announcement: Boolean(announcement),
       pluginVersion: status.pluginVersion,
       protocolVersion: PROTOCOL_VERSION,
+      buildIdentity: {
+        perfCheckBuildId: globalThis.__perfCheckBuildId || `perf-check-v${status.pluginVersion}`,
+        diagSchemaVersion: globalThis.__perfCheckSchemaVersion || "1.1",
+      },
       pageInstanceId,
       mounted: Boolean(status.mounted),
       capabilities: status.capabilities,
@@ -878,6 +883,9 @@ function createAdapter() {
         return Promise.reject(makeBackendError("MANUAL_MODE_REQUIRED", "必须由用户手动选择导出模式：full_local 或 share_redacted"));
       }
       return sendBackendRequest("REQUEST_BACKEND_EXPORT", { mode: cleanMode }, ["BACKEND_EXPORT_RESULT"], timeoutMs);
+    },
+    requestSafeBackupPrecheck(timeoutMs = 8000) {
+      return sendBackendRequest("REQUEST_SAFE_BACKUP_PRECHECK", {}, ["SAFE_BACKUP_PRECHECK_RESULT"], timeoutMs);
     },
     cancelBackendTask(kind = "all", timeoutMs = 5000) {
       const cleanKind = typeof kind === "string" && kind.trim() ? kind.trim() : "all";

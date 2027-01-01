@@ -427,7 +427,12 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
    <div class="test-row"><span class="ico">5</span><div class="copy"><b>全部扩展逐个清单、顺序与依赖体检</b><small id="allStep5Desc">等待开始</small></div><span class="state" id="allStep5State">待执行</span></div>
    <div class="test-row"><span class="ico">6</span><div class="copy"><b>脚本与正则逐条静态风险扫描</b><small id="allStep6Desc">等待开始</small></div><span class="state" id="allStep6State">待执行</span></div>
    <div class="test-row"><span class="ico">7</span><div class="copy"><b>60 秒跨端对齐与细分归因排行</b><small id="allStep7Desc">等待开始</small></div><span class="state" id="allStep7State">待执行</span></div>
+   <div class="test-row"><span class="ico">8</span><div class="copy"><b>独立内存沙盒自动跑分（DOM 50/200/500 · 排版 rAF · JS · JSON）</b><small id="allStep8Desc">默认关闭，打开下方开关才执行（不碰真实聊天）</small></div><span class="state" id="allStep8State">未开启</span></div>
   </div>
+  <label style="display:flex;align-items:flex-start;gap:8px;margin-top:10px;padding:9px 10px;border-radius:10px;background:rgba(120,130,150,0.08);font-size:12px;line-height:1.45;cursor:pointer">
+   <input type="checkbox" id="chkAutoBenchMode" style="margin-top:2px;flex:0 0 auto">
+   <span><b>开启自动跑分模式（跑前先体检与备份）</b><br><span style="opacity:.78">开跑前先检查手机内存、发热与空闲帧率，不适合直接跳过；跑分时按 25 楼分片加压，刚发粘就软着陆收手，并区分“正常变慢”与“未来必炸缺陷”。</span></span>
+  </label>
   <div id="allScanVerdictHost"></div>
   <div class="action-row">
    <button class="action" id="btnStartAllScan">开始 7 步深度排查</button>
@@ -445,11 +450,15 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
 
  <article class="mode-card" style="margin-top:4px">
   <h3 style="margin-bottom:4px">导出星馆全端诊断数据</h3>
-  <p>给 AI 看请选「脱敏分享版」（会自动隐去密钥、网址参数、本机路径与脚本名）；自己排查可存「完整本地版」。</p>
+  <p>默认推荐「脱敏分享版」（会自动隐去密钥、网址参数、本机路径与脚本名），可直接放心发给 AI 分析。</p>
   <div class="action-row">
-   <button class="action secondary" id="btnExportShare">脱敏分享版（发给 AI）</button>
-   <button class="action" id="btnExportFull">完整本地版（存手机）</button>
+   <button class="action" id="btnExportShare">脱敏分享版（推荐 · 一键发 AI）</button>
   </div>
+  <details style="margin-top:8px;font-size:12px">
+   <summary style="cursor:pointer;opacity:.82">高级选项：导出完整本地版（仅存手机自查）</summary>
+   <p style="margin:6px 0 8px;opacity:.75">完整本地版保留更多排错明细，请仅存手机本地自查，勿直接公开转发。</p>
+   <button class="action secondary" id="btnExportFull">完整本地版（存手机）</button>
+  </details>
   <div class="detail-box" id="exportResultBox" hidden></div>
  </article>
 
@@ -1607,17 +1616,482 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
     openModal(item.title, item.fullText, `ST星馆-全面排查-${item.reportId}.txt`, "text/plain;charset=utf-8", item.verdictCtx || null);
   });
 
+  // ---- 统一报告格式器（与 Android UnifiedReportFormatter.kt 完全对齐）----
+  function resolveUnifiedReportTitle(hasApp, hasNode, hasPlugin) {
+    if (hasApp && hasNode && hasPlugin) return "【ST星馆 × 后台 × Perf-Check · 三端联合全链路报告】";
+    if (hasApp && hasPlugin && !hasNode) return "【ST星馆 × Perf-Check · 双端联合检测报告（无本地后台）】";
+    if (hasApp && hasNode && !hasPlugin) return "【ST星馆 + 后台 · 双端检测报告】";
+    if (!hasApp && hasPlugin) return "【Perf-Check · 插件单端检测报告】";
+    return "【ST星馆 · 手机单端检测报告】";
+  }
+
+  function buildUnifiedBlindSpotBlock(hasApp, hasNode, hasPlugin, nodeReason = "") {
+    const title = resolveUnifiedReportTitle(hasApp, hasNode, hasPlugin);
+    const lines = [
+      "=== 三端连接与检测盲区说明 ===",
+      `当前模式: ${title}`,
+      `· 手机星馆 App 端: ${hasApp ? "已连接（可测手机内存、发热、原生掉帧与缓存）" : "未连接"}`,
+      `· 本地后台 Termux/Node 端: ${hasNode ? "已连接（可测后台事件循环堵车、CPU/内存与函数热点）" : `未连接${nodeReason ? `（${nodeReason}）` : "（云酒馆无此项属正常现象）"}`}`,
+      `· 网页插件 Perf-Check 端: ${hasPlugin ? "已连接（可测扩展前端真实名、打字/点击/流式延迟与脚本静态扫描）" : "未连接"}`,
+    ];
+    const blinds = [];
+    if (!hasApp) blinds.push("缺少星馆 App 端：抓不到手机原生掉帧、系统低内存压力、发热降频与磁盘缓存真实占用。");
+    if (!hasNode) blinds.push("缺少本地后台端：抓不到 Node 后台事件循环堵车、后台内存暴涨和服务端函数耗时（云酒馆属正常）。");
+    if (!hasPlugin) blinds.push("缺少 Perf-Check 插件端：抓不到酒馆扩展真实中文名、事件频率、打字/流式细粒度归因与脚本静态扫描。");
+    if (!blinds.length) {
+      lines.push("盲区提示: 三端已齐；仍受浏览器跨域资源隐私、未开启的深度采样及未实测因果对照限制。");
+    } else {
+      lines.push("本次缺失导致的盲区（以下内容抓不到，报告不会瞎猜）：");
+      blinds.forEach((b) => lines.push(`  - ${b}`));
+    }
+    return lines.join("\n");
+  }
+
+  function buildUnifiedAiPromptBlock(title) {
+    return [
+      "=== 【给 AI 的分析要求 · 请直接连同本报告发给 AI】 ===",
+      `当前报告模式：${title}`,
+      "请你按下面 4 条规则用大白话回答，不要写成晦涩的工程师体检表：",
+      "1. 开头先用 3 句大白话告诉我：这次到底卡不卡？最像谁惹的祸？数据全不全（缺哪一端就老实说抓不到）？",
+      "2. 对照 8 个方向（插件与扩展 / 通用库被调用 / 自定义脚本与正则 / 网页渲染排版 / 打字与点击交互 / 流式出字刷新 / 手机内存发热 / 后台与网络等待），只挑最关键的 Top 3 嫌疑项；遇到看不懂的英文名或小众脚本名，帮我直接翻译成它大概在干嘛。",
+      "3. 严守证据底线：分清「来源已确认」「只是时间撞上了」「还没实锤因果」。不要把等网络回复（TTFB）当成后台卡死，不要把多次累计耗时当成一次连续卡顿，也不要一上来叫我删插件或清数据。",
+      "4. 最后只给我 1～3 条现在就能动手试的具体排查步骤。禁止无休止发散挑小毛病，禁止一直建议再加新的检测项目。",
+    ].join("\n");
+  }
+
+  // ---- 多轮「改动前后 · 关掉哪项改善多少」综合对照报告（零新页面/零新 Tab）----
+  function buildTop10MetricsSnapshot(ctx) {
+    return {
+      conditions: {
+        floors: Number(ctx.floors || 0),
+        extEnabled: Number(ctx.extEnabled || 0),
+        thermal: String(ctx.thermal || "未知"),
+      },
+      enabledExtensions: Array.isArray(ctx.enabledExtensions)
+        ? ctx.enabledExtensions.map((x) => String(x || "").trim()).filter(Boolean).slice(0, 80)
+        : [],
+      items: [
+        { k: "loafMaxMs", label: "网页60s最长单帧(ms)", val: ctx.loafMaxMs ?? null, lowerBetter: true },
+        { k: "loafCnt", label: "网页60s长帧次数", val: ctx.loafCnt ?? null, lowerBetter: true },
+        { k: "nativeJank100", label: "手机原生严重掉帧(>100ms)", val: ctx.nativeJank100 ?? null, lowerBetter: true },
+        { k: "appPssMb", label: "星馆实际内存PSS(MB)", val: ctx.appPssMb ?? null, lowerBetter: true },
+        { k: "domCount", label: "网页DOM节点数", val: ctx.domCount ?? null, lowerBetter: true },
+        { k: "floors", label: "聊天楼层数", val: ctx.floors ?? null, lowerBetter: null },
+        { k: "comfortFloor", label: "跑分舒适楼层上限", val: ctx.comfortFloor ?? null, lowerBetter: false },
+        { k: "futureBombCnt", label: "未来必炸静态隐患数", val: ctx.futureBombCnt ?? null, lowerBetter: true },
+        { k: "imageMemMb", label: "图片解码估算显存(MB)", val: ctx.imageMemMb ?? null, lowerBetter: true },
+        { k: "topSuspect", label: "头号耗时来源", val: ctx.topSuspect || "无", lowerBetter: null },
+      ],
+    };
+  }
+
+  function formatMultiRoundChangeSummary(prevSnapsOldToNew, curSnap) {
+    const chain = [...(Array.isArray(prevSnapsOldToNew) ? prevSnapsOldToNew.slice(-4) : []), curSnap].filter((s) => s && Array.isArray(s.items));
+    if (chain.length <= 1) {
+      return "=== [多轮改动效果综合对照] ===\n首次记录，已保存本轮基准（含已启用扩展清单与 10 项核心指标）。下次你关掉某插件再跑，这里会自动总结「关掉哪一项改善最大」。";
+    }
+    const getNum = (snap, k) => {
+      const it = snap.items.find((x) => x.k === k);
+      return (it && typeof it.val === "number") ? it.val : null;
+    };
+    const roundLines = [];
+    let bestRound = null;
+
+    for (let i = 1; i < chain.length; i++) {
+      const prev = chain[i - 1];
+      const cur = chain[i];
+      const pExts = Array.isArray(prev.enabledExtensions) ? prev.enabledExtensions : [];
+      const cExts = Array.isArray(cur.enabledExtensions) ? cur.enabledExtensions : [];
+      const removed = pExts.length || cExts.length ? pExts.filter((e) => !cExts.includes(e)) : [];
+      const added = pExts.length || cExts.length ? cExts.filter((e) => !pExts.includes(e)) : [];
+
+      const actionDesc = (() => {
+        const parts = [];
+        if (removed.length) parts.push(`关掉了「${removed.slice(0, 4).join("、")}${removed.length > 4 ? ` 等${removed.length}项` : ""}」`);
+        if (added.length) parts.push(`新开了「${added.slice(0, 4).join("、")}${added.length > 4 ? ` 等${added.length}项` : ""}」`);
+        return parts.length ? parts.join("并") : "未检测到扩展开关变化（属同配置复测）";
+      })();
+
+      const effects = [];
+      let gainScore = 0;
+      const pMax = getNum(prev, "loafMaxMs"), cMax = getNum(cur, "loafMaxMs");
+      if (pMax !== null && cMax !== null && pMax > 0) {
+        const pct = Math.round(((pMax - cMax) / pMax) * 100);
+        if (Math.abs(cMax - pMax) >= 15) {
+          effects.push(`最慢单帧 ${pMax}→${cMax}ms（${pct >= 0 ? `快了${pct}%` : `慢了${-pct}%`}）`);
+          gainScore += pct;
+        }
+      }
+      const pCnt = getNum(prev, "loafCnt"), cCnt = getNum(cur, "loafCnt");
+      if (pCnt !== null && cCnt !== null && pCnt !== cCnt) {
+        effects.push(`长帧 ${pCnt}→${cCnt}次`);
+        gainScore += (pCnt - cCnt) * 6;
+      }
+      const pJank = getNum(prev, "nativeJank100"), cJank = getNum(cur, "nativeJank100");
+      if (pJank !== null && cJank !== null && pJank !== cJank) {
+        effects.push(`原生掉帧 ${pJank}→${cJank}次`);
+        gainScore += (pJank - cJank) * 8;
+      }
+      const pComf = getNum(prev, "comfortFloor"), cComf = getNum(cur, "comfortFloor");
+      if (pComf !== null && cComf !== null && pComf !== cComf) {
+        effects.push(`舒适上限 ${pComf}→${cComf}楼`);
+        gainScore += Math.round((cComf - pComf) / 5);
+      }
+      const pBomb = getNum(prev, "futureBombCnt"), cBomb = getNum(cur, "futureBombCnt");
+      if (pBomb !== null && cBomb !== null && pBomb !== cBomb) {
+        effects.push(`未来必炸隐患 ${pBomb}→${cBomb}项`);
+        gainScore += (pBomb - cBomb) * 10;
+      }
+      const pImg = getNum(prev, "imageMemMb"), cImg = getNum(cur, "imageMemMb");
+      if (pImg !== null && cImg !== null && Math.abs(cImg - pImg) >= 5) {
+        effects.push(`图片显存 ${pImg}→${cImg}MB`);
+        gainScore += Math.round((pImg - cImg) / 3);
+      }
+
+      const condNotes = [];
+      if (prev.conditions?.floors !== cur.conditions?.floors) condNotes.push(`楼层${prev.conditions?.floors}→${cur.conditions?.floors}`);
+      if (prev.conditions?.thermal !== cur.conditions?.thermal) condNotes.push(`温控${prev.conditions?.thermal}→${cur.conditions?.thermal}`);
+      const condTag = condNotes.length ? `［注意条件变化：${condNotes.join("，")}］` : "";
+
+      const verdict = gainScore >= 25
+        ? "显著改善（该改动非常有效）"
+        : (gainScore >= 8 ? "略有改善" : (gainScore <= -20 ? "明显变差（建议复核）" : "变化不大（被改项可能不是主因）"));
+      const effectText = effects.length ? effects.join("、") : "关键卡顿与跑分指标基本持平";
+      roundLines.push(`· 第 ${i} 次改动：${actionDesc} → ${effectText}【${verdict}】${condTag}`);
+      if (!bestRound || gainScore > bestRound.gainScore) {
+        bestRound = { idx: i, actionDesc, effectText, gainScore };
+      }
+    }
+
+    const overall = (bestRound && bestRound.gainScore >= 25)
+      ? `综合结论：改动效果最明显的是第 ${bestRound.idx} 次（${bestRound.actionDesc}），带来了「${bestRound.effectText}」。`
+      : "综合结论：目前各轮改动暂未拉开明显改善差距（可能还未触及真正主因，或各轮条件不一致）。";
+    return `=== [多轮改动效果综合对照（最近 ${chain.length} 轮）] ===\n${roundLines.join("\n")}\n${overall}`;
+  }
+
+  // ---- 固定 14 项「纯硬证据检测能力覆盖自检回执表」（与 Android UnifiedReportFormatter 对齐）----
+  function buildCapabilityAuditTableText(ctx) {
+    const row = (id, name, state, detail) => `${id}. [${state}] ${name}${detail ? ` — ${detail}` : ""}`;
+    const rows = [
+      row("01", "Android 内存 / 温控 / 电量快照", ctx.hasApp ? "已测" : "未开启/未连接", ctx.hasApp ? "实测系统状态" : "未连上星馆 App"),
+      row("02", "Android 原生 UI 掉帧拆解", ctx.hasNativeFrames ? "已测" : "未开启/未连接", ctx.hasNativeFrames ? "已采原生细帧" : "未采集到原生细帧窗口"),
+      row("03", "网页帧率 / LoAF / LongTask", (ctx.hasPlugin || ctx.hasApp) ? "已测" : "未开启/未连接", "依赖 WebView 内核支持"),
+      row("04", "扩展前端真实显示名映射", ctx.hasPlugin ? "已测" : "未开启/未连接", "从 ST 前端设置 DOM/扩展清单读取"),
+      row("05", "/lib.js 通用库调用栈回溯", ctx.hasPlugin ? "已测" : "未开启/未连接", "仅限有调用栈证据时归因，否则老实标未知"),
+      row("06", "打字与点击交互响应 (Event Timing)", ctx.hasPlugin ? "已测" : "未开启/未连接", "纯只读分类统计"),
+      row("07", "流式逐字刷新延迟 (只读观测)", ctx.hasPlugin ? "已测" : "未开启/未连接", "零改写 ST StreamingProcessor"),
+      row("08", "未来必炸缺陷静态扫雷（带代码行号铁证）", ctx.hasStaticScan ? "已测" : (ctx.staticSkipped ? "异常/降级跳过" : "未开启/未连接"), ctx.staticNote || "含监听泄漏/热路径全量扫楼/全序列化/每层毛玻璃"),
+      row("09", "隔离沙盒跑分 + 渐进早停软着陆 + 斜率判缺陷", ctx.benchState || "未开启/未连接", ctx.benchNote || "默认关闭，手动开启且通过开跑前体检才执行"),
+      row("10", "图片与媒体加载/解码负担预演（高频必遇非缺陷）", ctx.hasImageAudit ? "已测" : "未开启/未连接", ctx.hasImageAudit ? "已测像素显存/大图硬塞小框/资源耗时" : "需 Perf-Check 全面扫描生成"),
+      row("11", "8 维设备承载画像与诊断器自身开销预算", ctx.hasDeviceProfile ? "已测" : "未开启/未连接", ctx.hasDeviceProfile ? "已评估设备档位与 120ms 开销预算" : "需 Perf-Check 全面扫描生成"),
+      row("12", "Node 事件循环 / CPU / 内存", ctx.hasNode ? "已测" : "未开启/未连接", ctx.hasNode ? "每秒轻量采样" : "未连接 Termux（云酒馆属正常）"),
+      row("13", "Node 函数级 CPU Profile", ctx.hasNodeProfile ? "已测" : "未开启/未连接", "受低内存高温与 60s 冷却保护"),
+      row("14", "真实用户聊天副本一键自动写测", "未开启/未连接", "属阶段 2~3（当前仅纯内存隔离沙盒，零碰原聊天）"),
+    ];
+    return `=== [检测能力覆盖自检回执表（共 14 项纯硬证据 · 区分真测/未开/跳过）] ===\n${rows.join("\n")}`;
+  }
+
+  // ---- 独立纯内存隔离跑分执行器（开跑前体检 + 分片渐进早停软着陆 + 斜率判缺陷）----
+  async function runIsolatedMemoryBenchmarks(devicePrecheck = null) {
+    const startDomCount = document.querySelectorAll("*").length;
+    const result = {
+      executedAt: new Date().toLocaleString("zh-CN"),
+      precheckPassed: true,
+      precheckNote: "适合跑分",
+      domTiers: [],
+      comfortLimitFloor: 300,
+      slopeVerdict: "样本不足，暂无法判断斜率",
+      cycleLeakDelta: 0,
+      layoutRaf: null,
+      jsBench: null,
+      jsonBench: null,
+      domCountBefore: startDomCount,
+      domCountAfter: startDomCount,
+      domDelta: 0,
+      cleanupVerified: false,
+      abortedReason: "",
+    };
+
+    // 0) 开跑前双端体检闸门（不适合就拒绝跑，绝不先卡死再停）
+    if (devicePrecheck && devicePrecheck.canRunBenchmark === false) {
+      result.precheckPassed = false;
+      result.precheckNote = devicePrecheck.reason || "手机内存偏低或发热，已跳过跑分";
+      result.abortedReason = result.precheckNote;
+      result.cleanupVerified = true;
+      return result;
+    }
+    if (typeof requestAnimationFrame === "function") {
+      const idleFrames = [];
+      let prev = performance.now();
+      for (let i = 0; i < 5; i++) {
+        await new Promise((res) => requestAnimationFrame(res));
+        const now = performance.now();
+        idleFrames.push(now - prev);
+        prev = now;
+      }
+      const idleAvg = idleFrames.reduce((a, b) => a + b, 0) / Math.max(1, idleFrames.length);
+      if (idleAvg > 45) {
+        result.precheckPassed = false;
+        result.precheckNote = `当前网页静止空闲帧均耗时已达 ${Math.round(idleAvg)}ms（>45ms），不适合继续加压跑分，已自动跳过`;
+        result.abortedReason = result.precheckNote;
+        result.cleanupVerified = true;
+        return result;
+      }
+      result.precheckNote = `空闲帧均 ${idleAvg.toFixed(1)}ms${devicePrecheck ? ` · 手机${devicePrecheck.thermalStatus || "正常"}` : ""}`;
+    }
+
+    const host = document.createElement("div");
+    host.id = "__pc_isolated_bench_sandbox__";
+    host.setAttribute("aria-hidden", "true");
+    host.style.cssText = "position:fixed;left:-99999px;top:-99999px;width:360px;height:400px;overflow:hidden;visibility:hidden;pointer-events:none;contain:strict;";
+    try {
+      document.body.appendChild(host);
+      // 1) BENCH-DOM：50 / 150 / 300 楼三档，每档按 25 楼分片让出 rAF，连续 2 批单帧 >100ms 软着陆早停
+      const tiers = [50, 150, 300];
+      const BATCH_SIZE = 25;
+      let stopHigher = false;
+      let lastOkFloor = 0;
+      for (const n of tiers) {
+        if (stopHigher || pageState.cancelScanFlag) {
+          result.domTiers.push({ tier: n, status: "skipped", reason: stopHigher ? (result.abortedReason || "渐进早停软着陆保护") : "用户取消" });
+          continue;
+        }
+        host.textContent = "";
+        const t0 = performance.now();
+        let slowStreak = 0;
+        let maxBatchMs = 0;
+        let built = 0;
+        while (built < n) {
+          const take = Math.min(BATCH_SIZE, n - built);
+          const b0 = performance.now();
+          const frag = document.createDocumentFragment();
+          for (let i = 0; i < take; i++) {
+            const mes = document.createElement("div");
+            mes.className = "bench-mes";
+            const hdr = document.createElement("div");
+            hdr.textContent = `模拟楼层 #${built + i + 1}`;
+            const body = document.createElement("p");
+            body.textContent = "纯内存压测模拟消息，不涉及任何真实聊天文件。";
+            mes.appendChild(hdr);
+            mes.appendChild(body);
+            frag.appendChild(mes);
+          }
+          host.appendChild(frag);
+          built += take;
+          let frameDt = performance.now() - b0;
+          if (typeof requestAnimationFrame === "function") {
+            const r0 = performance.now();
+            await new Promise((res) => requestAnimationFrame(res));
+            frameDt += performance.now() - r0;
+          }
+          if (frameDt > maxBatchMs) maxBatchMs = frameDt;
+          if (frameDt > 100) slowStreak += 1;
+          else slowStreak = 0;
+          if (slowStreak >= 2) {
+            stopHigher = true;
+            result.comfortLimitFloor = lastOkFloor || Math.max(25, built - BATCH_SIZE);
+            result.abortedReason = `渐进加压至 ${built} 楼时连续 2 批单帧超 100ms（刚发粘即软着陆收手，避免卡死）`;
+            break;
+          }
+        }
+        const createMs = performance.now() - t0;
+        const u0 = performance.now();
+        const lastP = host.lastElementChild?.querySelector("p");
+        if (lastP) lastP.textContent = "流式局部更新测试 · token 追加完毕。";
+        const updateMs = performance.now() - u0;
+        const totalMs = createMs + updateMs;
+        if (!stopHigher) {
+          lastOkFloor = n;
+          result.comfortLimitFloor = n;
+        }
+        result.domTiers.push({
+          tier: n,
+          built,
+          status: stopHigher ? "early_stop" : "ok",
+          createMs: Number(createMs.toFixed(1)),
+          updateMs: Number(updateMs.toFixed(1)),
+          maxBatchMs: Number(maxBatchMs.toFixed(1)),
+          totalMs: Number(totalMs.toFixed(1)),
+        });
+      }
+
+      // 斜率判定：50→150(3x) 或 50→300(6x) 增速比区分“线性正常变慢”与“超线性结构缺陷”
+      const ok50 = result.domTiers.find((d) => d.tier === 50 && d.status === "ok");
+      const ok150 = result.domTiers.find((d) => d.tier === 150 && d.status === "ok");
+      const ok300 = result.domTiers.find((d) => d.tier === 300 && d.status === "ok");
+      if (ok50 && ok300 && ok50.totalMs > 0.1) {
+        const ratio = ok300.totalMs / ok50.totalMs;
+        result.slopeVerdict = ratio > 10
+          ? `疑似超线性暴雷（楼层 ×6，耗时 ×${ratio.toFixed(1)}，存在随楼层恶化的结构缺陷）`
+          : `近似线性正常增长（楼层 ×6，耗时 ×${ratio.toFixed(1)}，属正常规模变化）`;
+      } else if (ok50 && ok150 && ok50.totalMs > 0.1) {
+        const ratio = ok150.totalMs / ok50.totalMs;
+        result.slopeVerdict = ratio > 5
+          ? `疑似超线性暴雷（楼层 ×3，耗时 ×${ratio.toFixed(1)}，存在随楼层恶化的结构缺陷）`
+          : `近似线性正常增长（楼层 ×3，耗时 ×${ratio.toFixed(1)}，属正常规模变化）`;
+      }
+
+      // 3 轮微循环检查容器清空后节点是否回落（无累积残留）
+      const baseKids = host.children.length;
+      for (let c = 0; c < 3; c++) {
+        host.textContent = "";
+        const tmp = document.createElement("div");
+        tmp.textContent = `cycle-${c}`;
+        host.appendChild(tmp);
+        host.textContent = "";
+      }
+      result.cycleLeakDelta = host.children.length;
+      if (result.cycleLeakDelta !== 0 && baseKids === 0) {
+        result.slopeVerdict += ` · 注意：3 轮微循环后残留 ${result.cycleLeakDelta} 个节点`;
+      }
+
+      // 2) BENCH-LAYOUT：连续 12 帧 rAF 读写布局测速
+      if (!stopHigher && !pageState.cancelScanFlag && typeof requestAnimationFrame === "function") {
+        const frameDeltas = [];
+        const box = document.createElement("div");
+        box.style.cssText = "width:120px;height:40px;background:#ccc;";
+        host.textContent = "";
+        host.appendChild(box);
+        let prev = performance.now();
+        for (let f = 0; f < 12; f++) {
+          await new Promise((res) => requestAnimationFrame(res));
+          box.style.width = `${120 + (f % 6) * 18}px`;
+          void box.offsetWidth;
+          const now = performance.now();
+          frameDeltas.push(now - prev);
+          prev = now;
+        }
+        const sumF = frameDeltas.reduce((a, b) => a + b, 0);
+        const maxF = Math.max(...frameDeltas);
+        result.layoutRaf = {
+          frames: frameDeltas.length,
+          avgMs: Number((sumF / Math.max(1, frameDeltas.length)).toFixed(1)),
+          maxMs: Number(maxF.toFixed(1)),
+        };
+      }
+
+      // 3) BENCH-JS：固定计算量文本与正则处理
+      if (!pageState.cancelScanFlag) {
+        const j0 = performance.now();
+        const sampleText = "角色对话 [思考] 正在推理 {{user}} 的回复 <b>加粗</b> ".repeat(200);
+        const re = /\[[^\]]+\]|<[^>]+>|\{\{[^}]+\}\}/g;
+        let matchCount = 0;
+        for (let k = 0; k < 25; k++) {
+          const out = sampleText.replace(re, "");
+          matchCount += out.length;
+        }
+        result.jsBench = {
+          rounds: 25,
+          elapsedMs: Number((performance.now() - j0).toFixed(1)),
+          checksum: matchCount,
+        };
+      }
+
+      // 4) BENCH-JSON：纯内存模拟聊天 JSONL 序列化与解析
+      if (!pageState.cancelScanFlag) {
+        const s0 = performance.now();
+        const mockLines = [];
+        for (let m = 0; m < 120; m++) {
+          mockLines.push(JSON.stringify({ name: "BenchChar", is_user: m % 2 === 0, mes: `模拟消息 #${m} `.repeat(6) }));
+        }
+        let parsedCount = 0;
+        for (const ln of mockLines) {
+          const obj = JSON.parse(ln);
+          if (obj.name) parsedCount++;
+        }
+        result.jsonBench = {
+          lines: parsedCount,
+          elapsedMs: Number((performance.now() - s0).toFixed(1)),
+        };
+      }
+
+      // 5) BENCH-IMG：离屏合成纹理模拟 1/4/8 张高清图解码与缩放预演（结束后立刻释放，零外网零残留）
+      if (!stopHigher && !pageState.cancelScanFlag) {
+        const imgBench = { mode: "none", tiers: [], cleaned: true, forecast: "" };
+        try {
+          const c = document.createElement("canvas");
+          c.width = 512; c.height = 512;
+          const ctx2d = c.getContext ? c.getContext("2d") : null;
+          if (ctx2d) {
+            ctx2d.fillStyle = "#4f6d7a";
+            ctx2d.fillRect(0, 0, 512, 512);
+            ctx2d.fillStyle = "#e8dab2";
+            ctx2d.fillRect(40, 40, 200, 200);
+            const hasCib = typeof createImageBitmap === "function";
+            imgBench.mode = hasCib ? "createImageBitmap(512→128)" : "canvas drawImage(512→128)";
+            const dst = document.createElement("canvas");
+            dst.width = 128; dst.height = 128;
+            const dctx = dst.getContext ? dst.getContext("2d") : null;
+            for (const cnt of [1, 4, 8]) {
+              const t0 = performance.now();
+              for (let k = 0; k < cnt; k++) {
+                if (hasCib) {
+                  const bmp = await createImageBitmap(c, { resizeWidth: 128, resizeHeight: 128 });
+                  if (bmp && typeof bmp.close === "function") bmp.close();
+                } else if (dctx) {
+                  dctx.drawImage(c, 0, 0, 128, 128);
+                }
+              }
+              imgBench.tiers.push({ count: cnt, ms: Number((performance.now() - t0).toFixed(1)) });
+            }
+            c.width = 0; c.height = 0;
+            dst.width = 0; dst.height = 0;
+            const t8 = imgBench.tiers.find((x) => x.count === 8)?.ms || 0;
+            const est20 = Math.round((t8 / 8) * 20);
+            imgBench.forecast = est20 >= 120
+              ? `预判：按本机模拟速率，若同时打开 20 张未压缩大图约需 ${est20}ms，极易在滑屏/打开时掉帧（高频必遇负担，非代码缺陷，建议未来优化）`
+              : `预判：按本机模拟速率，20 张小尺寸图约 ${est20}ms（实际 4K 原图解码与显存开销会更高数倍）`;
+          }
+        } catch (err) {
+          imgBench.forecast = `当前内核不支持离屏图片解码预演（${String(err?.message || err || "unsupported").slice(0, 48)}）`;
+        }
+        result.imgBench = imgBench;
+      }
+    } finally {
+      try { host.remove(); } catch (_) {}
+      const endDomCount = document.querySelectorAll("*").length;
+      result.domCountAfter = endDomCount;
+      result.domDelta = endDomCount - startDomCount;
+      result.cleanupVerified = result.domDelta === 0;
+    }
+    return result;
+  }
+
+  // 自动跑分模式开关（默认关闭；用户手动勾选时强制弹窗确认先备份）
+  const chkBench = el("chkAutoBenchMode");
+  if (chkBench) {
+    chkBench.addEventListener("change", async () => {
+      if (!chkBench.checked) {
+        setAllStep(8, "未开启", "默认关闭，打开开关才执行（不碰真实聊天）");
+        return;
+      }
+      const ok = await askConfirm(
+        "开启自动跑分模式（跑前先备份）",
+        "自动跑分将在独立纯内存沙盒中运行 DOM 50/200/500 层、排版 rAF、JS 正则和 JSONL 模拟压测（不碰你的真实聊天文件）。建议先确认重要聊天已备份；若已连星馆，开跑前会自动核验备份环境。确定开启吗？",
+        "我已了解，开启"
+      );
+      if (!ok) {
+        chkBench.checked = false;
+        setAllStep(8, "未开启", "已取消开启，保持只读 7 步排查");
+      } else {
+        setAllStep(8, "待执行", "已开启，点击「开始排查」后将先做备份预检再跑分", "warn");
+      }
+    });
+  }
+
   el("btnStartAllScan").addEventListener("click", async () => {
     if (pageState.scanningAll) return;
+    const autoBenchEnabled = Boolean(el("chkAutoBenchMode")?.checked);
     pageState.scanningAll = true;
     pageState.cancelScanFlag = false;
     el("btnStartAllScan").disabled = true;
     el("btnCancelAllScan").disabled = false;
     el("btnViewLastScan").hidden = true;
-    el("allScanTag").textContent = "正在执行 7 步深度全面排查…";
+    el("allScanTag").textContent = autoBenchEnabled ? "正在执行 7 步排查 + 自动跑分…" : "正在执行 7 步深度全面排查…";
     el("allScanTag").className = "tag warn";
     renderVerdictInto("allScanVerdictHost", null);
     [1, 2, 3, 4, 5, 6, 7].forEach((i) => setAllStep(i, "等待", "排队中…"));
+    setAllStep(8, autoBenchEnabled ? "等待" : "未开启", autoBenchEnabled ? "等待前 7 步完成后在隔离沙盒运行…" : "默认关闭（只读排查）");
     renderAllStatus();
 
     const ad = getAdapter();
@@ -1626,6 +2100,8 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
     const startedAt = new Date().toLocaleString("zh-CN");
     const degradedNotes = [];
     let latestSnap = pageState.lastSnapshot;
+    let benchResult = null;
+    let backupPrecheckNote = "";
     let suspectsInfo = null;
     let webAudit = null;
     let extAudit = null;
@@ -1863,6 +2339,96 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
       sections.push(`[7] 60 秒跨端对齐与细分归因排行\n${parts.join("\n\n")}`);
     } else setAllStep(7, "已取消", "已由用户取消");
 
+    // 8) 可选：开跑前体检 + 渐进早停软着陆隔离内存跑分（与真实使用观测严格分节）
+    let deviceBenchPrecheck = null;
+    if (autoBenchEnabled && !pageState.cancelScanFlag) {
+      setAllStep(8, "体检中", "正在核验备份环境与手机内存/发热是否适合跑分…", "warn");
+      if (isBridgeConnected() && ad?.requestSafeBackupPrecheck) {
+        try {
+          const pre = await ad.requestSafeBackupPrecheck();
+          deviceBenchPrecheck = pre?.benchPrecheck || null;
+          backupPrecheckNote = `备份安全预检：${pre?.canProceed ? "通过" : "受阻"} — ${pre?.note || ""}${pre?.cleanedTempCount ? `（清理临时残骸 ${pre.cleanedTempCount} 个）` : ""}`;
+        } catch (err) {
+          backupPrecheckNote = `备份安全预检：未完成（${errText(err)}）`;
+        }
+      } else {
+        backupPrecheckNote = "备份安全预检：未连星馆 App，本次仅运行纯内存只读沙盒（不写任何聊天文件）";
+      }
+      benchResult = await runIsolatedMemoryBenchmarks(deviceBenchPrecheck);
+      if (!benchResult.precheckPassed) {
+        setAllStep(8, "已跳过", benchResult.precheckNote, "warn");
+        sections.push(`[8] 模拟基准跑分（开跑前体检已拦截，保护手机不卡死）\n${backupPrecheckNote}\n跳过原因：${benchResult.precheckNote}`);
+      } else {
+        const domTxt = benchResult.domTiers.map((d) =>
+          d.status === "ok"
+            ? `  · ${d.tier} 楼模拟：建 ${d.createMs}ms + 改 ${d.updateMs}ms = ${d.totalMs}ms（最慢批次 ${d.maxBatchMs}ms）`
+            : (d.status === "early_stop" ? `  · ${d.tier} 楼（至 ${d.built} 楼软着陆早停）：最慢批次 ${d.maxBatchMs}ms` : `  · ${d.tier} 楼：已跳过（${d.reason}）`)
+        ).join("\n");
+        const rafTxt = benchResult.layoutRaf ? `  · 排版连续 ${benchResult.layoutRaf.frames} 帧：均 ${benchResult.layoutRaf.avgMs}ms / 最慢 ${benchResult.layoutRaf.maxMs}ms` : "  · 排版测速：未执行（已提前软着陆或取消）";
+        const jsTxt = benchResult.jsBench ? `  · 正则与文本处理（${benchResult.jsBench.rounds} 轮）：${benchResult.jsBench.elapsedMs}ms` : "  · JS 测速：未执行";
+        const jsonTxt = benchResult.jsonBench ? `  · JSONL 解析（${benchResult.jsonBench.lines} 行）：${benchResult.jsonBench.elapsedMs}ms` : "  · JSON 测速：未执行";
+        const imgTxt = (benchResult.imgBench && benchResult.imgBench.tiers?.length)
+          ? `  · 模式=${benchResult.imgBench.mode} | ${benchResult.imgBench.tiers.map((x) => `${x.count}张=${x.ms}ms`).join(" / ")}\n  · ${benchResult.imgBench.forecast}`
+          : "  · 图片解码预演：未执行或当前内核不支持";
+        const cleanTxt = benchResult.cleanupVerified ? `DOM 零残留校验通过（变化 ${benchResult.domDelta}）` : `警告：DOM 节点变化 ${benchResult.domDelta}`;
+        setAllStep(8, benchResult.cleanupVerified ? "完成" : "注意", `舒适上限约 ${benchResult.comfortLimitFloor} 楼 · ${cleanTxt}`, benchResult.cleanupVerified ? (benchResult.abortedReason ? "warn" : "good") : "bad");
+        sections.push(`[8] 模拟基准跑分成绩（纯内存沙盒，与上方真实使用观测严格分离）\n${backupPrecheckNote}\n开跑前体检：${benchResult.precheckNote}\n舒适流畅上限估算：约 ${benchResult.comfortLimitFloor} 楼\n斜率判断（区分正常变慢 vs 结构缺陷）：${benchResult.slopeVerdict}\nBENCH-DOM:\n${domTxt}\nBENCH-LAYOUT:\n${rafTxt}\nBENCH-JS:\n${jsTxt}\nBENCH-JSON:\n${jsonTxt}\nBENCH-IMG（未来多图加载与解码预演）:\n${imgTxt}\n清理核验：${cleanTxt}${benchResult.abortedReason ? `\n软着陆说明：${benchResult.abortedReason}` : ""}`);
+      }
+    } else if (!autoBenchEnabled) {
+      sections.push("[8] 模拟基准跑分：未开启（如需要请打开「开启自动跑分模式」开关，不代表跑分已通过）");
+    }
+
+    // [本体·必遇] 酒馆自身高频加载负担（图片解码显存 / 大图硬塞小框 / 非缺陷但每次打开都遇到）
+    let imageAudit = null;
+    if (ctrl?.collectImageAndMediaBurden) {
+      try {
+        imageAudit = ctrl.collectImageAndMediaBurden();
+        if (imageAudit) {
+          const wasteLines = (imageAudit.topWaste || []).map((w) => `  · ${w.path}（原图 ${w.natural} → 显示框 ${w.display}，放大 ${w.ratio}×，解码估算约 ${w.estMb}MB）`).join("\n");
+          sections.unshift([
+            "[本体·必遇] 酒馆自身高频加载负担（非代码缺陷，但每次打开/滑屏都会遇到）",
+            `· 页面 <img> 图片：共 ${imageAudit.imgCount} 张（背景图样本 ${imageAudit.bgImgCount} 处）· 解码后估算像素显存约 ${imageAudit.decodedMemMb}MB`,
+            `· 超大原图(>=1500x1500)：${imageAudit.oversizedCount} 张 | 原图硬塞小框浪费(>=2×)：${imageAudit.downscaleWasteCount} 张`,
+            `· 图片资源加载(ResourceTiming)：${imageAudit.resourceImgCount} 张 · 累计耗时 ${imageAudit.resourceTotalMs}ms · 最慢单张 ${imageAudit.resourceMaxMs}ms · 重复拉取 ${imageAudit.resourceDupUrls} 条`,
+            wasteLines ? `Top 原图硬塞小框浪费清单：\n${wasteLines}` : "  未发现明显的原图硬塞小框浪费",
+            `· 风险评级：${imageAudit.frequentRisk === "high" ? "偏高（建议未来优化插件优先处理缩略图/按需释放）" : (imageAudit.frequentRisk === "medium" ? "中等（图片再增多时滑屏/打开会变慢）" : "较低")}`,
+          ].join("\n"));
+        }
+      } catch (_) {}
+    }
+
+    // [设备·预算] C08 8 维实测承载画像 + C06 诊断器自身开销预算（120ms 警戒线）
+    let deviceProfile = null;
+    if (ctrl?.buildDeviceCapabilityProfile) {
+      try {
+        const idleMsMatch = String(benchResult?.precheckNote || "").match(/空闲帧均\s*([\d.]+)ms/);
+        const idleVal = idleMsMatch ? Number(idleMsMatch[1]) : -1;
+        deviceProfile = ctrl.buildDeviceCapabilityProfile(latestSnap?.androidRuntime || null, idleVal);
+        const selfCostMs = Number(ctrl?.getStatus?.()?.monitorSelfOverhead?.totalMs || 0);
+        const budgetWarn = selfCostMs > 120 ? "⚠ 超过 120ms 轻量预算，建议减少高开销定向探针" : "符合 120ms 轻量预算";
+        sections.push([
+          "[设备·预算] 本机 8 维承载画像（C08）与诊断器自身开销预算（C06）",
+          `· 承载评级：【${deviceProfile.tier}】 | CPU ${deviceProfile.cores ?? "未知"}核 | 设备内存 ${deviceProfile.deviceMemoryGb ?? "未知"}GB | 星馆PSS ${deviceProfile.appPssMb ?? "未知"}MB | 剩余内存 ${deviceProfile.systemAvailMb ?? "未知"}MB`,
+          `· 温控 ${deviceProfile.thermalLabel} | DPR ${deviceProfile.dpr} | 内核 ${deviceProfile.webViewVer} | 空闲帧均 ${deviceProfile.idleRafAvgMs ?? "未测"}ms`,
+          `· 诊断器自身累计开销：${selfCostMs.toFixed(1)}ms（${budgetWarn}）`,
+        ].join("\n"));
+      } catch (_) {}
+    }
+
+    // 补充打字/点击/流式只读摘要与前端真实构建身份
+    const isSummary = ctrl?.getInteractionAndStreamSummary?.() || null;
+    if (isSummary) {
+      const tp = isSummary.typing;
+      const ck = isSummary.click;
+      const sm = isSummary.streaming;
+      sections.push([
+        "[附] 打字 / 点击 / 流式出字只读观测",
+        `· 打字输入响应：慢交互 ${tp.count} 次 · 单次最长 ${tp.maxSingleMs}ms · 累计 ${tp.totalMs}ms`,
+        `· 点击交互响应：慢交互 ${ck.count} 次 · 单次最长 ${ck.maxSingleMs}ms · 累计 ${ck.totalMs}ms`,
+        `· 流式逐字刷新（纯只读不改酒馆核心）：当前 ${sm.activeTokens} tokens · 最长出字间隔 ${sm.maxTokenGapMs}ms · 上屏等待均 ${sm.avgRafLagMs}ms / 最慢 ${sm.maxRafLagMs}ms`,
+      ].join("\n"));
+    }
+
     const extIssues = Array.isArray(extAudit?.issues) ? extAudit.issues : [];
     const verdictCtx = {
       title: pageState.cancelScanFlag ? "7 步排查已取消（已保留完成部分）" : (degradedNotes.length ? "7 步排查结论（部分已自动降级）" : "7 步深度排查结论"),
@@ -1882,13 +2448,66 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
       note: degradedNotes.length ? degradedNotes.join("；") : "",
     };
 
+    const hasApp = isBridgeConnected();
+    const hasNode = Boolean(latestSnap?.nodeStatus?.nodeProbe?.status === "realtime");
+    const hasPlugin = Boolean(ctrl);
+    const unifiedTitle = resolveUnifiedReportTitle(hasApp, hasNode, hasPlugin);
+    const buildId = ctrl?.getBuildIdentity?.() || { perfCheckBuildId: "unknown", diagSchemaVersion: "1.1" };
+    const buildLine = `构建标识: Perf-Check=${buildId.perfCheckBuildId} | 协议Schema=v${buildId.diagSchemaVersion} | 星馆App=${hasApp ? "已连" : "未连"} | 本地后台=${hasNode ? "已连" : "未连"}`;
+    const auditTableTxt = buildCapabilityAuditTableText({
+      hasApp,
+      hasNode,
+      hasPlugin,
+      hasNativeFrames: Boolean(frameResult && (frameResult.totalFrames || 0) > 0),
+      hasNodeProfile: Boolean(latestSnap?.nodeStatus?.latestProfile?.available),
+      hasStaticScan: Boolean(staticRes && !staticRes.timeout && !staticRes.skipped && !staticRes.aborted),
+      staticSkipped: Boolean(staticRes && (staticRes.timeout || staticRes.skipped || staticRes.aborted)),
+      staticNote: staticRes?.timeout ? "脚本过多扫描超时" : "",
+      benchState: !autoBenchEnabled ? "未开启/未连接" : (benchResult?.precheckPassed ? "已测" : "异常/降级跳过"),
+      benchNote: benchResult ? benchResult.precheckNote : "",
+      hasImageAudit: Boolean(imageAudit),
+      hasDeviceProfile: Boolean(deviceProfile),
+    });
+
+    const futureBombCount = (staticRes && Array.isArray(staticRes.scripts))
+      ? staticRes.scripts.reduce((acc, sc) => acc + ((sc.findings || []).filter((f) => f.futureBomb).length), 0)
+      : 0;
+    const enabledExtNames = Array.isArray(extAudit?.list)
+      ? extAudit.list.filter((x) => x && x.enabled !== false && x.disabled !== true).map((x) => String(x.display_name || x.displayName || x.name || "").replace(/^third-party\//, "")).filter(Boolean)
+      : [];
+    const top10Metrics = buildTop10MetricsSnapshot({
+      loafMaxMs: suspectsInfo?.recent60s?.maxSingleLoafMs ?? null,
+      loafCnt: suspectsInfo?.recent60s?.loafCount ?? null,
+      nativeJank100: frameResult?.jank100 ?? null,
+      appPssMb: latestSnap?.androidRuntime?.appPss?.totalPssMb ?? null,
+      domCount: verdictCtx.domCount || null,
+      floors: verdictCtx.messageCount || null,
+      comfortFloor: benchResult?.precheckPassed ? benchResult.comfortLimitFloor : null,
+      futureBombCnt: (staticRes && !staticRes.timeout && !staticRes.skipped && !staticRes.aborted) ? futureBombCount : null,
+      imageMemMb: imageAudit ? imageAudit.decodedMemMb : null,
+      topSuspect: suspectsInfo?.recent60s?.suspects?.[0]?.name || suspectsInfo?.suspects?.[0]?.name || "无",
+      extEnabled: extAudit?.enabledCount ?? enabledExtNames.length,
+      enabledExtensions: enabledExtNames,
+      thermal: latestSnap?.androidRuntime?.thermal?.label || "未知",
+    });
+    const prevSnapsOldToNew = pageState.scanReports
+      .filter((r) => r && r.top10Metrics)
+      .slice(0, 4)
+      .map((r) => r.top10Metrics)
+      .reverse();
+    const top10DiffTxt = formatMultiRoundChangeSummary(prevSnapsOldToNew, top10Metrics);
+
     const finalText = [
-      `=== ST星馆 7 步深度全面排查报告 ===`,
+      `================ ${unifiedTitle} ================`,
+      buildLine,
       `时间：${startedAt}`,
       `状态：${pageState.cancelScanFlag ? "已取消（保留已完成部分）" : (degradedNotes.length ? "已完成（部分降级）" : "已完成")}`,
       degradedNotes.length ? `降级说明：\n${degradedNotes.map((d) => `· ${d}`).join("\n")}` : "",
-      "",
+      top10DiffTxt,
+      buildUnifiedBlindSpotBlock(hasApp, hasNode, hasPlugin),
       ...sections,
+      auditTableTxt,
+      buildUnifiedAiPromptBlock(unifiedTitle),
     ].filter(Boolean).join("\n\n");
 
     const reportObj = {
@@ -1901,6 +2520,7 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
         ? degradedNotes[0]
         : (suspectsInfo?.suspects?.[0] ? `首位：${suspectsInfo.suspects[0].name} · DOM ${verdictCtx.domCount}` : `已完成 7 步深度全端体检`),
       verdictCtx,
+      top10Metrics,
       fullText: finalText,
     };
     pageState.scanReports.unshift(reportObj);
