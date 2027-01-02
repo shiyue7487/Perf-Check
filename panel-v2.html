@@ -425,10 +425,38 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
 <!-- 03 全面扫描 -->
 <section class="panel" id="all">
  <div class="section-header">
-  <div class="section-title">像杀毒一样，把能查的全部逐项扫一遍</div>
-  <span class="section-badge">7 步深度全端体检</span>
+  <div class="section-title">真界面全自动跑分 &amp; 全端体检</div>
+  <span class="section-badge">10 关实战 · 全程可见</span>
  </div>
- <p class="section-desc">按顺序真实执行手机硬件与后台快照、磁盘缓存实测、5 秒 6 项细帧采集、网页 DOM 膨胀/毛玻璃/存储/监听审计、全部扩展依赖体检、脚本与正则逐条扫描，以及 60 秒跨端对齐与细分归因。</p>
+ <p class="section-desc">点击「一键开始真界面跑分」后，本面板会自动收起，屏幕顶部保留实时悬浮进度条——亲眼看着酒馆自动巡检抽屉、切背景、换主题、点右侧卡池切卡、开聊天文件、真实滑屏，再弹出可见演示舞台跑打字/流式/500 楼；跑完自动切回原主题、原背景和原角色卡。</p>
+
+ <article class="mode-card" style="margin-bottom:12px">
+  <div class="mode-top"><div class="mode-icon">🏁</div><div class="mode-copy">
+   <h3>真界面全自动跑分（10 关实战）</h3>
+   <p>绝不点发送、绝不调 API、绝不删除或修改任何聊天记录；随时可点顶部「停止并还原」。</p>
+   <span class="tag" id="liveBenchTag">尚未运行</span>
+  </div></div>
+  <div style="display:grid;gap:7px;margin-top:10px;font-size:12px">
+   <label style="display:flex;align-items:flex-start;gap:7px;cursor:pointer">
+    <input type="checkbox" id="chkLiveBenchUi" checked style="margin-top:2px;flex:0 0 auto">
+    <span><b>真界面实操</b>（顶栏抽屉 · 切背景 · 右侧卡池切卡 · 聊天文件 · 聊区滑屏 · 扩展/世界书 · 跑完自动还原）</span>
+   </label>
+   <label style="display:flex;align-items:flex-start;gap:7px;cursor:pointer">
+    <input type="checkbox" id="chkLiveBenchTheme" checked style="margin-top:2px;flex:0 0 auto">
+    <span><b>包含主题切换实测</b>（临时切到另一套主题测重绘峰值，跑完立刻切回原主题）</span>
+   </label>
+   <label style="display:flex;align-items:flex-start;gap:7px;cursor:pointer">
+    <input type="checkbox" id="chkLiveBenchReload" style="margin-top:2px;flex:0 0 auto">
+    <span><b>先刷新酒馆测冷启动</b>（重载后自动继续跑剩余关卡，可选）</span>
+   </label>
+  </div>
+  <div id="liveBenchScorecardHost" style="margin-top:10px"></div>
+  <div class="action-row" style="margin-top:10px">
+   <button class="action" id="btnStartLiveBench">一键开始真界面跑分</button>
+  </div>
+  <button class="action secondary" id="btnViewLiveBenchReport" hidden style="margin-top:8px">查看跑分详细报告</button>
+ </article>
+
  <article class="mode-card">
   <div class="mode-top"><div class="mode-icon">⌕</div><div class="mode-copy">
    <h3>一键 7 步深度全面排查</h3>
@@ -2187,18 +2215,64 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
       result.precheckNote = `空闲帧均 ${idleAvg.toFixed(1)}ms${devicePrecheck ? ` · 手机${devicePrecheck.thermalStatus || "正常"}` : ""}`;
     }
 
-    // 修正 #1：使用真实可见渲染容器（严禁 visibility:hidden / contain:strict 冒充绘制）
-    const host = document.createElement("div");
-    host.id = "__pc_isolated_bench_sandbox__";
-    host.setAttribute("aria-hidden", "true");
-    host.style.cssText = "position:fixed;left:0;top:0;width:390px;height:320px;overflow:auto;opacity:0.01;pointer-events:none;z-index:-1;";
+    // 修正 #1：默认使用肉眼可见的居中演示舞台（不再用 opacity:0.01 隐身跑分）
+    const stageDoc = opts.hostDoc || document;
+    const visibleStage = opts.visibleStage !== false;
+    const stageNotify = typeof opts.onProgress === "function" ? opts.onProgress : () => {};
+    const stageStartDomCount = stageDoc.querySelectorAll("*").length;
+    const stageOuter = stageDoc.createElement("div");
+    stageOuter.id = "__pc_isolated_bench_sandbox__";
+    let host = stageOuter;
+    let stageLabelEl = null;
+    if (visibleStage) {
+      stageOuter.style.cssText = [
+        "position:fixed",
+        "left:50%",
+        "top:54%",
+        "transform:translate(-50%,-50%)",
+        "width:min(94vw,400px)",
+        "max-height:56vh",
+        "z-index:2147483400",
+        "border-radius:16px",
+        "background:rgba(20,25,35,0.95)",
+        "color:#eef2ff",
+        "border:1px solid rgba(255,255,255,0.18)",
+        "box-shadow:0 18px 48px rgba(0,0,0,0.45)",
+        "padding:10px 12px",
+        "box-sizing:border-box",
+        "font-family:system-ui,-apple-system,sans-serif",
+        "font-size:12px",
+        "pointer-events:none",
+      ].join(";");
+      const hdr = stageDoc.createElement("div");
+      hdr.style.cssText = "display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;padding-bottom:5px;border-bottom:1px solid rgba(255,255,255,0.14);font-weight:700;";
+      stageLabelEl = stageDoc.createElement("span");
+      stageLabelEl.textContent = "演示舞台 · 准备开始…";
+      const badge = stageDoc.createElement("span");
+      badge.textContent = "零 API / 零写盘";
+      badge.style.cssText = "font-size:10.5px;padding:2px 7px;border-radius:99px;background:rgba(82,196,130,0.22);color:#9bf0b8;font-weight:600;";
+      hdr.appendChild(stageLabelEl);
+      hdr.appendChild(badge);
+      host = stageDoc.createElement("div");
+      host.style.cssText = "width:100%;height:260px;overflow:auto;border-radius:10px;background:rgba(255,255,255,0.06);padding:6px;box-sizing:border-box;color:#eef2ff;";
+      stageOuter.appendChild(hdr);
+      stageOuter.appendChild(host);
+    } else {
+      stageOuter.setAttribute("aria-hidden", "true");
+      stageOuter.style.cssText = "position:fixed;left:0;top:0;width:390px;height:320px;overflow:auto;opacity:0.01;pointer-events:none;z-index:-1;";
+    }
+    const setStageCaption = (txt) => {
+      if (stageLabelEl) stageLabelEl.textContent = txt;
+      stageNotify(txt);
+    };
     let extObserver = null;
     let degradedOrSkipped = false;
     let anyExecuted = false;
     try {
-      document.body.appendChild(host);
+      stageDoc.body.appendChild(stageOuter);
 
       // B2) 真实酒馆组件 + 固定脱敏数据渲染链（零写盘）
+      setStageCaption("第 8 关 · B2 真实酒馆组件渲染测试");
       if (!pageState.cancelScanFlag) {
         const renderer = detectRealStRenderer();
         if (!renderer) {
@@ -2259,6 +2333,7 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
       let lastOkFloor = 0;
       anyExecuted = true;
       for (const n of tiers) {
+        setStageCaption(`第 8 关 · 正在冲刺 ${n} 楼聊天滚动…`);
         if (stopHigher || pageState.cancelScanFlag) {
           degradedOrSkipped = true;
           result.domTiers.push({ tier: n, status: "skipped", reason: stopHigher ? (result.abortedReason || "渐进早停软着陆保护") : "用户取消" });
@@ -2557,6 +2632,7 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
 
       // 6.5) BENCH-TYPE：纯内存离线模拟连续打字响应（绝不碰真实 #send_textarea 与草稿）
       if (!stopHigher && !pageState.cancelScanFlag) {
+        setStageCaption("第 8 关 · 正在模拟连续打字…");
         const typeWrap = document.createElement("div");
         typeWrap.style.cssText = "width:320px;margin:4px 0;";
         const ta = document.createElement("textarea");
@@ -2612,6 +2688,7 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
 
       // 6.6) BENCH-STREAM：纯内存离线模拟流式逐块出字（零 API / 零写盘 / 还原消息越吐越长重绘压力）
       if (!stopHigher && !pageState.cancelScanFlag) {
+        setStageCaption("第 8 关 · 正在模拟流式逐块出字…");
         const streamBox = document.createElement("div");
         streamBox.style.cssText = "width:340px;height:140px;overflow-y:auto;padding:4px;";
         const sMes = document.createElement("div");
@@ -2721,6 +2798,7 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
 
       // 7) BENCH-NODE：受保护 Termux Node v3 压测（3s 硬超时真中止，独立异常隔离）
       if (!pageState.cancelScanFlag) {
+        setStageCaption("第 9 关 · 测后台 Node 算力与抖动…");
         if (typeof opts.runNodeBench === "function") {
           try {
             const nb = await opts.runNodeBench();
@@ -2746,10 +2824,11 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
         extObserver = null;
       }
       result.observerDisconnected = true;
-      try { host.remove(); } catch (_) {}
-      const endDomCount = document.querySelectorAll("*").length;
+      try { stageOuter.remove(); } catch (_) {}
+      const endDomCount = stageDoc.querySelectorAll("*").length;
+      result.domCountBefore = stageStartDomCount;
       result.domCountAfter = endDomCount;
-      result.domDelta = endDomCount - startDomCount;
+      result.domDelta = endDomCount - stageStartDomCount;
       const heapAfterMb = (typeof performance !== "undefined" && performance.memory?.usedJSHeapSize)
         ? Number((performance.memory.usedJSHeapSize / 1048576).toFixed(2))
         : null;
@@ -2787,6 +2866,669 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
     result.historyCompare = compareBenchHistory(prevList[0] || null, curEntry);
     saveBenchHistory(curEntry);
     return result;
+  }
+
+  // ---- 10 关真界面全自动实操跑分（自动收起面板 + 顶栏悬浮条 + 强制还原 + 分关成绩单）----
+  let liveBenchRunning = false;
+  let liveBenchAbort = false;
+  let lastLiveBenchReport = null;
+
+  function getHostWindow() {
+    try {
+      if (window.parent && window.parent !== window) {
+        void window.parent.location.href;
+        return window.parent;
+      }
+    } catch (_) {}
+    return window;
+  }
+
+  function waitMs(ms) {
+    return new Promise((resolve) => setTimeout(resolve, Math.max(0, ms)));
+  }
+
+  function waitFrames(win, count = 2) {
+    if (typeof win?.requestAnimationFrame !== "function") return waitMs(count * 16);
+    return new Promise((resolve) => {
+      let left = Math.max(1, count);
+      const step = () => {
+        if (--left <= 0) resolve();
+        else win.requestAnimationFrame(step);
+      };
+      win.requestAnimationFrame(step);
+    });
+  }
+
+  function rateStage(durMs, jank33, status) {
+    if (status === "skipped" || status === "aborted") return { label: "已跳过", cls: "" };
+    if (status === "error") return { label: "异常", cls: "warn" };
+    if (jank33 >= 5 || durMs >= 1600) return { label: "较卡", cls: "bad" };
+    if (jank33 >= 2 || durMs >= 700) return { label: "轻粘", cls: "warn" };
+    return { label: "丝滑", cls: "good" };
+  }
+
+  function createLiveBenchHud(hostDoc, onAbort) {
+    const old = hostDoc.getElementById("__pc_live_bench_hud__");
+    if (old) try { old.remove(); } catch (_) {}
+    const hud = hostDoc.createElement("div");
+    hud.id = "__pc_live_bench_hud__";
+    hud.style.cssText = [
+      "position:fixed",
+      "top:max(10px, env(safe-area-inset-top, 10px))",
+      "left:50%",
+      "transform:translateX(-50%)",
+      "width:min(94vw,430px)",
+      "z-index:2147483500",
+      "padding:9px 12px",
+      "border-radius:14px",
+      "background:rgba(16,22,34,0.92)",
+      "color:#f1f5ff",
+      "border:1px solid rgba(255,255,255,0.20)",
+      "box-shadow:0 10px 28px rgba(0,0,0,0.42)",
+      "font-family:system-ui,-apple-system,sans-serif",
+      "font-size:12px",
+      "box-sizing:border-box",
+    ].join(";");
+
+    const row = hostDoc.createElement("div");
+    row.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;";
+    const txtWrap = hostDoc.createElement("div");
+    txtWrap.style.cssText = "min-width:0;flex:1;";
+    const titleEl = hostDoc.createElement("div");
+    titleEl.style.cssText = "font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;";
+    titleEl.textContent = "真界面跑分 · 准备开始…";
+    const metaEl = hostDoc.createElement("div");
+    metaEl.style.cssText = "font-size:11px;opacity:0.8;margin-top:2px;";
+    metaEl.textContent = "FPS — · 零 API / 跑完自动还原";
+    txtWrap.appendChild(titleEl);
+    txtWrap.appendChild(metaEl);
+
+    const stopBtn = hostDoc.createElement("button");
+    stopBtn.type = "button";
+    stopBtn.textContent = "停止并还原";
+    stopBtn.style.cssText = "flex:0 0 auto;border:0;border-radius:10px;padding:6px 10px;background:#e0485a;color:#fff;font-size:11.5px;font-weight:700;cursor:pointer;";
+    stopBtn.addEventListener("click", () => { onAbort(); });
+
+    const barWrap = hostDoc.createElement("div");
+    barWrap.style.cssText = "height:4px;border-radius:99px;background:rgba(255,255,255,0.16);margin-top:7px;overflow:hidden;";
+    const barFill = hostDoc.createElement("div");
+    barFill.style.cssText = "height:100%;width:0%;border-radius:99px;background:#59c98d;transition:width 180ms ease;";
+    barWrap.appendChild(barFill);
+
+    row.appendChild(txtWrap);
+    row.appendChild(stopBtn);
+    hud.appendChild(row);
+    hud.appendChild(barWrap);
+    hostDoc.body.appendChild(hud);
+
+    return {
+      update(stepIdx, total, text, fpsText) {
+        const pct = total > 0 ? Math.min(100, Math.round((stepIdx / total) * 100)) : 0;
+        titleEl.textContent = `[${stepIdx}/${total}] ${text}`;
+        if (fpsText) metaEl.textContent = fpsText;
+        barFill.style.width = `${pct}%`;
+      },
+      destroy() {
+        try { hud.remove(); } catch (_) {}
+      },
+    };
+  }
+
+  function clickDrawerIfClosed(hostDoc, selector, wantOpen) {
+    const icon = hostDoc.querySelector(selector);
+    if (!icon) return false;
+    const isClosed = icon.classList.contains("closedIcon");
+    if (wantOpen && isClosed) { icon.click(); return true; }
+    if (!wantOpen && !isClosed) { icon.click(); return true; }
+    return false;
+  }
+
+  function closeAllTopDrawers(hostDoc) {
+    [
+      "#ai-config-button .drawer-icon",
+      "#sys-settings-button .drawer-icon",
+      "#advanced-formatting-button .drawer-icon",
+      "#WI-SP-button .drawer-icon",
+      "#user-settings-button .drawer-icon",
+      "#backgrounds-button .drawer-icon",
+      "#extensions-settings-button .drawer-icon",
+      "#rightNavDrawerIcon",
+    ].forEach((sel) => {
+      try { clickDrawerIfClosed(hostDoc, sel, false); } catch (_) {}
+    });
+    try {
+      const cross = hostDoc.getElementById("select_chat_cross");
+      const pop = hostDoc.getElementById("select_chat_popup");
+      if (cross && pop && pop.style.display !== "none" && pop.offsetParent !== null) {
+        cross.click();
+      }
+    } catch (_) {}
+  }
+
+  function renderLiveBenchScorecard(report) {
+    const host = el("liveBenchScorecardHost");
+    if (!host || !report) return;
+    const maxDur = Math.max(200, ...report.stages.map((s) => Number(s.durationMs || 0)));
+    const topSlow = report.stages
+      .filter((s) => s.status === "ok" || s.status === "error")
+      .sort((a, b) => (b.jank33 * 80 + b.durationMs) - (a.jank33 * 80 + a.durationMs))
+      .slice(0, 3);
+    const rowsHtml = report.stages.map((s) => {
+      const pct = Math.min(100, Math.round(((s.durationMs || 0) / maxDur) * 100));
+      const barCol = s.rating.cls === "bad" ? "#e05263" : (s.rating.cls === "warn" ? "#e5a638" : (s.rating.cls === "good" ? "#4eb87d" : "#9aa5b1"));
+      return `
+        <div style="padding:6px 0;border-top:1px solid rgba(120,130,150,0.16);font-size:12px">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+            <b>${escapeHtmlBasic(s.title)}</b>
+            <span class="state ${s.rating.cls}" style="font-size:10.5px">${escapeHtmlBasic(s.rating.label)} · ${s.durationMs}ms</span>
+          </div>
+          <div style="height:4px;border-radius:99px;background:rgba(120,130,150,0.14);margin:4px 0">
+            <div style="height:100%;width:${pct}%;border-radius:99px;background:${barCol}"></div>
+          </div>
+          <div style="font-size:11px;opacity:.78">${escapeHtmlBasic(s.detail || "")}${s.fps != null ? ` · FPS≈${s.fps} · 掉帧=${s.jank33}` : ""}</div>
+        </div>
+      `;
+    }).join("");
+    const topHtml = topSlow.length
+      ? `<div style="margin:6px 0 8px;padding:7px 9px;border-radius:10px;background:rgba(224,82,99,0.08);font-size:11.5px"><b>最慢 Top 3：</b>${topSlow.map((s, i) => `${i + 1}. ${escapeHtmlBasic(s.title)}(${s.durationMs}ms)`).join(" · ")}</div>`
+      : "";
+    const restoreNote = report.restoredOk
+      ? "原主题、原背景、原角色卡已自动还原。"
+      : `还原提示：${escapeHtmlBasic(report.restoreNote || "部分项需手动确认")}`;
+    host.innerHTML = `
+      <div style="padding:10px;border-radius:12px;background:rgba(120,130,150,0.07)">
+        <div style="display:flex;justify-content:space-between;align-items:center;font-size:12.5px">
+          <b>总评：${escapeHtmlBasic(report.overallRating)}（共 ${report.totalMs}ms）</b>
+          <span style="font-size:11px;opacity:.75">${report.aborted ? "中途已停止" : "已完成"}</span>
+        </div>
+        <div style="font-size:11px;opacity:.78;margin-top:3px">${restoreNote}</div>
+        ${topHtml}
+        ${rowsHtml}
+      </div>
+    `;
+  }
+
+  function escapeHtmlBasic(str) {
+    return String(str == null ? "" : str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function buildLiveBenchTextReport(report) {
+    const lines = [
+      "=== ST星馆 · 10 关真界面全自动跑分成绩单 ===",
+      `时间：${report.at} | 总耗时：${report.totalMs}ms | 总评：${report.overallRating}${report.aborted ? "（用户中途停止）" : ""}`,
+      `自动还原：${report.restoredOk ? "全部还原成功" : "部分提醒 - " + report.restoreNote}`,
+      "",
+      ...report.stages.map((s) =>
+        `[${s.id}] ${s.title}：${s.rating.label} | ${s.durationMs}ms${s.fps != null ? ` | FPS≈${s.fps} | 掉帧(≥33ms)=${s.jank33} | 最慢帧=${s.maxFrameMs}ms` : ""}\n    ${s.detail || ""}${s.slowCue ? `\n    卡顿线索：${s.slowCue}` : ""}`
+      ),
+    ];
+    if (report.sandboxSummary) {
+      lines.push("", "--- 第 8/9 关可见舞台与后台基准明细 ---", report.sandboxSummary);
+    }
+    return lines.join("\n");
+  }
+
+  async function runLiveUiAutoBenchmark(opts = {}) {
+    if (liveBenchRunning) return null;
+    const hostWin = getHostWindow();
+    const hostDoc = hostWin.document;
+    const includeUi = opts.includeUi !== false;
+    const includeTheme = opts.includeTheme !== false;
+    const includeReload = Boolean(opts.includeReload);
+
+    if (includeReload && !opts.isResume) {
+      try {
+        hostWin.sessionStorage.setItem("perfCheck.liveBenchResume.v1", JSON.stringify({
+          reloadStartedAtMs: Date.now(),
+          includeUi,
+          includeTheme,
+        }));
+      } catch (_) {}
+      if (hostWin.location && typeof hostWin.location.reload === "function") {
+        hostWin.location.reload();
+        return null;
+      }
+    }
+
+    liveBenchRunning = true;
+    liveBenchAbort = false;
+    pageState.cancelScanFlag = false;
+    const btnStart = el("btnStartLiveBench");
+    if (btnStart) btnStart.disabled = true;
+    el("liveBenchTag").textContent = "跑分中…";
+
+    const stages = [];
+    const totalStages = 9 + (opts.coldStartMs != null ? 1 : 0);
+    let doneCount = 0;
+
+    if (opts.coldStartMs != null) {
+      doneCount++;
+      stages.push({
+        id: "0",
+        title: "冷启动重载加载",
+        status: "ok",
+        durationMs: Math.round(opts.coldStartMs),
+        fps: null,
+        jank33: 0,
+        maxFrameMs: 0,
+        detail: "从点击刷新到酒馆与插件就绪",
+        slowCue: "",
+        rating: rateStage(opts.coldStartMs, 0, "ok"),
+      });
+    }
+
+    // 开跑前记录原状态快照（finally 无论如何强制还原）
+    const stCtx = (() => {
+      try { return hostWin.SillyTavern?.getContext?.() || null; } catch (_) { return null; }
+    })();
+    const origChid = stCtx?.characterId;
+    const origTheme = hostDoc.getElementById("themes")?.value || "";
+    const origBgEl = hostDoc.querySelector("#bg_menu_content .bg_example.selected");
+    const origBgFile = origBgEl?.getAttribute("bgfile") || "";
+    const origBgInline = hostDoc.getElementById("bg1")?.style?.backgroundImage || "";
+    let themeChanged = false;
+    let bgChanged = false;
+    let charChanged = false;
+    let restoredOk = true;
+    const restoreIssues = [];
+
+    const hud = createLiveBenchHud(hostDoc, () => {
+      liveBenchAbort = true;
+      pageState.cancelScanFlag = true;
+    });
+
+    try { hostWin.__perfCheckCloseNewUi?.(); } catch (_) {}
+
+    const runStartMs = performance.now();
+
+    async function measureStage(id, title, fn) {
+      doneCount++;
+      hud.update(doneCount, totalStages, title, "采样中 · 零 API / 跑完自动还原");
+      if (liveBenchAbort) {
+        stages.push({ id, title, status: "aborted", durationMs: 0, fps: null, jank33: 0, maxFrameMs: 0, detail: "用户已停止", slowCue: "", rating: rateStage(0, 0, "aborted") });
+        return null;
+      }
+      let rafActive = true;
+      let frameCount = 0;
+      let jank33 = 0;
+      let maxFrameMs = 0;
+      let prevF = performance.now();
+      let slowCue = "";
+      let perfObs = null;
+      try {
+        if (typeof hostWin.PerformanceObserver === "function") {
+          perfObs = new hostWin.PerformanceObserver((list) => {
+            for (const ent of list.getEntries()) {
+              if (ent.duration >= 50) {
+                const src = ent.scripts?.[0]?.sourceURL || ent.name || "";
+                const hit = `${Math.round(ent.duration)}ms${src ? " @ " + src.split("/").pop() : ""}`;
+                if (!slowCue) slowCue = hit;
+              }
+            }
+          });
+          perfObs.observe({ entryTypes: ["longtask"] });
+        }
+      } catch (_) {}
+
+      const tick = () => {
+        if (!rafActive) return;
+        const now = performance.now();
+        const dt = now - prevF;
+        prevF = now;
+        frameCount++;
+        if (dt > maxFrameMs) maxFrameMs = dt;
+        if (dt >= 33) jank33++;
+        if (typeof hostWin.requestAnimationFrame === "function") hostWin.requestAnimationFrame(tick);
+      };
+      if (typeof hostWin.requestAnimationFrame === "function") hostWin.requestAnimationFrame(tick);
+
+      const t0 = performance.now();
+      let outcome = null;
+      try {
+        outcome = await fn();
+      } catch (err) {
+        outcome = { status: "error", detail: `异常：${String(err?.message || err).slice(0, 80)}` };
+      } finally {
+        rafActive = false;
+        if (perfObs) try { perfObs.disconnect(); } catch (_) {}
+      }
+      const durMs = Math.max(0, Math.round(performance.now() - t0));
+      const fps = durMs > 40 && frameCount > 0 ? Math.min(120, Math.round((frameCount * 1000) / durMs)) : null;
+      const st = outcome?.status || "ok";
+      const rec = {
+        id,
+        title,
+        status: st,
+        durationMs: durMs,
+        fps,
+        jank33,
+        maxFrameMs: Math.round(maxFrameMs),
+        detail: outcome?.detail || "",
+        slowCue,
+        rating: rateStage(durMs, jank33, st),
+      };
+      stages.push(rec);
+      hud.update(doneCount, totalStages, title, `${rec.rating.label} · ${durMs}ms${fps != null ? ` · FPS≈${fps}` : ""}`);
+      return rec;
+    }
+
+    let sandboxResult = null;
+    let sandboxSummary = "";
+    try {
+      if (includeUi) {
+        // 第 1 关：顶栏常用抽屉逐个点测
+        await measureStage("1", "顶栏 6 个常用抽屉逐个开合", async () => {
+          const drawers = [
+            ["AI 配置", "#ai-config-button .drawer-icon"],
+            ["世界书", "#WI-SP-button .drawer-icon"],
+            ["外观设置", "#user-settings-button .drawer-icon"],
+            ["背景画廊", "#backgrounds-button .drawer-icon"],
+            ["扩展菜单", "#extensions-settings-button .drawer-icon"],
+            ["右侧卡池", "#rightNavDrawerIcon"],
+          ];
+          const tested = [];
+          let slowest = { name: "", ms: 0 };
+          for (const [name, sel] of drawers) {
+            if (liveBenchAbort) break;
+            const dEl = hostDoc.querySelector(sel);
+            if (!dEl) continue;
+            const d0 = performance.now();
+            clickDrawerIfClosed(hostDoc, sel, true);
+            await waitFrames(hostWin, 2);
+            await waitMs(140);
+            clickDrawerIfClosed(hostDoc, sel, false);
+            await waitFrames(hostWin, 1);
+            const dt = Math.round(performance.now() - d0);
+            tested.push(`${name}${dt}ms`);
+            if (dt > slowest.ms) slowest = { name, ms: dt };
+          }
+          if (!tested.length) return { status: "skipped", detail: "未找到酒馆顶栏抽屉节点" };
+          return { status: "ok", detail: `已测 ${tested.length} 个（最慢：${slowest.name} ${slowest.ms}ms）· ${tested.join(" / ")}` };
+        });
+
+        // 第 2 关：背景切换实测
+        await measureStage("2", "切换背景图与顶栏跟随", async () => {
+          clickDrawerIfClosed(hostDoc, "#backgrounds-button .drawer-icon", true);
+          await waitMs(260);
+          await waitFrames(hostWin, 2);
+          const allBgs = [...hostDoc.querySelectorAll("#bg_menu_content .bg_example")];
+          const candidates = allBgs.filter((elNode) => {
+            const f = elNode.getAttribute("bgfile") || "";
+            return f && f !== origBgFile && !elNode.classList.contains("selected");
+          }).slice(0, 2);
+          if (!candidates.length) {
+            clickDrawerIfClosed(hostDoc, "#backgrounds-button .drawer-icon", false);
+            return { status: "skipped", detail: "可选背景不足 2 张，已跳过背景切换" };
+          }
+          let switched = 0;
+          for (const node of candidates) {
+            if (liveBenchAbort) break;
+            node.click();
+            bgChanged = true;
+            switched++;
+            await waitMs(450);
+            await waitFrames(hostWin, 2);
+          }
+          // 立刻切回原背景
+          if (origBgFile) {
+            const back = allBgs.find((n) => (n.getAttribute("bgfile") || "") === origBgFile);
+            if (back) { back.click(); bgChanged = false; await waitMs(240); }
+          }
+          clickDrawerIfClosed(hostDoc, "#backgrounds-button .drawer-icon", false);
+          return { status: "ok", detail: `真实切换 ${switched} 张背景并已恢复原背景` };
+        });
+
+        // 第 3 关：更换主题实测
+        await measureStage("3", "临时更换主题与全页重绘", async () => {
+          if (!includeTheme) return { status: "skipped", detail: "已关闭主题切换选项" };
+          const selEl = hostDoc.getElementById("themes");
+          if (!selEl || !selEl.options || selEl.options.length < 2) {
+            return { status: "skipped", detail: "可用主题不足 2 套，已跳过" };
+          }
+          const alt = [...selEl.options].find((o) => o.value && o.value !== origTheme);
+          if (!alt) return { status: "skipped", detail: "未找到其他可切换主题" };
+          clickDrawerIfClosed(hostDoc, "#user-settings-button .drawer-icon", true);
+          await waitMs(180);
+          selEl.value = alt.value;
+          selEl.dispatchEvent(new hostWin.Event("change", { bubbles: true }));
+          themeChanged = true;
+          await waitMs(520);
+          await waitFrames(hostWin, 2);
+          selEl.value = origTheme;
+          selEl.dispatchEvent(new hostWin.Event("change", { bubbles: true }));
+          themeChanged = false;
+          await waitMs(260);
+          clickDrawerIfClosed(hostDoc, "#user-settings-button .drawer-icon", false);
+          return { status: "ok", detail: `临时切换「${alt.value}」→ 已恢复「${origTheme || "原主题"}」` };
+        });
+
+        // 第 4 关：右侧卡池滚动 + 选卡切卡
+        await measureStage("4", "右侧卡池滚动与切卡渲染", async () => {
+          clickDrawerIfClosed(hostDoc, "#rightNavDrawerIcon", true);
+          await waitMs(280);
+          await waitFrames(hostWin, 2);
+          const listBox = hostDoc.getElementById("rm_print_characters_block");
+          if (listBox && listBox.scrollHeight > listBox.clientHeight) {
+            listBox.scrollTop = Math.min(listBox.scrollHeight, 600);
+            await waitFrames(hostWin, 2);
+            listBox.scrollTop = 0;
+            await waitFrames(hostWin, 1);
+          }
+          const cards = [...hostDoc.querySelectorAll("#rm_print_characters_block .character_select")];
+          const otherCards = cards.filter((c) => {
+            const cid = c.getAttribute("chid");
+            return origChid == null || String(cid) !== String(origChid);
+          }).slice(0, 2);
+          if (!otherCards.length) {
+            clickDrawerIfClosed(hostDoc, "#rightNavDrawerIcon", false);
+            return { status: "skipped", detail: "卡池内可切换角色不足 2 张，仅测完打开列表" };
+          }
+          let switched = 0;
+          for (const card of otherCards) {
+            if (liveBenchAbort) break;
+            card.click();
+            charChanged = true;
+            switched++;
+            await waitMs(650);
+            await waitFrames(hostWin, 2);
+          }
+          if (origChid != null) {
+            const origCard = cards.find((c) => String(c.getAttribute("chid")) === String(origChid));
+            if (origCard) { origCard.click(); charChanged = false; await waitMs(380); }
+          }
+          clickDrawerIfClosed(hostDoc, "#rightNavDrawerIcon", false);
+          return { status: "ok", detail: `已实测切卡 ${switched} 张（共见 ${cards.length} 张）并恢复原角色` };
+        });
+
+        // 第 5 关：管理聊天文件列表开合
+        await measureStage("5", "打开「管理聊天文件」列表", async () => {
+          const optBtn = hostDoc.getElementById("options_button");
+          const chatItem = hostDoc.getElementById("option_select_chat");
+          if (!optBtn || !chatItem) return { status: "skipped", detail: "未找到聊天文件菜单入口" };
+          optBtn.click();
+          await waitMs(120);
+          chatItem.click();
+          await waitMs(480);
+          await waitFrames(hostWin, 2);
+          const cross = hostDoc.getElementById("select_chat_cross");
+          if (cross) cross.click();
+          else hostDoc.dispatchEvent(new hostWin.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+          await waitMs(140);
+          return { status: "ok", detail: "已完成聊天文件弹窗打开、列表渲染与关闭" };
+        });
+
+        // 第 6 关：真实聊天区快速滑屏
+        await measureStage("6", "真实聊天区快速上下滑屏", async () => {
+          const chatEl = hostDoc.getElementById("chat");
+          if (!chatEl || chatEl.scrollHeight <= chatEl.clientHeight + 40) {
+            return { status: "skipped", detail: "当前聊天内容不足一屏，无法测滚动帧率" };
+          }
+          const origTop = chatEl.scrollTop;
+          const maxTop = chatEl.scrollHeight - chatEl.clientHeight;
+          for (let i = 0; i < 10 && !liveBenchAbort; i++) {
+            chatEl.scrollTop = Math.max(0, maxTop * (1 - i / 9));
+            await waitFrames(hostWin, 1);
+          }
+          for (let i = 0; i < 10 && !liveBenchAbort; i++) {
+            chatEl.scrollTop = Math.min(maxTop, maxTop * (i / 9));
+            await waitFrames(hostWin, 1);
+          }
+          chatEl.scrollTop = origTop;
+          return { status: "ok", detail: `已滑屏往返 20 步（可滚高 ${Math.round(maxTop)}px）` };
+        });
+
+        // 第 7 关：扩展 / 世界书长列表开合与滚动
+        await measureStage("7", "扩展与世界书长列表滚动", async () => {
+          clickDrawerIfClosed(hostDoc, "#extensions-settings-button .drawer-icon", true);
+          await waitMs(220);
+          const extBlk = hostDoc.getElementById("rm_extensions_block");
+          if (extBlk && extBlk.scrollHeight > extBlk.clientHeight) {
+            extBlk.scrollTop = Math.min(extBlk.scrollHeight, 500);
+            await waitFrames(hostWin, 2);
+            extBlk.scrollTop = 0;
+          }
+          clickDrawerIfClosed(hostDoc, "#extensions-settings-button .drawer-icon", false);
+          clickDrawerIfClosed(hostDoc, "#WI-SP-button .drawer-icon", true);
+          await waitMs(180);
+          clickDrawerIfClosed(hostDoc, "#WI-SP-button .drawer-icon", false);
+          return { status: "ok", detail: "已完成扩展列表滚动与世界书抽屉开合" };
+        });
+      } else {
+        ["1", "2", "3", "4", "5", "6", "7"].forEach((id) => {
+          doneCount++;
+          stages.push({ id, title: `关卡 ${id}（真界面实操）`, status: "skipped", durationMs: 0, fps: null, jank33: 0, maxFrameMs: 0, detail: "用户未勾选真界面实操", slowCue: "", rating: rateStage(0, 0, "skipped") });
+        });
+      }
+
+      // 第 8 & 9 关：可见演示舞台（打字 + 流式 + 50/200/500 楼冲刺 + Node 后台）
+      const ad = getAdapter();
+      await measureStage("8", "可见舞台：打字/流式/500 楼冲刺", async () => {
+        sandboxResult = await runIsolatedMemoryBenchmarks(null, {
+          visibleStage: true,
+          hostDoc,
+          onProgress: (txt) => hud.update(doneCount, totalStages, "可见舞台压测", txt),
+          runNodeBench: (isBridgeConnected() && ad?.requestNodeBench) ? () => ad.requestNodeBench(5500) : null,
+        });
+        const tMs = sandboxResult.typingBench?.stats?.medianMs ?? "—";
+        const sMs = sandboxResult.streamSimBench?.renderStats?.medianMs ?? "—";
+        const sRatio = sandboxResult.streamSimBench?.growthRatio != null ? `${sandboxResult.streamSimBench.growthRatio}×` : "—";
+        sandboxSummary = [
+          `舒适流畅上限：约 ${sandboxResult.comfortLimitFloor} 楼 | 清理核验=${sandboxResult.cleanupVerified ? "通过" : "异常"}`,
+          `打字中位=${tMs}ms | 流式单块中位=${sMs}ms（后段/前段=${sRatio}）`,
+          `斜率判断：${sandboxResult.slopeVerdict}`,
+        ].join("\n");
+        return {
+          status: sandboxResult.precheckPassed ? "ok" : "skipped",
+          detail: sandboxResult.precheckPassed
+            ? `上限约 ${sandboxResult.comfortLimitFloor} 楼 · 打字 ${tMs}ms · 流式 ${sMs}ms（比值 ${sRatio}）`
+            : sandboxResult.precheckNote,
+        };
+      });
+
+      await measureStage("9", "后台 Node + 多图解码与扩展压力", async () => {
+        const nb = sandboxResult?.nodeBench;
+        const imgTxt = sandboxResult?.imgBench?.tiers?.map((t) => `${t.count}张=${t.ms}ms`).join("/") || "无";
+        if (nb?.ok && nb.bench) {
+          return { status: "ok", detail: `Node CPU中位 ${nb.bench.cpuMedianMs}ms · EL-P95 ${nb.bench.elP95Ms ?? "—"}ms · 图片 ${imgTxt}` };
+        }
+        return { status: "skipped", detail: `Node：${nb?.reason || "未连接"} · 图片 ${imgTxt}` };
+      });
+    } finally {
+      // 强制安全还原原主题、原背景、原角色并清理全部抽屉/浮窗
+      try {
+        if (themeChanged && origTheme) {
+          const selEl = hostDoc.getElementById("themes");
+          if (selEl) {
+            selEl.value = origTheme;
+            selEl.dispatchEvent(new hostWin.Event("change", { bubbles: true }));
+          }
+        }
+      } catch (_) { restoredOk = false; restoreIssues.push("主题未自动还原"); }
+      try {
+        if (bgChanged) {
+          const backBg = origBgFile
+            ? [...hostDoc.querySelectorAll("#bg_menu_content .bg_example")].find((n) => (n.getAttribute("bgfile") || "") === origBgFile)
+            : null;
+          if (backBg) backBg.click();
+          else {
+            const bg1 = hostDoc.getElementById("bg1");
+            if (bg1 && origBgInline) bg1.style.backgroundImage = origBgInline;
+            else restoreIssues.push("原背景需手动确认");
+          }
+        }
+      } catch (_) { restoredOk = false; restoreIssues.push("背景未自动还原"); }
+      try {
+        if (charChanged && origChid != null) {
+          const origCard = [...hostDoc.querySelectorAll("#rm_print_characters_block .character_select")]
+            .find((c) => String(c.getAttribute("chid")) === String(origChid));
+          if (origCard) origCard.click();
+          else restoreIssues.push("原角色需手动切回");
+        }
+      } catch (_) { restoredOk = false; restoreIssues.push("角色未自动还原"); }
+      closeAllTopDrawers(hostDoc);
+      hud.destroy();
+      try { const leftover = hostDoc.getElementById("__pc_isolated_bench_sandbox__"); if (leftover) leftover.remove(); } catch (_) {}
+      liveBenchRunning = false;
+      if (btnStart) btnStart.disabled = false;
+      try { hostWin.__perfCheckOpenNewUi?.(); } catch (_) {}
+    }
+
+    const totalMs = Math.round(performance.now() - runStartMs);
+    const badCount = stages.filter((s) => s.rating.cls === "bad").length;
+    const warnCount = stages.filter((s) => s.rating.cls === "warn").length;
+    const overallRating = badCount >= 2 ? "明显偏卡" : (badCount >= 1 || warnCount >= 3 ? "轻微发粘" : "整体流畅");
+    const report = {
+      at: new Date().toLocaleString("zh-CN"),
+      totalMs,
+      aborted: liveBenchAbort,
+      overallRating,
+      restoredOk: restoredOk && restoreIssues.length === 0,
+      restoreNote: restoreIssues.join("、"),
+      stages,
+      sandboxSummary,
+    };
+    lastLiveBenchReport = report;
+    el("liveBenchTag").textContent = `${overallRating} · ${totalMs}ms`;
+    el("btnViewLiveBenchReport").hidden = false;
+    renderLiveBenchScorecard(report);
+    const fullText = buildLiveBenchTextReport(report);
+    pageState.scanReports.unshift({
+      reportId: `live-bench-${Date.now()}`,
+      title: `真界面 10 关跑分 · ${overallRating}`,
+      fullText,
+      verdictCtx: null,
+    });
+    pageState.lastScanReportId = pageState.scanReports[0].reportId;
+    saveScanReports();
+    return report;
+  }
+
+  const btnLiveBench = el("btnStartLiveBench");
+  if (btnLiveBench) {
+    btnLiveBench.addEventListener("click", () => {
+      void runLiveUiAutoBenchmark({
+        includeUi: Boolean(el("chkLiveBenchUi")?.checked),
+        includeTheme: Boolean(el("chkLiveBenchTheme")?.checked),
+        includeReload: Boolean(el("chkLiveBenchReload")?.checked),
+      });
+    });
+  }
+  const btnViewLiveBench = el("btnViewLiveBenchReport");
+  if (btnViewLiveBench) {
+    btnViewLiveBench.addEventListener("click", () => {
+      if (!lastLiveBenchReport) return;
+      openModal(
+        `真界面跑分报告 · ${lastLiveBenchReport.overallRating}`,
+        buildLiveBenchTextReport(lastLiveBenchReport),
+        `ST星馆-真界面跑分-${Date.now()}.txt`,
+        "text/plain;charset=utf-8",
+        null
+      );
+    });
   }
 
   // 自动跑分模式开关（默认关闭；用户手动勾选时强制弹窗确认先备份）
@@ -3527,6 +4269,24 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
   renderAllStatus();
   renderReports();
   if (isBridgeConnected()) void refreshBackendSnapshot(true);
+
+  // 冷启动刷新后自动续跑剩余真界面跑分关卡
+  try {
+    const hw = getHostWindow();
+    const pending = hw.__perfCheckPendingLiveBench;
+    if (pending && typeof pending.coldStartMs === "number") {
+      delete hw.__perfCheckPendingLiveBench;
+      setTimeout(() => {
+        void runLiveUiAutoBenchmark({
+          includeUi: pending.includeUi !== false,
+          includeTheme: pending.includeTheme !== false,
+          includeReload: false,
+          isResume: true,
+          coldStartMs: pending.coldStartMs,
+        });
+      }, 450);
+    }
+  } catch (_) {}
 })();
 </script>
 </body>

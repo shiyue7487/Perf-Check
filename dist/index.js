@@ -2697,6 +2697,25 @@ async function initializePerfCheck() {
     console.error("[性能检测] 面板加载失败。", error);
     setExtensionStatus(`面板加载失败：${error.message}`, true);
   }
+  // 冷启动全自动跑分续跑钩子：读取后立刻移除防无限刷新循环
+  try {
+    const rawResume = sessionStorage.getItem("perfCheck.liveBenchResume.v1");
+    if (rawResume) {
+      sessionStorage.removeItem("perfCheck.liveBenchResume.v1");
+      const parsed = JSON.parse(rawResume);
+      const startedAt = Number(parsed?.reloadStartedAtMs || 0);
+      const elapsed = startedAt > 0 ? Math.max(0, Date.now() - startedAt) : 0;
+      if (startedAt > 0 && elapsed < 90000) {
+        globalThis.__perfCheckPendingLiveBench = {
+          ...parsed,
+          coldStartMs: elapsed,
+        };
+        setTimeout(() => {
+          try { openNewUi(); } catch { /* 忽略打开异常 */ }
+        }, 650);
+      }
+    }
+  } catch { /* 忽略 sessionStorage 限制 */ }
 }
 
 if (document.readyState === "loading") {
