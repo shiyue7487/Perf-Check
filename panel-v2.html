@@ -443,7 +443,7 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
    <div class="test-row"><span class="ico">5</span><div class="copy"><b>全部扩展逐个清单、顺序与依赖体检</b><small id="allStep5Desc">等待开始</small></div><span class="state" id="allStep5State">待执行</span></div>
    <div class="test-row"><span class="ico">6</span><div class="copy"><b>脚本与正则逐条静态风险扫描</b><small id="allStep6Desc">等待开始</small></div><span class="state" id="allStep6State">待执行</span></div>
    <div class="test-row"><span class="ico">7</span><div class="copy"><b>60 秒跨端对齐与细分归因排行</b><small id="allStep7Desc">等待开始</small></div><span class="state" id="allStep7State">待执行</span></div>
-   <div class="test-row"><span class="ico">8</span><div class="copy"><b>零风险满血跑分（B2真实渲染 · DOM 50/200/500 · 排版 · JS/JSON/IMG · EXT · NODE）</b><small id="allStep8Desc">默认关闭，打开下方开关才执行（不碰真实聊天）</small></div><span class="state" id="allStep8State">未开启</span></div>
+   <div class="test-row"><span class="ico">8</span><div class="copy"><b>零风险满血跑分（B2真实渲染 · DOM 50/200/500 · 排版 · JS/JSON/IMG · EXT · 打字/流式模拟 · NODE）</b><small id="allStep8Desc">默认关闭，打开下方开关才执行（不碰真实聊天、不发 API）</small></div><span class="state" id="allStep8State">未开启</span></div>
   </div>
   <label style="display:flex;align-items:flex-start;gap:8px;margin-top:10px;padding:9px 10px;border-radius:10px;background:rgba(120,130,150,0.08);font-size:12px;line-height:1.45;cursor:pointer">
    <input type="checkbox" id="chkAutoBenchMode" style="margin-top:2px;flex:0 0 auto">
@@ -2075,6 +2075,8 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
       ["jsMedianMs", "JS正则中位", "ms"],
       ["jsonMedianMs", "JSONL中位", "ms"],
       ["extMedianMs", "EXT模拟中位", "ms"],
+      ["typingMedianMs", "模拟打字中位", "ms"],
+      ["streamMedianMs", "模拟流式单块中位", "ms"],
       ["nodeCpuMedianMs", "Node算力中位", "ms"],
     ];
     for (const [k, label, unit] of pairs) {
@@ -2138,6 +2140,8 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
       jsonBench: null,
       imgBench: null,
       extSimBench: null,
+      typingBench: null,
+      streamSimBench: null,
       nodeBench: null,
       executionCompleteness: "未执行",
       envCoverage: "纯内存沙盒 (I1/W1)",
@@ -2551,6 +2555,170 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
         degradedOrSkipped = true;
       }
 
+      // 6.5) BENCH-TYPE：纯内存离线模拟连续打字响应（绝不碰真实 #send_textarea 与草稿）
+      if (!stopHigher && !pageState.cancelScanFlag) {
+        const typeWrap = document.createElement("div");
+        typeWrap.style.cssText = "width:320px;margin:4px 0;";
+        const ta = document.createElement("textarea");
+        ta.rows = 1;
+        ta.style.cssText = "width:100%;box-sizing:border-box;font-size:14px;line-height:1.4;padding:6px;overflow:hidden;";
+        typeWrap.appendChild(ta);
+        host.textContent = "";
+        host.appendChild(typeWrap);
+
+        const typeChars = "你好这是一段离线模拟连续打字测试文字用于检测输入跟手度".split("");
+        const inputTimes = [];
+        const typeRafs = [];
+        let typeJank33 = 0;
+        let lastRaf = performance.now();
+        // 预热 1 次
+        ta.value = "预";
+        ta.dispatchEvent(new Event("input", { bubbles: false }));
+        void ta.scrollHeight;
+        ta.value = "";
+
+        for (let i = 0; i < typeChars.length; i++) {
+          if (pageState.cancelScanFlag) break;
+          const t0 = performance.now();
+          ta.value += typeChars[i];
+          ta.dispatchEvent(new Event("input", { bubbles: false }));
+          const sh = ta.scrollHeight;
+          ta.style.height = `${Math.min(120, Math.max(32, sh))}px`;
+          const dt = performance.now() - t0;
+          inputTimes.push(dt);
+          if ((i + 1) % 4 === 0 && typeof requestAnimationFrame === "function") {
+            await new Promise((res) => requestAnimationFrame(res));
+            const now = performance.now();
+            const rdt = now - lastRaf;
+            lastRaf = now;
+            if (i >= 4) {
+              typeRafs.push(rdt);
+              if (rdt >= 33) typeJank33++;
+            }
+          }
+        }
+        host.textContent = "";
+        result.typingBench = {
+          status: pageState.cancelScanFlag ? "degraded" : "ok",
+          chars: inputTimes.length,
+          stats: computeBenchStats(inputTimes, 1),
+          rafStats: computeBenchStats(typeRafs, 1),
+          jank33Count: typeJank33,
+          honestBoundary: "纯内存隔离输入框测速（未碰真实草稿、未发 API；不含系统输入法候选词弹层耗时）",
+        };
+      } else {
+        degradedOrSkipped = true;
+      }
+
+      // 6.6) BENCH-STREAM：纯内存离线模拟流式逐块出字（零 API / 零写盘 / 还原消息越吐越长重绘压力）
+      if (!stopHigher && !pageState.cancelScanFlag) {
+        const streamBox = document.createElement("div");
+        streamBox.style.cssText = "width:340px;height:140px;overflow-y:auto;padding:4px;";
+        const sMes = document.createElement("div");
+        sMes.className = "mes";
+        const sBlk = document.createElement("div");
+        sBlk.className = "mes_block";
+        const sTxt = document.createElement("div");
+        sTxt.className = "mes_text";
+        sBlk.appendChild(sTxt);
+        sMes.appendChild(sBlk);
+        streamBox.appendChild(sMes);
+        host.textContent = "";
+        host.appendChild(streamBox);
+
+        const realRenderer = detectRealStRenderer();
+        const escapeHtml = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+        const renderFn = realRenderer ? realRenderer.fn : (t) => escapeHtml(t).replace(/\n/g, "<br>");
+        const rendererLabel = realRenderer ? realRenderer.label : "sandbox_fallback（纯转义兜底）";
+
+        const streamChunks = [
+          "### 离线模拟流式回复\n",
+          "正在模拟酒馆收到第 1 段文字，",
+          "包含 **加粗强调** 与 *斜体说明*。\n\n",
+          "接着追加一段正常中文对话内容，",
+          "用来观察消息越来越长时的重解析开销。\n\n",
+          "> 引用：每一块都会重跑渲染、更新 DOM 并滚底。\n\n",
+          "| 指标 | 数值 | 说明 |\n",
+          "| --- | --- | --- |\n",
+          "| 模式 | 离线 | 零 API 调用 |\n",
+          "| 写盘 | 无 | 不污染聊天 |\n\n",
+          "```js\n",
+          "function streamBench(n) {\n",
+          "  let sum = 0;\n",
+          "  for (let i = 0; i < n; i++) sum += i;\n",
+          "  return sum;\n",
+          "}\n",
+          "```\n\n",
+          "<details><summary>折叠思考区</summary>",
+          "<p>固定脱敏文本，验证复杂 HTML 随块追加的性能变化。</p></details>\n\n",
+          "补充尾巴段落 A：检测后段渲染耗时是否明显变慢。\n",
+          "补充尾巴段落 B：再次触发滚动与布局计算。\n",
+          "补充尾巴段落 C：核对长消息重排是否出现掉帧。\n",
+          "补充尾巴段落 D：模拟流式回复收尾阶段。\n",
+          "【离线流式模拟结束 · 零真实消息写入】",
+        ];
+
+        let accText = "";
+        const renderTimes = [];
+        const streamRafs = [];
+        let streamJank33 = 0;
+        let fused = false;
+        const streamStartMs = performance.now();
+        let prevStreamRaf = streamStartMs;
+
+        for (let ci = 0; ci < streamChunks.length; ci++) {
+          if (pageState.cancelScanFlag) break;
+          if (performance.now() - streamStartMs > 1500) {
+            fused = true;
+            degradedOrSkipped = true;
+            break;
+          }
+          accText += streamChunks[ci];
+          const r0 = performance.now();
+          try {
+            sTxt.innerHTML = String(renderFn(accText) || "");
+          } catch (_) {
+            sTxt.textContent = accText;
+            fused = true;
+          }
+          streamBox.scrollTop = streamBox.scrollHeight;
+          const rdt = performance.now() - r0;
+          renderTimes.push(rdt);
+          if (typeof requestAnimationFrame === "function") {
+            await new Promise((res) => requestAnimationFrame(res));
+            const now = performance.now();
+            const fdt = now - prevStreamRaf;
+            prevStreamRaf = now;
+            if (ci >= 1) {
+              streamRafs.push(fdt);
+              if (fdt >= 33) streamJank33++;
+            }
+          }
+        }
+        host.textContent = "";
+        const head4 = renderTimes.slice(0, 4);
+        const tail4 = renderTimes.slice(-4);
+        const avg = (a) => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0;
+        const headAvg = avg(head4);
+        const tailAvg = avg(tail4);
+        const growthRatio = (renderTimes.length >= 8 && headAvg > 0.05) ? Number((tailAvg / headAvg).toFixed(2)) : null;
+
+        result.streamSimBench = {
+          status: pageState.cancelScanFlag ? "degraded" : (fused ? "degraded" : "ok"),
+          rendererLabel,
+          totalChunks: streamChunks.length,
+          chunksCompleted: renderTimes.length,
+          fused,
+          renderStats: computeBenchStats(renderTimes, 0),
+          rafStats: computeBenchStats(streamRafs, 1),
+          jank33Count: streamJank33,
+          growthRatio,
+          honestBoundary: "离线模拟流式（零 API / 零写盘 / 不触发真实第三方 STREAM_TOKEN_RECEIVED 监听；插件真实开销请看日常监听）",
+        };
+      } else {
+        degradedOrSkipped = true;
+      }
+
       // 7) BENCH-NODE：受保护 Termux Node v3 压测（3s 硬超时真中止，独立异常隔离）
       if (!pageState.cancelScanFlag) {
         if (typeof opts.runNodeBench === "function") {
@@ -2610,6 +2778,8 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
         jsMedianMs: result.jsBench?.stats?.medianMs ?? null,
         jsonMedianMs: result.jsonBench?.stats?.medianMs ?? null,
         extMedianMs: result.extSimBench?.stats?.medianMs ?? null,
+        typingMedianMs: result.typingBench?.stats?.medianMs ?? null,
+        streamMedianMs: result.streamSimBench?.renderStats?.medianMs ?? null,
         nodeCpuMedianMs: result.nodeBench?.ok ? (result.nodeBench.bench?.cpuMedianMs ?? null) : null,
       },
     };
@@ -2957,6 +3127,13 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
         const extTxt = benchResult.extSimBench?.status === "ok"
           ? `  · ${benchResult.extSimBench.note}：中位 ${benchResult.extSimBench.stats.medianMs}ms / 最大 ${benchResult.extSimBench.stats.maxMs}ms（事件 ${benchResult.extSimBench.evtCount} 次 / 观察记录 ${benchResult.extSimBench.mutCount} 条 · 观察器已断开=${benchResult.extSimBench.observerDisconnected}）`
           : "  · 扩展模拟压测：未执行或已跳过";
+        const typeTxt = benchResult.typingBench
+          ? `  · 连续输入 ${benchResult.typingBench.chars} 字（${benchResult.typingBench.status}）：单字输入中位 ${benchResult.typingBench.stats.medianMs}ms / 最大 ${benchResult.typingBench.stats.maxMs}ms | 帧间隔中位 ${benchResult.typingBench.rafStats.medianMs ?? "—"}ms / 掉帧(≥33ms) ${benchResult.typingBench.jank33Count} 次\n  · 边界：${benchResult.typingBench.honestBoundary}`
+          : "  · 模拟打字测试：未执行或已跳过";
+        const ss = benchResult.streamSimBench;
+        const streamTxt = ss
+          ? `  · 组件=${ss.rendererLabel}（${ss.status}${ss.fused ? "·触发1500ms熔断" : ""}）| 完成 ${ss.chunksCompleted}/${ss.totalChunks} 块 | 单块渲染中位 ${ss.renderStats.medianMs}ms / P95 ${ss.renderStats.p95Ms ?? "样本不足"}ms / 最大 ${ss.renderStats.maxMs}ms | 帧间隔中位 ${ss.rafStats.medianMs ?? "—"}ms / 掉帧(≥33ms) ${ss.jank33Count} 次 | 后段/前段耗时比=${ss.growthRatio !== null ? ss.growthRatio + "×" : "样本不足"}\n  · 边界：${ss.honestBoundary}`
+          : "  · 模拟流式出字测试：未执行或已跳过";
         const nb = benchResult.nodeBench;
         const nodeTxt = nb?.ok && nb.bench
           ? `  · Node ${nb.bench.nodeVersion} (探针v${nb.bench.probeVersion}) · 耗时 ${nb.bench.elapsedMs}ms${nb.bench.abortedByTimeout ? "（触发超时中止）" : ""} | CPU算力中位 ${nb.bench.cpuMedianMs}ms / 最大 ${nb.bench.cpuMaxMs}ms | 事件循环抖动中位 ${nb.bench.elMedianMs}ms / P95 ${nb.bench.elP95Ms ?? "样本不足"}ms / 最大 ${nb.bench.elMaxMs}ms | Heap ${nb.bench.heapUsedBeforeMb}→${nb.bench.heapUsedAfterMb}MB`
@@ -2975,7 +3152,7 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
           `上限约 ${benchResult.comfortLimitFloor} 楼 · ${benchResult.executionCompleteness} · ${cleanTxt}`,
           benchResult.cleanupVerified ? (benchResult.executionCompleteness === "完整执行" ? "good" : "warn") : "bad"
         );
-        sections.push(`[8] 零风险满血跑分成绩（B2 真实组件 + 固定基准 BENCH-*，与真实使用观测严格分离）\n执行完整度：${benchResult.executionCompleteness} | 环境覆盖度：${benchResult.envCoverage}\n视口记录：标准基准宽 ${benchResult.viewportInfo.standardWidth}px | 实际视口宽 ${benchResult.viewportInfo.actualViewportWidth}px | DPR ${benchResult.viewportInfo.dpr}\n${backupPrecheckNote}\n开跑前体检：${benchResult.precheckNote}\n舒适流畅上限估算：约 ${benchResult.comfortLimitFloor} 楼\n斜率判断（区分正常变慢 vs 结构缺陷）：${benchResult.slopeVerdict}\nB2 真实酒馆渲染链（固定脱敏数据，零写盘）：\n${b2Txt}\nBENCH-DOM:\n${domTxt}\nBENCH-LAYOUT:\n${rafTxt}\nBENCH-JS:\n${jsTxt}\nBENCH-JSON:\n${jsonTxt}\nBENCH-IMG（未来多图加载与解码预演）:\n${imgTxt}\nBENCH-EXT:\n${extTxt}\nBENCH-NODE:\n${nodeTxt}\n${hcTxt}\n清理核验：${cleanTxt}${benchResult.abortedReason ? `\n软着陆说明：${benchResult.abortedReason}` : ""}`);
+        sections.push(`[8] 零风险满血跑分成绩（B2 真实组件 + 固定基准 BENCH-*，与真实使用观测严格分离）\n执行完整度：${benchResult.executionCompleteness} | 环境覆盖度：${benchResult.envCoverage}\n视口记录：标准基准宽 ${benchResult.viewportInfo.standardWidth}px | 实际视口宽 ${benchResult.viewportInfo.actualViewportWidth}px | DPR ${benchResult.viewportInfo.dpr}\n${backupPrecheckNote}\n开跑前体检：${benchResult.precheckNote}\n舒适流畅上限估算：约 ${benchResult.comfortLimitFloor} 楼\n斜率判断（区分正常变慢 vs 结构缺陷）：${benchResult.slopeVerdict}\nB2 真实酒馆渲染链（固定脱敏数据，零写盘）：\n${b2Txt}\nBENCH-DOM:\n${domTxt}\nBENCH-LAYOUT:\n${rafTxt}\nBENCH-JS:\n${jsTxt}\nBENCH-JSON:\n${jsonTxt}\nBENCH-IMG（未来多图加载与解码预演）:\n${imgTxt}\nBENCH-EXT:\n${extTxt}\nBENCH-TYPE（离线模拟打字，零碰草稿）:\n${typeTxt}\nBENCH-STREAM（离线模拟流式出字，零 API / 零写盘）:\n${streamTxt}\nBENCH-NODE:\n${nodeTxt}\n${hcTxt}\n清理核验：${cleanTxt}${benchResult.abortedReason ? `\n软着陆说明：${benchResult.abortedReason}` : ""}`);
       }
     } else if (!autoBenchEnabled) {
       sections.push("[8] 模拟基准跑分：未开启（如需要请打开「开启自动跑分模式」开关，不代表跑分已通过）");
