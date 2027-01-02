@@ -433,7 +433,7 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
  <article class="mode-card">
   <div class="mode-top"><div class="mode-icon">⌕</div><div class="mode-copy">
    <h3>一键全面扫描（7 步全端体检 + 真界面跑分）</h3>
-   <p>绝不点发送、绝不调 API、绝不删除或修改任何聊天记录；旧机发粘自动软着陆收手，随时可点「取消」或顶部「停止并还原」。</p>
+   <p>绝不点发送、绝不调 API、绝不删除或修改任何聊天记录；旧机发粘自动软着陆收手，卡住时可随时点「跳过本关」，不影响酒馆后台继续加载、也不影响后面关卡检测与自动还原。</p>
    <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:4px">
     <span class="tag" id="allScanTag">尚未运行</span>
     <span class="tag" id="liveBenchTag" style="font-size:10.5px;opacity:.85">跑分待命</span>
@@ -3538,10 +3538,15 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
     barFill.style.cssText = "height:100%;width:0%;border-radius:99px;background:#59c98d;transition:width 180ms ease;";
     barWrap.appendChild(barFill);
 
+    const skipHint = hostDoc.createElement("div");
+    skipHint.style.cssText = "font-size:10.5px;opacity:0.74;margin-top:5px;line-height:1.35;";
+    skipHint.textContent = "提示：点「跳过本关」不影响酒馆正常使用，也不影响后续关卡检测与自动还原";
+
     row.appendChild(txtWrap);
     row.appendChild(btnWrap);
     hud.appendChild(row);
     hud.appendChild(barWrap);
+    hud.appendChild(skipHint);
     hostDoc.body.appendChild(hud);
 
     return {
