@@ -183,7 +183,7 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
 <main class="app">
 <section class="hero">
  <h1>酒馆最近<br>运行得怎么样？</h1>
- <p>点一下，看卡顿是插件造成的、页面太重、手机发热，还是本地后台跟不上。测不到的项目会标出来，不会凑数。</p>
+ <p>点一下就知道哪里卡：插件拖的、页面太重、手机发烫，还是后台跟不上。仅报告能测出来的部分。</p>
 </section>
 <div class="status" id="topStatusBar">
  <i class="dot" id="topStatusDot"></i>
@@ -209,7 +209,7 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
   <div class="section-title">平时用着，帮我盯着卡不卡</div>
   <span class="section-badge">平时自动轻监听</span>
  </div>
- <p class="section-desc">平时只在后台轻量记录卡顿、报错和内存，不怎么耗电。重的扫描和缓存测试都要你点了才跑。</p>
+ <p class="section-desc">平时后台只轻量记卡顿、报错、内存，几乎不耗电。</p>
 
  <!-- 实时“最可疑线索”迷你结论卡 -->
  <div id="dailyVerdictHost"></div>
@@ -217,7 +217,7 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
  <article class="mode-card">
   <div class="mode-top"><div class="mode-icon">◷</div><div class="mode-copy">
    <h3>平时轻量监听</h3>
-   <p>下面可以随时暂停或恢复。连了星馆 App 的话，还能刷新手机和后台的状态。</p>
+   <p>随时暂停、随时恢复。连接星馆 App，能同步刷手机和后台的状态。</p>
    <span class="tag" id="dailyModeTag">正在读取监听状态…</span>
   </div></div>
   <div class="mini-grid">
@@ -254,7 +254,7 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
  </article>
 
  <div class="section-title">三端来源，一眼分清</div>
- <p class="section-desc">点开卡片有大白话说明，想看原始数据就点「展开技术详情」。</p>
+ <p class="section-desc">原始数据请点击「展开技术详情」。</p>
  <div class="source-grid">
   <article class="source-card" data-source-card>
    <div class="source-head">
@@ -315,7 +315,7 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
   <div class="section-title">怀疑哪里卡，就单测哪一项</div>
   <span class="section-badge">按需单测 · 测完即停</span>
  </div>
- <p class="section-desc">这些都能在当前页面做完看结果，不用切到别的面板。</p>
+ <p class="section-desc">当页记录全部检测结果。</p>
  <div class="test-list">
   <div class="test-row">
    <span class="ico">🚀</span>
@@ -379,7 +379,7 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
    <span class="ico">📱</span>
    <div class="copy">
     <b>手机缓存与掉帧检查</b>
-    <small>看看缓存占了多少；掉帧测试点一次开始，再点一次出结果</small>
+    <small>一眼能看见缓存占了多少。掉帧测试：点击开始，再点一下出结果。</small>
     <div class="inline-actions">
      <button class="mini-btn" id="btnDiskCache">测一下缓存大小</button>
      <button class="mini-btn primary" id="btnFrameToggle">开始测掉帧</button>
@@ -428,12 +428,12 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
   <div class="section-title">全面扫描</div>
   <span class="section-badge">体检 + 真界面跑分 · 合一</span>
  </div>
- <p class="section-desc">点一次就全跑完：先做 1～7 步体检，再在真实界面里试抽屉、换背景、换主题、打开最重的聊天计时、滑屏、打字和长列表。跑的时候面板会收起来，顶部显示进度，结束自动把主题、背景和角色还原。</p>
+ <p class="section-desc">跑流畅度测试，建议点之前先备份酒馆数据。</p>
 
  <article class="mode-card">
   <div class="mode-top"><div class="mode-icon">⌕</div><div class="mode-copy">
-   <h3>全面扫描（7 步体检 + 真实界面测试）</h3>
-   <p>全程不点发送、不调 API、不改动聊天记录。手机吃力时会自动降档；卡住了点「跳过本关」就行，后面的检测和还原照常。</p>
+   <h3>全面扫描（7 步基础体检 + 真实界面测试）</h3>
+   <p>放心测：全程不点发送、不调 API、不动你聊天记录。手机扛不住会自动降速；卡在哪步点「跳过本关」就行，后面的检测和还原不受影响。</p>
    <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:4px">
     <span class="tag" id="allScanTag">尚未运行</span>
     <span class="tag" id="liveBenchTag" style="font-size:10.5px;opacity:.85">跑分待命</span>
