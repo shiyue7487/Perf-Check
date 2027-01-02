@@ -2141,6 +2141,26 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
   }
 
   async function runIsolatedMemoryBenchmarks(devicePrecheck = null, opts = {}) {
+    const rafWin = opts.hostWin || opts.hostDoc?.defaultView || window;
+    const safeRaf = (fallbackMs = 250) => new Promise((res) => {
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        clearTimeout(tm);
+        res();
+      };
+      const tm = setTimeout(finish, fallbackMs);
+      const fn = typeof rafWin?.requestAnimationFrame === "function"
+        ? rafWin.requestAnimationFrame.bind(rafWin)
+        : (typeof requestAnimationFrame === "function" ? requestAnimationFrame : null);
+      if (fn) {
+        try { fn(finish); } catch (_) { finish(); }
+      } else {
+        clearTimeout(tm);
+        setTimeout(finish, 16);
+      }
+    });
     const startDomCount = document.querySelectorAll("*").length;
     const heapBeforeMb = (typeof performance !== "undefined" && performance.memory?.usedJSHeapSize)
       ? Number((performance.memory.usedJSHeapSize / 1048576).toFixed(2))
@@ -2192,11 +2212,11 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
       result.cleanupVerified = true;
       return result;
     }
-    if (typeof requestAnimationFrame === "function") {
+    if (typeof rafWin?.requestAnimationFrame === "function" || typeof requestAnimationFrame === "function") {
       const idleFrames = [];
       let prev = performance.now();
       for (let i = 0; i < 5; i++) {
-        await new Promise((res) => requestAnimationFrame(res));
+        await safeRaf(250);
         const now = performance.now();
         idleFrames.push(now - prev);
         prev = now;
@@ -2309,7 +2329,7 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
               degradedOrSkipped = true;
               break;
             }
-            if (typeof requestAnimationFrame === "function") await new Promise((res) => requestAnimationFrame(res));
+            await safeRaf(250);
           }
           host.textContent = "";
           const totalSamples = parseSamples.map((v, i) => v + (mountSamples[i] || 0));
@@ -2393,9 +2413,9 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
           host.appendChild(frag);
           built += take;
           let frameDt = performance.now() - b0;
-          if (typeof requestAnimationFrame === "function") {
+          {
             const r0 = performance.now();
-            await new Promise((res) => requestAnimationFrame(res));
+            await safeRaf(250);
             frameDt += performance.now() - r0;
           }
           if (frameDt > maxBatchMs) maxBatchMs = frameDt;
@@ -2480,7 +2500,7 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
       }
 
       // 2) BENCH-LAYOUT：预热 3 帧 + 正式 24 帧，拆 rAF 间隔 / JS 回调 / 强制布局
-      if (!stopHigher && !pageState.cancelScanFlag && typeof requestAnimationFrame === "function") {
+      if (!stopHigher && !pageState.cancelScanFlag) {
         const rafIntervals = [];
         const jsTimes = [];
         const layoutTimes = [];
@@ -2490,7 +2510,7 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
         host.appendChild(box);
         let prev = performance.now();
         for (let f = 0; f < 27; f++) {
-          await new Promise((res) => requestAnimationFrame(res));
+          await safeRaf(250);
           const now = performance.now();
           const rafDt = now - prev;
           prev = now;
@@ -2607,6 +2627,11 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
         let evtCount = 0;
         const onEvt = () => { evtCount++; };
         const samples = [];
+        const drainExtRecords = () => {
+          if (extObserver && typeof extObserver.takeRecords === "function") {
+            try { mutCount += extObserver.takeRecords().length; } catch (_) {}
+          }
+        };
         try {
           if (typeof MutationObserver === "function") {
             extObserver = new MutationObserver((recs) => { mutCount += recs.length; });
@@ -2623,12 +2648,15 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
               host.dispatchEvent(new CustomEvent("pc-bench-ext", { detail: k }));
             }
             const dt = performance.now() - t0;
+            drainExtRecords();
             if (r > 0) samples.push(dt);
           }
           host.textContent = "";
+          drainExtRecords();
         } finally {
           host.removeEventListener("pc-bench-ext", onEvt);
           if (extObserver) {
+            drainExtRecords();
             extObserver.disconnect();
             extObserver = null;
           }
@@ -2682,9 +2710,9 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
           const dt = performance.now() - t0;
           inputTimes.push(dt);
           let frameDt = dt;
-          if (typeof requestAnimationFrame === "function") {
+          {
             const rf0 = performance.now();
-            await new Promise((res) => requestAnimationFrame(res));
+            await safeRaf(250);
             const rdt = performance.now() - rf0;
             frameDt = dt + rdt;
             if (i >= 1) {
@@ -2814,9 +2842,9 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
           renderTimes.push(rdt);
           pureRenderTotalMs += rdt;
           let frameDt = rdt;
-          if (typeof requestAnimationFrame === "function") {
+          {
             const rf0 = performance.now();
-            await new Promise((res) => requestAnimationFrame(res));
+            await safeRaf(250);
             const fdt = performance.now() - rf0;
             frameDt = rdt + fdt;
             if (ci >= 1) {
@@ -2984,13 +3012,31 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
 
   function waitFrames(win, count = 2) {
     if (typeof win?.requestAnimationFrame !== "function") return waitMs(count * 16);
+    const totalFrames = Math.max(1, count);
     return new Promise((resolve) => {
-      let left = Math.max(1, count);
-      const step = () => {
-        if (--left <= 0) resolve();
-        else win.requestAnimationFrame(step);
+      let left = totalFrames;
+      let finished = false;
+      let tm = null;
+      const done = () => {
+        if (finished) return;
+        finished = true;
+        if (tm) clearTimeout(tm);
+        resolve();
       };
-      win.requestAnimationFrame(step);
+      const arm = () => {
+        if (tm) clearTimeout(tm);
+        tm = setTimeout(done, 250);
+      };
+      const step = () => {
+        if (finished) return;
+        if (--left <= 0) done();
+        else {
+          arm();
+          try { win.requestAnimationFrame(step); } catch (_) { done(); }
+        }
+      };
+      arm();
+      try { win.requestAnimationFrame(step); } catch (_) { done(); }
     });
   }
 
@@ -3382,90 +3428,175 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
     return n;
   }
 
+  function stripJsonlExt(name) {
+    return String(name || "").trim().replace(/\.jsonl$/i, "");
+  }
+
+  function getCardChid(cardEl) {
+    if (!cardEl || typeof cardEl.getAttribute !== "function") return null;
+    const v = cardEl.getAttribute("data-chid");
+    if (v != null && v !== "") return String(v);
+    const legacy = cardEl.getAttribute("chid");
+    return (legacy != null && legacy !== "") ? String(legacy) : null;
+  }
+
+  function findCardByChid(hostDoc, chid) {
+    if (chid == null || !hostDoc?.querySelectorAll) return null;
+    const cards = [...hostDoc.querySelectorAll("#rm_print_characters_block .character_select")];
+    return cards.find((c) => getCardChid(c) === String(chid)) || null;
+  }
+
   async function pickHeaviestRealCharacters(hostWin, hostDoc, origChid, limit = 2) {
     const cardEls = [...(hostDoc.querySelectorAll ? hostDoc.querySelectorAll("#rm_print_characters_block .character_select") : [])];
+    const cardMap = new Map();
+    for (const cardEl of cardEls) {
+      const k = getCardChid(cardEl);
+      if (k != null && !cardMap.has(k)) cardMap.set(k, cardEl);
+    }
     const stCtx = (() => {
       try { return hostWin.SillyTavern?.getContext?.() || null; } catch (_) { return null; }
     })();
     const chars = Array.isArray(stCtx?.characters) ? stCtx.characters : [];
     const fetchFn = typeof hostWin?.fetch === "function" ? hostWin.fetch.bind(hostWin) : (typeof fetch === "function" ? fetch : null);
-    const candidates = [];
+    const allIds = [];
+    const seenIds = new Set();
+    for (let i = 0; i < chars.length; i++) {
+      if (!chars[i]) continue;
+      const k = String(i);
+      seenIds.add(k);
+      allIds.push(k);
+    }
+    for (const k of cardMap.keys()) {
+      if (!seenIds.has(k)) {
+        seenIds.add(k);
+        allIds.push(k);
+      }
+    }
+
+    const otherCandidates = [];
+    const selfCandidates = [];
     let skippedEmptyCount = 0;
 
-    for (const cardEl of cardEls) {
-      const chidRaw = cardEl.getAttribute ? cardEl.getAttribute("chid") : null;
-      if (chidRaw == null || chidRaw === "") continue;
-      if (origChid != null && String(chidRaw) === String(origChid)) continue;
-      const idx = Number(chidRaw);
+    for (const chidStr of allIds) {
+      const idx = Number(chidStr);
       const ch = Number.isInteger(idx) && chars[idx] ? chars[idx] : null;
+      const cardEl = cardMap.get(chidStr) || null;
       const chatSizeBytes = ch ? Number(ch.chat_size || 0) : 0;
       const dateLastChat = ch ? Number(ch.date_last_chat || 0) : 0;
       const dataSizeBytes = ch ? Number(ch.data_size || 0) : 0;
-      const hasHistory = chatSizeBytes > 0 || dateLastChat > 0;
+      const origCharChat = ch?.chat ? stripJsonlExt(ch.chat) : "";
+      const hasHistory = chatSizeBytes > 0 || dateLastChat > 0 || Boolean(origCharChat);
       if (!hasHistory) {
         skippedEmptyCount++;
         continue;
       }
-      const domName = cardEl.querySelector ? (cardEl.querySelector(".ch_name")?.textContent || "").trim() : "";
-      candidates.push({
+      const domName = cardEl?.querySelector ? (cardEl.querySelector(".ch_name")?.textContent || "").trim() : "";
+      const item = {
         cardEl,
-        chid: String(chidRaw),
+        chid: chidStr,
         avatar: ch?.avatar || "",
-        name: String(ch?.name || domName || `角色#${chidRaw}`).trim(),
+        name: String(ch?.name || domName || `角色#${chidStr}`).trim(),
+        origCharChat,
+        bestChatName: "",
+        bestChatItems: 0,
+        bestChatBytes: 0,
+        chatCount: 0,
         chatSizeBytes,
         dataSizeBytes,
         dateLastChat,
         chatItems: 0,
-      });
+      };
+      if (origChid != null && chidStr === String(origChid)) selfCandidates.push(item);
+      else otherCandidates.push(item);
     }
 
-    // 对 chat_size 缺失但 date_last_chat > 0 的少量候选做只读 /api/characters/chats 兜底探测
-    const needProbe = candidates.filter((c) => c.chatSizeBytes <= 0 && c.avatar).slice(0, 5);
-    if (needProbe.length && fetchFn && typeof stCtx?.getRequestHeaders === "function") {
-      for (const c of needProbe) {
+    const origChatIdParam = stripJsonlExt(
+      stCtx?.chatId ||
+      (origChid != null && Array.isArray(chars) && chars[Number(origChid)] ? chars[Number(origChid)].chat : "")
+    );
+    const usedSelfFallback = !otherCandidates.length && selfCandidates.length > 0;
+    const candidates = otherCandidates.length ? otherCandidates : selfCandidates;
+    candidates.sort((a, b) =>
+      (b.chatSizeBytes - a.chatSizeBytes) ||
+      (b.dataSizeBytes - a.dataSizeBytes) ||
+      (b.dateLastChat - a.dateLastChat)
+    );
+
+    // 对前 6 个最重候选做只读 POST /api/characters/chats（1.5s 超时），精准挑出楼层最多、其次体积最大的真实历史对话
+    const probeList = candidates.filter((c) => c.avatar).slice(0, 6);
+    if (probeList.length && fetchFn && typeof stCtx?.getRequestHeaders === "function") {
+      for (const c of probeList) {
+        let tm = null;
         try {
           const ctrl = typeof AbortController === "function" ? new AbortController() : null;
-          const tm = ctrl ? setTimeout(() => ctrl.abort(), 1500) : null;
+          tm = ctrl ? setTimeout(() => ctrl.abort(), 1500) : null;
           const resp = await fetchFn("/api/characters/chats", {
             method: "POST",
             headers: stCtx.getRequestHeaders(),
             body: JSON.stringify({ avatar_url: c.avatar }),
             signal: ctrl ? ctrl.signal : undefined,
           });
-          if (tm) clearTimeout(tm);
           if (!resp || !resp.ok) continue;
           const data = await resp.json();
           const list = Array.isArray(data) ? data : (data && typeof data === "object" && !data.error ? Object.values(data) : []);
+          c.chatCount = list.length;
+          let bestFileName = "";
           let bestSize = 0;
           let bestItems = 0;
-          for (const item of list) {
-            const sz = parseHumanSizeToBytes(item?.file_size);
-            const cnt = Number(item?.chat_items || item?.message_count || 0);
-            if (sz > bestSize) bestSize = sz;
-            if (cnt > bestItems) bestItems = cnt;
+          for (const entry of list) {
+            const rawName = stripJsonlExt(entry?.file_name || entry?.name || "");
+            if (!rawName) continue;
+            const sz = parseHumanSizeToBytes(entry?.file_size);
+            const cnt = Number(entry?.chat_items ?? entry?.message_count ?? 0);
+            if (cnt <= 0 && sz <= 0) continue;
+            if (cnt > bestItems || (cnt === bestItems && sz > bestSize)) {
+              bestItems = cnt;
+              bestSize = sz;
+              bestFileName = rawName;
+            }
           }
-          if (bestSize > 0) c.chatSizeBytes = bestSize;
-          if (bestItems > 0) c.chatItems = bestItems;
-        } catch (_) { /* 接口不可用时静默保留 date_last_chat 排序 */ }
+          if (bestFileName) {
+            c.bestChatName = bestFileName;
+            c.bestChatItems = bestItems;
+            c.bestChatBytes = bestSize;
+            c.chatItems = bestItems;
+            if (bestSize > c.chatSizeBytes) c.chatSizeBytes = bestSize;
+          }
+        } catch (_) {
+          /* 接口不可用或超时时静默保留 chat_size / date_last_chat 排序 */
+        } finally {
+          if (tm) clearTimeout(tm);
+        }
       }
     }
 
-    candidates.sort((a, b) =>
+    const finalCandidates = usedSelfFallback
+      ? candidates.filter((c) => Boolean(c.bestChatName) && c.bestChatName !== origChatIdParam)
+      : candidates;
+
+    finalCandidates.sort((a, b) =>
+      (b.bestChatItems - a.bestChatItems) ||
+      (b.bestChatBytes - a.bestChatBytes) ||
       (b.chatSizeBytes - a.chatSizeBytes) ||
-      (b.chatItems - a.chatItems) ||
       (b.dataSizeBytes - a.dataSizeBytes) ||
       (b.dateLastChat - a.dateLastChat)
     );
 
-    const picked = candidates.slice(0, limit).map((c) => ({
-      ...c,
-      chatSizeText: c.chatSizeBytes > 0 ? formatShortBytes(c.chatSizeBytes) : (c.chatItems > 0 ? `${c.chatItems}条` : "有聊天记录"),
-    }));
+    const picked = finalCandidates.slice(0, limit).map((c) => {
+      const sizeBytes = c.bestChatBytes > 0 ? c.bestChatBytes : c.chatSizeBytes;
+      const sizePart = sizeBytes > 0 ? formatShortBytes(sizeBytes) : "";
+      const cntPart = c.bestChatItems > 0 ? `${c.bestChatItems}条` : "";
+      return {
+        ...c,
+        chatSizeText: [cntPart, sizePart].filter(Boolean).join(" · ") || "有聊天记录",
+      };
+    });
     return {
       picked,
       totalDomCards: cardEls.length,
-      chattedCount: candidates.length,
+      chattedCount: finalCandidates.length,
       skippedEmptyCount,
+      usedSelfFallback: usedSelfFallback && finalCandidates.length > 0,
     };
   }
 
@@ -3763,10 +3894,17 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
     }
 
     // 开跑前记录原状态快照（finally 无论如何强制还原）
-    const stCtx = (() => {
+    const getStCtx = () => {
       try { return hostWin.SillyTavern?.getContext?.() || null; } catch (_) { return null; }
-    })();
+    };
+    const stCtx = getStCtx();
     const origChid = stCtx?.characterId;
+    const origChatId = stripJsonlExt(
+      stCtx?.chatId ||
+      (origChid != null && Array.isArray(stCtx?.characters) && stCtx.characters[Number(origChid)]
+        ? stCtx.characters[Number(origChid)].chat
+        : "")
+    );
     const origTheme = hostDoc.getElementById("themes")?.value || "";
     const origBgEl = hostDoc.querySelector("#bg_menu_content .bg_example.selected");
     const origBgFile = origBgEl?.getAttribute("bgfile") || "";
@@ -3774,8 +3912,28 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
     let themeChanged = false;
     let bgChanged = false;
     let charChanged = false;
+    let activeTargetCharOrigChat = null;
     let restoredOk = true;
     const restoreIssues = [];
+    const withTimeout = (promise, ms) => Promise.race([
+      Promise.resolve(promise).catch(() => {}),
+      waitMs(ms),
+    ]);
+    const switchToCharacter = async (targetChid, cardEl) => {
+      if (targetChid == null) return false;
+      const cur = getStCtx();
+      if (cur && String(cur.characterId) === String(targetChid)) return true;
+      const elCard = cardEl || findCardByChid(hostDoc, targetChid);
+      if (elCard && typeof elCard.click === "function") {
+        elCard.click();
+        return true;
+      }
+      if (typeof cur?.selectCharacterById === "function") {
+        await withTimeout(cur.selectCharacterById(Number(targetChid)), 2200);
+        return true;
+      }
+      return false;
+    };
     let stageSkipFlag = false;
     const isStageStopped = () => liveBenchAbort || stageSkipFlag;
 
@@ -4076,20 +4234,73 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
           for (let ci = 0; ci < pickInfo.picked.length; ci++) {
             if (isStageStopped()) break;
             const item = pickInfo.picked[ci];
-            try { if (typeof item.cardEl.scrollIntoView === "function") item.cardEl.scrollIntoView({ block: "center" }); } catch (_) {}
+            const isSameAsOrigChar = origChid != null && String(item.chid) === String(origChid);
+            const liveCard = item.cardEl || findCardByChid(hostDoc, item.chid);
+            try { if (liveCard && typeof liveCard.scrollIntoView === "function") liveCard.scrollIntoView({ block: "center" }); } catch (_) {}
             const prevSig = getChatRenderSignature(hostDoc);
-            sctx.setHud(`正在打开最重卡「${item.name}」（约 ${item.chatSizeText}）…`);
-            const c0 = performance.now();
-            item.cardEl.click();
-            charChanged = true;
-            const settled = await waitForChatRenderSettled(hostWin, hostDoc, item.chid, prevSig, isStageStopped, 4200, 1500);
-            const openMs = Math.max(0, Math.round(settled.renderMs || (performance.now() - c0)));
+            const hasBestChat = Boolean(item.bestChatName);
+            const curBefore = getStCtx();
+            const needOpenHeavyChat = hasBestChat && typeof curBefore?.openCharacterChat === "function";
+
+            if (!isSameAsOrigChar) {
+              sctx.setHud(`正在切换到「${item.name}」（${item.chatSizeText}）…`);
+              await switchToCharacter(item.chid, liveCard);
+              charChanged = true;
+            }
+
+            let settled = null;
+            let openMs = 0;
+            let openedHeavyLabel = "";
+            if (needOpenHeavyChat) {
+              // 等 characterId 到位后再直接打开该角色楼层最多的历史对话（绝不新建对话）
+              const waitChStart = performance.now();
+              while (performance.now() - waitChStart < 1800 && !isStageStopped()) {
+                const cNow = getStCtx();
+                if (cNow && String(cNow.characterId) === String(item.chid)) break;
+                await waitMs(40);
+              }
+              const ctxReady = getStCtx();
+              const curChatNow = stripJsonlExt(ctxReady?.chatId || "");
+              if (ctxReady && String(ctxReady.characterId) === String(item.chid) && curChatNow !== item.bestChatName && typeof ctxReady.openCharacterChat === "function") {
+                const targetOrigPointer = item.origCharChat || curChatNow;
+                if (!isSameAsOrigChar && targetOrigPointer && targetOrigPointer !== item.bestChatName) {
+                  activeTargetCharOrigChat = { chid: item.chid, origChat: targetOrigPointer };
+                }
+                const heavySig = getChatRenderSignature(hostDoc);
+                sctx.setHud(`正在打开「${item.name}」楼层最多对话（约 ${item.chatSizeText}）…`);
+                const c0 = performance.now();
+                Promise.resolve(ctxReady.openCharacterChat(item.bestChatName)).catch(() => {});
+                settled = await waitForChatRenderSettled(hostWin, hostDoc, item.chid, heavySig, isStageStopped, 4200, 1500);
+                openMs = Math.max(0, Math.round(settled.renderMs || (performance.now() - c0)));
+                openedHeavyLabel = "历史最重对话";
+              }
+            }
+            if (!settled) {
+              const c0 = performance.now();
+              settled = await waitForChatRenderSettled(hostWin, hostDoc, item.chid, prevSig, isStageStopped, 4200, 1500);
+              openMs = Math.max(0, Math.round(settled.renderMs || (performance.now() - c0)));
+              if (hasBestChat && stripJsonlExt(getStCtx()?.chatId || "") === item.bestChatName) {
+                openedHeavyLabel = "历史最重对话";
+              }
+            }
+
             const floorTxt = settled.mesCount > 0 ? `${settled.mesCount}楼` : `${settled.chatNodes}节点`;
             const extraNotes = [];
+            if (openedHeavyLabel) extraNotes.push(openedHeavyLabel);
             if (settled.bailedOut && settled.bailReason) extraNotes.push(settled.bailReason);
             else if (settled.imgStats?.note) extraNotes.push(settled.imgStats.note);
             cardReports.push(`「${item.name}」(${item.chatSizeText} · ${floorTxt}) 渲染 ${openMs}ms${extraNotes.length ? `［${extraNotes.join("；")}］` : ""}`);
             await sctx.pauseVisual(1100, `已打开「${item.name}」（${floorTxt} · ${openMs}ms${settled.bailedOut ? "·已止损" : ""}）· 展示中…`);
+
+            // 若临时切进了该角色的旧历史对话，切走前恢复该角色自己的原默认聊天指针（避免改变用户下次点开它看到的默认对话）
+            if (activeTargetCharOrigChat && String(activeTargetCharOrigChat.chid) === String(item.chid) && activeTargetCharOrigChat.origChat) {
+              const ctxRestoreTarget = getStCtx();
+              if (ctxRestoreTarget && typeof ctxRestoreTarget.openCharacterChat === "function") {
+                await withTimeout(ctxRestoreTarget.openCharacterChat(activeTargetCharOrigChat.origChat), 2200);
+              }
+              activeTargetCharOrigChat = null;
+            }
+
             if (settled.bailedOut || openMs >= 3500) {
               cardBailedOut = true;
               if (ci < pickInfo.picked.length - 1) {
@@ -4098,17 +4309,33 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
               break;
             }
           }
-          // 切回原角色（上限 3200ms，图片 800ms，发出切回指令即不卡死）
+          // 切回原角色 + 原对话（上限 3200ms，图片 800ms）
           if (origChid != null) {
-            const origCards = [...hostDoc.querySelectorAll("#rm_print_characters_block .character_select")];
-            const origCard = origCards.find((c) => String(c.getAttribute("chid")) === String(origChid));
-            if (origCard) {
+            const origCard = findCardByChid(hostDoc, origChid);
+            const curAfter = getStCtx();
+            const needBackChar = !curAfter || String(curAfter.characterId) !== String(origChid);
+            const needBackChat = Boolean(origChatId) && stripJsonlExt(curAfter?.chatId || "") !== origChatId;
+            if (needBackChar || needBackChat) {
               const prevSig = getChatRenderSignature(hostDoc);
-              sctx.setHud("正在切回原角色卡…");
-              origCard.click();
+              sctx.setHud("正在切回原角色与原对话…");
+              if (needBackChar) {
+                await switchToCharacter(origChid, origCard);
+                const w0 = performance.now();
+                while (performance.now() - w0 < 1800) {
+                  const cNow = getStCtx();
+                  if (cNow && String(cNow.characterId) === String(origChid)) break;
+                  await waitMs(40);
+                }
+              }
+              const cBack = getStCtx();
+              if (origChatId && stripJsonlExt(cBack?.chatId || "") !== origChatId && typeof cBack?.openCharacterChat === "function") {
+                await withTimeout(cBack.openCharacterChat(origChatId), 2600);
+              }
               charChanged = false;
               await waitForChatRenderSettled(hostWin, hostDoc, origChid, prevSig, () => liveBenchAbort, 3200, 800);
-              await sctx.pauseVisual(400, "已恢复原角色卡");
+              await sctx.pauseVisual(400, "已恢复原角色与原对话");
+            } else {
+              charChanged = false;
             }
           }
           clickDrawerIfClosed(hostDoc, "#rightNavDrawerIcon", false);
@@ -4223,6 +4450,7 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
         sandboxResult = await runIsolatedMemoryBenchmarks(effectiveDevicePrecheck, {
           visibleStage: true,
           fastPacing,
+          hostWin,
           hostDoc,
           extEnabled: typeof opts.extEnabled === "number" ? opts.extEnabled : null,
           onProgress: (txt) => sctx.setHud(txt),
@@ -4281,11 +4509,27 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
         }
       } catch (_) { restoredOk = false; restoreIssues.push("背景未自动还原"); }
       try {
+        if (activeTargetCharOrigChat && activeTargetCharOrigChat.origChat) {
+          const ctxT = getStCtx();
+          if (ctxT && String(ctxT.characterId) !== String(activeTargetCharOrigChat.chid)) {
+            await switchToCharacter(activeTargetCharOrigChat.chid, findCardByChid(hostDoc, activeTargetCharOrigChat.chid));
+          }
+          const ctxT2 = getStCtx();
+          if (ctxT2 && typeof ctxT2.openCharacterChat === "function") {
+            await withTimeout(ctxT2.openCharacterChat(activeTargetCharOrigChat.origChat), 2200);
+          }
+          activeTargetCharOrigChat = null;
+        }
+      } catch (_) {}
+      try {
         if (charChanged && origChid != null) {
-          const origCard = [...hostDoc.querySelectorAll("#rm_print_characters_block .character_select")]
-            .find((c) => String(c.getAttribute("chid")) === String(origChid));
-          if (origCard) origCard.click();
-          else restoreIssues.push("原角色需手动切回");
+          const origCard = findCardByChid(hostDoc, origChid);
+          const switched = await switchToCharacter(origChid, origCard);
+          const ctxBack = getStCtx();
+          if (switched && origChatId && stripJsonlExt(ctxBack?.chatId || "") !== origChatId && typeof ctxBack?.openCharacterChat === "function") {
+            await withTimeout(ctxBack.openCharacterChat(origChatId), 2600);
+          }
+          if (!switched) restoreIssues.push("原角色需手动切回");
         }
       } catch (_) { restoredOk = false; restoreIssues.push("角色未自动还原"); }
       closeAllTopDrawers(hostDoc);
@@ -4433,7 +4677,13 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
     let extAudit = null;
     let staticRes = null;
     let frameResult = null;
+    let imageAudit = null;
+    let deviceProfile = null;
+    let deviceBenchPrecheck = null;
+    let liveBenchRep = null;
+    let reportSavedInTry = false;
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    try {
 
     // 1) 手机硬件与本地后台快照
     setAllStep(1, "采集中", "正在读取手机内存、温控与本地酒馆状态…", "warn");
@@ -4671,8 +4921,6 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
     } else setAllStep(7, "已取消", "已由用户取消");
 
     // 8) 统一串联：开跑前体检 + 真界面全自动跑分（含可见舞台打字/流式/500楼 + Node 后台）
-    let deviceBenchPrecheck = null;
-    let liveBenchRep = null;
     if (autoBenchEnabled && !pageState.cancelScanFlag) {
       setAllStep(8, "体检中", "正在核验备份环境与手机状态，随后自动收起面板开跑…", "warn");
       if (isBridgeConnected() && ad?.requestSafeBackupPrecheck) {
@@ -4770,7 +5018,6 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
     }
 
     // [本体·必遇] 酒馆自身高频加载负担（图片解码显存 / 大图硬塞小框 / 非缺陷但每次打开都遇到）
-    let imageAudit = null;
     if (ctrl?.collectImageAndMediaBurden) {
       try {
         imageAudit = ctrl.collectImageAndMediaBurden();
@@ -4789,7 +5036,6 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
     }
 
     // [设备·预算] C08 8 维实测承载画像 + C06 诊断器自身开销预算（120ms 警戒线）
-    let deviceProfile = null;
     if (ctrl?.buildDeviceCapabilityProfile) {
       try {
         const idleMsMatch = String(benchResult?.precheckNote || "").match(/空闲帧均\s*([\d.]+)ms/);
@@ -4924,16 +5170,47 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
     if (pageState.scanReports.length > SCAN_REPORTS_LIMIT) pageState.scanReports.length = SCAN_REPORTS_LIMIT;
     pageState.lastScanReportId = reportObj.reportId;
     saveScanReports(pageState.scanReports);
+    reportSavedInTry = true;
 
     renderVerdictInto("allScanVerdictHost", verdictCtx);
     el("btnViewLastScan").hidden = false;
     el("allScanTag").textContent = pageState.cancelScanFlag ? "已取消（已存部分结果）" : (degradedNotes.length ? "已完成（部分降级）" : (autoBenchEnabled ? "体检 + 跑分已完成并保存" : "7 步已完成并保存"));
     el("allScanTag").className = `tag ${pageState.cancelScanFlag || degradedNotes.length ? "warn" : "good"}`;
-    pageState.scanningAll = false;
-    el("btnStartAllScan").disabled = false;
-    el("btnCancelAllScan").disabled = true;
-    renderAllStatus();
-    renderReports();
+    } catch (fatalErr) {
+      const msg = errText(fatalErr);
+      degradedNotes.push(`扫描途中发生异常已兜底保存：${msg}`);
+      sections.push(`[异常兜底] 全面扫描未完全结束：${msg}`);
+      if (!reportSavedInTry) {
+        const partialObj = {
+          reportId: `scan-${Date.now()}`,
+          group: "special",
+          type: "全面排查",
+          title: "全面扫描（中途异常已留存）",
+          createdAt: startedAt,
+          summary: `已保留已完成阶段 · ${msg}`,
+          verdictCtx: null,
+          fullText: [
+            `================ 全面扫描（异常兜底保存） ================`,
+            `时间：${startedAt}`,
+            `异常：${msg}`,
+            ...sections,
+          ].filter(Boolean).join("\n\n"),
+        };
+        pageState.scanReports.unshift(partialObj);
+        if (pageState.scanReports.length > SCAN_REPORTS_LIMIT) pageState.scanReports.length = SCAN_REPORTS_LIMIT;
+        pageState.lastScanReportId = partialObj.reportId;
+        try { saveScanReports(pageState.scanReports); } catch (_) {}
+      }
+      el("btnViewLastScan").hidden = false;
+      el("allScanTag").textContent = "异常中断（已存部分结果）";
+      el("allScanTag").className = "tag warn";
+    } finally {
+      pageState.scanningAll = false;
+      el("btnStartAllScan").disabled = false;
+      el("btnCancelAllScan").disabled = true;
+      try { renderAllStatus(); } catch (_) {}
+      try { renderReports(); } catch (_) {}
+    }
   });
 
   // ---- 04 报告列表、ZIP 打包、删除与手动二选一导出 ----
