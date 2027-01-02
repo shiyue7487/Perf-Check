@@ -39,6 +39,10 @@ const ALLOWED_INBOUND_TYPES = new Set([
   "CROSS_LAYER_TIMELINE_RESULT",
   "BACKEND_EXPORT_RESULT",
   "SAFE_BACKUP_PRECHECK_RESULT",
+  "SAFE_BACKUP_SNAPSHOT_RESULT",
+  "ISOLATION_AUDIT_RESULT",
+  "NODE_BENCH_RESULT",
+  "NODE_PROFILER_RESULT",
   "BACKEND_RESPONSE_CHUNK",
   "COMMAND_ACK",
   "COMMAND_REJECTED",
@@ -585,6 +589,10 @@ function createAdapter() {
       case "CROSS_LAYER_TIMELINE_RESULT":
       case "BACKEND_EXPORT_RESULT":
       case "SAFE_BACKUP_PRECHECK_RESULT":
+      case "SAFE_BACKUP_SNAPSHOT_RESULT":
+      case "ISOLATION_AUDIT_RESULT":
+      case "NODE_BENCH_RESULT":
+      case "NODE_PROFILER_RESULT":
       case "COMMAND_ACK":
       case "COMMAND_REJECTED": {
         settlePendingBackend(requestId, msg.type, payload);
@@ -887,6 +895,30 @@ function createAdapter() {
     },
     requestSafeBackupPrecheck(timeoutMs = 8000) {
       return sendBackendRequest("REQUEST_SAFE_BACKUP_PRECHECK", {}, ["SAFE_BACKUP_PRECHECK_RESULT"], timeoutMs);
+    },
+    requestSafeBackupSnapshot(relPaths = [], timeoutMs = 18000) {
+      const list = Array.isArray(relPaths) ? relPaths.slice(0, 200).map((s) => String(s || "").trim()).filter(Boolean) : [];
+      return sendBackendRequest("REQUEST_SAFE_BACKUP_SNAPSHOT", { relPaths: list, timeoutMs: 15000 }, ["SAFE_BACKUP_SNAPSHOT_RESULT"], timeoutMs);
+    },
+    requestIsolationAudit(params = {}, timeoutMs = 8000) {
+      const action = String(params?.action || "baseline").toLowerCase();
+      return sendBackendRequest("REQUEST_ISOLATION_AUDIT", {
+        action,
+        auditId: String(params?.auditId || ""),
+        testPath: String(params?.testPath || ""),
+        triggerSource: String(params?.triggerSource || "perf_check"),
+      }, ["ISOLATION_AUDIT_RESULT"], timeoutMs);
+    },
+    requestNodeBench(timeoutMs = 5500) {
+      return sendBackendRequest("REQUEST_NODE_BENCH", { timeoutMs: 2500 }, ["NODE_BENCH_RESULT"], timeoutMs);
+    },
+    requestNodeProfiler(action = "latest", durationMs = 10000, timeoutMs = 6000) {
+      const act = String(action || "latest").toLowerCase();
+      if (act !== "start" && act !== "stop" && act !== "latest") {
+        return Promise.reject(makeBackendError("INVALID_ACTION", `不支持的 Node 采样动作：${act}`));
+      }
+      const dur = Math.max(1000, Math.min(10000, Math.floor(Number(durationMs) || 10000)));
+      return sendBackendRequest("REQUEST_NODE_PROFILER", { action: act, durationMs: dur }, ["NODE_PROFILER_RESULT"], timeoutMs);
     },
     cancelBackendTask(kind = "all", timeoutMs = 5000) {
       const cleanKind = typeof kind === "string" && kind.trim() ? kind.trim() : "all";
