@@ -3072,35 +3072,183 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
     return m && m[2] ? m[2].trim() : "";
   }
 
-  async function waitForBgLoaded(hostWin, hostDoc, prevBgStyle, isAborted, timeoutMs = 3000) {
+  async function waitForImagesWithBailout(hostDoc, containerEl, isStopped, maxWaitMs = 1500) {
+    const start = performance.now();
+    const checkStop = typeof isStopped === "function" ? isStopped : () => false;
+    const rawImgs = containerEl && typeof containerEl.querySelectorAll === "function"
+      ? [...containerEl.querySelectorAll("img")].slice(0, 40)
+      : [];
+    const total = rawImgs.length;
+    if (!total) {
+      return {
+        total: 0,
+        loaded: 0,
+        broken: 0,
+        stillPending: 0,
+        bailedOut: false,
+        waitMs: 0,
+        estimatedTotalMs: 0,
+        note: "",
+      };
+    }
+
+    let alreadyLoaded = 0;
+    let brokenInit = 0;
+    const pending = [];
+    for (const im of rawImgs) {
+      if (im && im.complete) {
+        if (Number(im.naturalWidth) > 0) alreadyLoaded++;
+        else brokenInit++;
+      } else if (im) {
+        pending.push(im);
+      }
+    }
+
+    if (!pending.length || maxWaitMs <= 0) {
+      const stillPending = pending.length;
+      const parts = [];
+      if (stillPending > 0) parts.push(`仍有 ${stillPending}/${total} 张图片后台加载中（不阻塞后续检测）`);
+      if (brokenInit > 0) parts.push(`发现 ${brokenInit} 张坏图/失效外链（不计为手机卡顿）`);
+      return {
+        total,
+        loaded: alreadyLoaded,
+        broken: brokenInit,
+        stillPending,
+        bailedOut: false,
+        waitMs: 0,
+        estimatedTotalMs: null,
+        note: parts.join("；"),
+      };
+    }
+
+    let loadedDuringWait = 0;
+    let brokenDuringWait = 0;
+    let settledCount = 0;
+    const cleanups = [];
+    const doneSet = new Set();
+    const markDone = (im, isOk) => {
+      if (doneSet.has(im)) return;
+      doneSet.add(im);
+      settledCount++;
+      if (isOk) loadedDuringWait++;
+      else brokenDuringWait++;
+    };
+
+    try {
+      for (const im of pending) {
+        const onLoad = () => markDone(im, Number(im.naturalWidth) === 0 ? false : true);
+        const onError = () => markDone(im, false);
+        if (typeof im.addEventListener === "function") {
+          im.addEventListener("load", onLoad, { once: true });
+          im.addEventListener("error", onError, { once: true });
+          cleanups.push(() => {
+            try { im.removeEventListener?.("load", onLoad); } catch (_) {}
+            try { im.removeEventListener?.("error", onError); } catch (_) {}
+          });
+        }
+      }
+
+      const end = start + maxWaitMs;
+      while (performance.now() < end && !checkStop()) {
+        for (const im of pending) {
+          if (!doneSet.has(im) && im.complete) {
+            markDone(im, Number(im.naturalWidth) > 0);
+          }
+        }
+        if (settledCount >= pending.length) break;
+        await waitMs(45);
+      }
+    } finally {
+      cleanups.forEach((fn) => fn());
+    }
+
+    const waitMsCost = Math.max(0, Math.round(performance.now() - start));
+    const stillPending = Math.max(0, pending.length - settledCount);
+    const broken = brokenInit + brokenDuringWait;
+    const loaded = alreadyLoaded + loadedDuringWait;
+    const bailedOut = stillPending > 0 && !checkStop();
+    let estimatedTotalMs = null;
+    const noteParts = [];
+
+    if (bailedOut) {
+      if (loadedDuringWait >= 1) {
+        const avgMsPerImg = waitMsCost / loadedDuringWait;
+        const estimatedRemainMs = Math.min(60000, Math.round(stillPending * avgMsPerImg));
+        estimatedTotalMs = Math.round(waitMsCost + estimatedRemainMs);
+        noteParts.push(`图片等待超 ${(waitMsCost / 1000).toFixed(1)}s 已提前止损（还有 ${stillPending}/${total} 张未完，按当前速度推算全部加载约需 ${(estimatedTotalMs / 1000).toFixed(1)}s）`);
+      } else {
+        noteParts.push(`图片等待超 ${(waitMsCost / 1000).toFixed(1)}s 仍有 ${stillPending}/${total} 张零进展（大图过慢或外链失效，已自动止损放行不等）`);
+      }
+    }
+    if (broken > 0) {
+      noteParts.push(`另发现 ${broken} 张坏图/失效外链（不计为手机卡顿）`);
+    }
+
+    return {
+      total,
+      loaded,
+      broken,
+      stillPending,
+      bailedOut,
+      waitMs: waitMsCost,
+      estimatedTotalMs,
+      note: noteParts.join("；"),
+    };
+  }
+
+  async function waitForBgLoaded(hostWin, hostDoc, prevBgStyle, isAborted, timeoutMs = 1800) {
+    const checkStop = typeof isAborted === "function" ? isAborted : () => false;
     const bg1 = hostDoc.getElementById("bg1");
     const start = performance.now();
+    const hardCap = Math.max(400, Number(timeoutMs) || 1800);
     let curStyle = bg1?.style?.backgroundImage || "";
-    while (performance.now() - start < Math.min(1400, timeoutMs) && !isAborted()) {
+    while (performance.now() - start < Math.min(900, hardCap) && !checkStop()) {
       curStyle = bg1?.style?.backgroundImage || "";
       if (curStyle && curStyle !== prevBgStyle) break;
       await waitMs(45);
     }
     const url = extractCssUrl(curStyle);
-    if (url && typeof hostWin?.Image === "function" && !isAborted()) {
+    let timedOut = false;
+    let broken = false;
+    let loaded = !url;
+    if (url && typeof hostWin?.Image === "function" && !checkStop()) {
+      const rem = Math.max(250, hardCap - (performance.now() - start));
       await new Promise((resolve) => {
         let done = false;
-        const fin = () => { if (!done) { done = true; resolve(); } };
-        const tm = setTimeout(fin, Math.max(200, Math.min(2200, timeoutMs - (performance.now() - start))));
+        let stopPoll = null;
+        const fin = () => {
+          if (done) return;
+          done = true;
+          clearTimeout(tm);
+          if (stopPoll) clearInterval(stopPoll);
+          resolve();
+        };
+        const tm = setTimeout(() => { timedOut = true; fin(); }, rem);
+        stopPoll = setInterval(() => { if (checkStop()) fin(); }, 45);
         try {
           const img = new hostWin.Image();
-          img.onload = () => { clearTimeout(tm); fin(); };
-          img.onerror = () => { clearTimeout(tm); fin(); };
+          img.onload = () => { loaded = true; fin(); };
+          img.onerror = () => { broken = true; fin(); };
           img.src = url;
-          if (img.complete) { clearTimeout(tm); fin(); }
+          if (img.complete) {
+            if (Number(img.naturalWidth) === 0) broken = true;
+            else loaded = true;
+            fin();
+          }
         } catch (_) {
-          clearTimeout(tm);
+          broken = true;
           fin();
         }
       });
     }
     await waitFrames(hostWin, 2);
-    return { loaded: true, bgStyle: curStyle, elapsedMs: Math.round(performance.now() - start) };
+    return {
+      loaded,
+      timedOut,
+      broken,
+      bgStyle: curStyle,
+      elapsedMs: Math.round(performance.now() - start),
+    };
   }
 
   function getChatRenderSignature(hostDoc) {
@@ -3113,7 +3261,8 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
     return `${mes.length}|${nodeCnt}|${first}|${last}`;
   }
 
-  async function waitForChatRenderSettled(hostWin, hostDoc, targetChid, prevSig, isAborted, timeoutMs = 9000) {
+  async function waitForChatRenderSettled(hostWin, hostDoc, targetChid, prevSig, isAborted, timeoutMs = 4200, imgMaxWaitMs = 1500) {
+    const checkStop = typeof isAborted === "function" ? isAborted : () => false;
     const start = performance.now();
     const chatEl = hostDoc.getElementById("chat");
     const stCtx = (() => {
@@ -3145,10 +3294,13 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
 
     let changed = false;
     let timedOut = false;
+    let bailedOut = false;
+    let bailReason = "";
+    let imgStats = { total: 0, loaded: 0, broken: 0, stillPending: 0, bailedOut: false, waitMs: 0, estimatedTotalMs: 0, note: "" };
     try {
-      // 第一阶段：等 CHAT_CHANGED 事件、characterId 更新或 #chat 签名变化（最多 4500ms）
-      const phase1Cap = Math.min(4500, timeoutMs);
-      while (performance.now() - start < phase1Cap && !isAborted()) {
+      // 第一阶段：等 CHAT_CHANGED 事件、characterId 更新或 #chat 签名变化（硬止损 2800ms）
+      const phase1Cap = Math.min(2800, timeoutMs);
+      while (performance.now() - start < phase1Cap && !checkStop()) {
         const curCtx = (() => {
           try { return hostWin.SillyTavern?.getContext?.() || null; } catch (_) { return null; }
         })();
@@ -3160,31 +3312,29 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
         }
         await waitMs(50);
       }
-      // 第二阶段：等 #chat DOM 连续静默 420ms（证明渲染及扩展注入完毕）
-      while (performance.now() - start < timeoutMs && !isAborted()) {
+      if (!changed && !checkStop()) {
+        timedOut = true;
+        bailedOut = true;
+        bailReason = `切卡超 ${(phase1Cap / 1000).toFixed(1)}s 仍未开始渲染，已确认极慢并止损放行`;
+      }
+      // 第二阶段：等 #chat DOM 连续静默 420ms（硬止损 4200ms）
+      while (changed && performance.now() - start < timeoutMs && !checkStop()) {
         const quietMs = performance.now() - lastMutAt;
-        if (changed && quietMs >= 420) break;
-        if (!changed && performance.now() - start >= Math.min(phase1Cap, timeoutMs)) {
-          timedOut = true;
-          break;
-        }
+        if (quietMs >= 420) break;
         await waitMs(55);
       }
-      if (performance.now() - start >= timeoutMs) timedOut = true;
+      if (changed && !checkStop() && performance.now() - start >= timeoutMs) {
+        timedOut = true;
+        bailedOut = true;
+        bailReason = `聊天 DOM 持续重绘超 ${(timeoutMs / 1000).toFixed(1)}s，已确认重度卡顿并止损放行`;
+      }
 
-      // 等待聊天区可见图片解码完成（最长 1200ms）
-      if (chatEl && typeof chatEl.querySelectorAll === "function" && !isAborted()) {
-        const imgs = [...chatEl.querySelectorAll("img")].slice(-12);
-        const imgStart = performance.now();
-        for (const im of imgs) {
-          if (isAborted() || performance.now() - imgStart > 1200) break;
-          if (!im.complete && typeof im.addEventListener === "function") {
-            await new Promise((res) => {
-              const t = setTimeout(res, 250);
-              im.addEventListener("load", () => { clearTimeout(t); res(); }, { once: true });
-              im.addEventListener("error", () => { clearTimeout(t); res(); }, { once: true });
-            });
-          }
+      // 第三阶段：并发等待聊天区图片（硬止损 imgMaxWaitMs，绝不串行死等，坏图单独计数）
+      if (chatEl && !checkStop()) {
+        imgStats = await waitForImagesWithBailout(hostDoc, chatEl, checkStop, imgMaxWaitMs);
+        if (imgStats.bailedOut && !bailedOut) {
+          bailedOut = true;
+          bailReason = imgStats.note;
         }
       }
       await waitFrames(hostWin, 2);
@@ -3199,9 +3349,12 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
     const mesCount = chatEl?.querySelectorAll ? chatEl.querySelectorAll(".mes").length : 0;
     const chatNodes = chatEl?.querySelectorAll ? chatEl.querySelectorAll("*").length : 0;
     return {
-      settled: changed && !timedOut,
+      settled: changed && !timedOut && !imgStats.bailedOut,
       changed,
       timedOut,
+      bailedOut,
+      bailReason,
+      imgStats,
       mesCount,
       chatNodes,
       renderMs: Math.round(performance.now() - start),
@@ -3316,15 +3469,16 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
     };
   }
 
-  function rateStage(durMs, jank33, status) {
+  function rateStage(durMs, jank33, status, bailedOut = false) {
     if (status === "skipped" || status === "aborted") return { label: "已跳过", cls: "" };
     if (status === "error") return { label: "异常", cls: "warn" };
+    if (bailedOut) return { label: "偏慢(已止损)", cls: "bad" };
     if (jank33 >= 5 || durMs >= 1600) return { label: "较卡", cls: "bad" };
     if (jank33 >= 2 || durMs >= 700) return { label: "轻粘", cls: "warn" };
     return { label: "丝滑", cls: "good" };
   }
 
-  function createLiveBenchHud(hostDoc, onAbort) {
+  function createLiveBenchHud(hostDoc, onAbort, onSkipStage) {
     const old = hostDoc.getElementById("__pc_live_bench_hud__");
     if (old) try { old.remove(); } catch (_) {}
     const hud = hostDoc.createElement("div");
@@ -3360,11 +3514,23 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
     txtWrap.appendChild(titleEl);
     txtWrap.appendChild(metaEl);
 
+    const btnWrap = hostDoc.createElement("div");
+    btnWrap.style.cssText = "display:flex;align-items:center;gap:6px;flex:0 0 auto;";
+
+    const skipBtn = hostDoc.createElement("button");
+    skipBtn.type = "button";
+    skipBtn.textContent = "跳过本关";
+    skipBtn.style.cssText = "flex:0 0 auto;border:0;border-radius:10px;padding:6px 9px;background:rgba(255,255,255,0.16);color:#f1f5ff;font-size:11.5px;font-weight:600;cursor:pointer;";
+    skipBtn.addEventListener("click", () => { if (typeof onSkipStage === "function") onSkipStage(); });
+
     const stopBtn = hostDoc.createElement("button");
     stopBtn.type = "button";
     stopBtn.textContent = "停止并还原";
     stopBtn.style.cssText = "flex:0 0 auto;border:0;border-radius:10px;padding:6px 10px;background:#e0485a;color:#fff;font-size:11.5px;font-weight:700;cursor:pointer;";
     stopBtn.addEventListener("click", () => { onAbort(); });
+
+    btnWrap.appendChild(skipBtn);
+    btnWrap.appendChild(stopBtn);
 
     const barWrap = hostDoc.createElement("div");
     barWrap.style.cssText = "height:4px;border-radius:99px;background:rgba(255,255,255,0.16);margin-top:7px;overflow:hidden;";
@@ -3373,7 +3539,7 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
     barWrap.appendChild(barFill);
 
     row.appendChild(txtWrap);
-    row.appendChild(stopBtn);
+    row.appendChild(btnWrap);
     hud.appendChild(row);
     hud.appendChild(barWrap);
     hostDoc.body.appendChild(hud);
@@ -3559,6 +3725,11 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
 
     if (opts.coldStartMs != null) {
       doneCount++;
+      let coldImgNote = "";
+      try {
+        const snapImg = await waitForImagesWithBailout(hostDoc, hostDoc, () => false, 0);
+        if (snapImg.note) coldImgNote = `；${snapImg.note}`;
+      } catch (_) {}
       stages.push({
         id: "0",
         title: "冷启动重载加载",
@@ -3568,7 +3739,7 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
         fps: null,
         jank33: 0,
         maxFrameMs: 0,
-        detail: "从点击刷新到酒馆与插件就绪",
+        detail: `从点击刷新到酒馆与插件就绪${coldImgNote}`,
         slowCue: "",
         rating: rateStage(opts.coldStartMs, 0, "ok"),
       });
@@ -3588,11 +3759,20 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
     let charChanged = false;
     let restoredOk = true;
     const restoreIssues = [];
+    let stageSkipFlag = false;
+    const isStageStopped = () => liveBenchAbort || stageSkipFlag;
 
-    const hud = createLiveBenchHud(hostDoc, () => {
-      liveBenchAbort = true;
-      pageState.cancelScanFlag = true;
-    });
+    const hud = createLiveBenchHud(
+      hostDoc,
+      () => {
+        liveBenchAbort = true;
+        stageSkipFlag = true;
+        pageState.cancelScanFlag = true;
+      },
+      () => {
+        stageSkipFlag = true;
+      }
+    );
 
     try { hostWin.__perfCheckCloseNewUi?.(); } catch (_) {}
 
@@ -3601,6 +3781,7 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
 
     async function measureStage(id, title, fn) {
       doneCount++;
+      stageSkipFlag = false;
       hud.update(doneCount, totalStages, title, "准备中 · 零 API / 跑完自动还原");
       if (liveBenchAbort) {
         stages.push({ id, title, status: "aborted", durationMs: 0, dwellMs: 0, fps: null, jank33: 0, maxFrameMs: 0, detail: "用户已停止", slowCue: "", rating: rateStage(0, 0, "aborted") });
@@ -3646,15 +3827,16 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
       if (typeof hostWin.requestAnimationFrame === "function") hostWin.requestAnimationFrame(tick);
 
       const stageCtx = {
+        isStopped: isStageStopped,
         setHud: (hintText) => hud.update(doneCount, totalStages, title, hintText),
         pauseVisual: async (ms, hintText) => {
           const waitDur = Math.max(0, Math.round((Number(ms) || 0) * dwellScale));
           if (hintText) hud.update(doneCount, totalStages, title, hintText);
-          if (waitDur <= 0 || liveBenchAbort) return;
+          if (waitDur <= 0 || isStageStopped()) return;
           paused = true;
           const dw0 = performance.now();
           try {
-            await sleepAbortable(waitDur, () => liveBenchAbort);
+            await sleepAbortable(waitDur, isStageStopped);
           } finally {
             excludedDwellMs += performance.now() - dw0;
             prevF = performance.now();
@@ -3677,20 +3859,27 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
       const durMs = Math.max(0, Math.round(wallMs - excludedDwellMs));
       totalExcludedDwellMs += excludedDwellMs;
       const fps = durMs > 40 && frameCount > 0 ? Math.min(120, Math.round((frameCount * 1000) / durMs)) : null;
-      const st = outcome?.status || "ok";
+      const skippedByUser = stageSkipFlag && !liveBenchAbort;
+      stageSkipFlag = false;
+      const st = skippedByUser ? "skipped" : (outcome?.status || "ok");
+      const bailedOut = !skippedByUser && Boolean(outcome?.bailedOut);
+      const detail = skippedByUser
+        ? `用户手动跳过本关（已等 ${durMs}ms，继续下一关）`
+        : (outcome?.detail || "");
       const rec = {
         id,
         title,
         status: st,
+        bailedOut,
         durationMs: durMs,
         wallMs: Math.round(wallMs),
         dwellMs: Math.round(excludedDwellMs),
         fps,
         jank33,
         maxFrameMs: Math.round(maxFrameMs),
-        detail: outcome?.detail || "",
+        detail,
         slowCue,
-        rating: rateStage(durMs, jank33, st),
+        rating: rateStage(durMs, jank33, st, bailedOut),
       };
       stages.push(rec);
       hud.update(doneCount, totalStages, title, `${rec.rating.label} · ${durMs}ms${fps != null ? ` · FPS≈${fps}` : ""}`);
@@ -3701,7 +3890,7 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
     let sandboxSummary = "";
     try {
       if (includeUi) {
-        // 第 1 关：顶栏常用抽屉逐个点开（真等展开渲染完 + 展示停顿）
+        // 第 1 关：顶栏常用抽屉逐个点开（真等展开渲染完 + 展示停顿，单抽屉上限 2000ms）
         await measureStage("1", "顶栏 6 个常用抽屉逐个开合", async (sctx) => {
           const drawers = [
             ["AI 配置", "#ai-config-button .drawer-icon", "#left-nav-panel"],
@@ -3713,13 +3902,16 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
           ];
           const tested = [];
           let slowest = { name: "", ms: 0 };
+          let anySlowBail = false;
           for (const [name, iconSel, contentSel] of drawers) {
-            if (liveBenchAbort) break;
+            if (isStageStopped()) break;
             const dEl = hostDoc.querySelector(iconSel);
             if (!dEl) continue;
             sctx.setHud(`正在展开「${name}」…`);
-            const openInfo = await waitForDrawerReady(hostWin, hostDoc, iconSel, contentSel, () => liveBenchAbort, 2800);
-            tested.push(`${name}${openInfo.elapsedMs}ms`);
+            const openInfo = await waitForDrawerReady(hostWin, hostDoc, iconSel, contentSel, isStageStopped, 2000);
+            const slowTag = (!openInfo.ready || openInfo.elapsedMs >= 2000) && !isStageStopped();
+            if (slowTag) anySlowBail = true;
+            tested.push(`${name}${openInfo.elapsedMs}ms${slowTag ? "(止损)" : ""}`);
             if (openInfo.elapsedMs > slowest.ms) slowest = { name, ms: openInfo.elapsedMs };
             await sctx.pauseVisual(520, `已展开「${name}」（${openInfo.elapsedMs}ms）· 展示中…`);
             clickDrawerIfClosed(hostDoc, iconSel, false);
@@ -3727,12 +3919,16 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
             await sctx.pauseVisual(180, `已收起「${name}」`);
           }
           if (!tested.length) return { status: "skipped", detail: "未找到酒馆顶栏抽屉节点" };
-          return { status: "ok", detail: `已测 ${tested.length} 个（最慢：${slowest.name} ${slowest.ms}ms）· ${tested.join(" / ")}` };
+          return {
+            status: "ok",
+            bailedOut: anySlowBail,
+            detail: `已测 ${tested.length} 个（最慢：${slowest.name} ${slowest.ms}ms）· ${tested.join(" / ")}`,
+          };
         });
 
-        // 第 2 关：背景切换实测（真等新图加载 + 展示顶栏跟随）
+        // 第 2 关：背景切换实测（1.8s 硬止损，第 1 张超慢/坏图即跳过第 2 张）
         await measureStage("2", "切换背景图与顶栏跟随", async (sctx) => {
-          await waitForDrawerReady(hostWin, hostDoc, "#backgrounds-button .drawer-icon", "#Backgrounds", () => liveBenchAbort, 2500);
+          await waitForDrawerReady(hostWin, hostDoc, "#backgrounds-button .drawer-icon", "#Backgrounds", isStageStopped, 2000);
           await sctx.pauseVisual(450, "背景画廊已打开 · 准备切换…");
           const allBgs = [...hostDoc.querySelectorAll("#bg_menu_content .bg_example")];
           const candidates = allBgs.filter((elNode) => {
@@ -3744,32 +3940,48 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
             return { status: "skipped", detail: "可选背景不足 2 张，已跳过背景切换" };
           }
           let switched = 0;
+          let bgBailedOut = false;
+          let bailNote = "";
           const details = [];
           for (const node of candidates) {
-            if (liveBenchAbort) break;
+            if (isStageStopped()) break;
             const prevStyle = hostDoc.getElementById("bg1")?.style?.backgroundImage || "";
             const bgName = node.getAttribute("bgfile") || `背景${switched + 1}`;
             sctx.setHud(`正在切换到「${bgName}」…`);
             node.click();
             bgChanged = true;
             switched++;
-            const bgInfo = await waitForBgLoaded(hostWin, hostDoc, prevStyle, () => liveBenchAbort, 3000);
+            const bgInfo = await waitForBgLoaded(hostWin, hostDoc, prevStyle, isStageStopped, 1800);
+            if (bgInfo.timedOut || bgInfo.broken) {
+              bgBailedOut = true;
+              details.push(`${bgName}(${bgInfo.broken ? "坏图/失效" : "超1.8s已止损"})`);
+              bailNote = bgInfo.broken
+                ? `背景图「${bgName}」加载失败（坏图/失效），已止损跳过后续背景并切回原背景`
+                : `背景图「${bgName}」超 1.8s 未加载完（大图过慢或失效，已止损跳过后续背景并切回原背景）`;
+              break;
+            }
             details.push(`${bgName}(${bgInfo.elapsedMs}ms)`);
             await sctx.pauseVisual(850, `背景已切换，观察顶栏跟随…`);
           }
-          // 切回原背景并等待加载完
+          // 切回原背景（并发硬止损 1200ms，绝不卡死在还原）
           if (origBgFile) {
             const back = allBgs.find((n) => (n.getAttribute("bgfile") || "") === origBgFile);
             if (back) {
               const prevStyle = hostDoc.getElementById("bg1")?.style?.backgroundImage || "";
               back.click();
               bgChanged = false;
-              await waitForBgLoaded(hostWin, hostDoc, prevStyle, () => liveBenchAbort, 2500);
-              await sctx.pauseVisual(400, "已切回原背景");
+              await waitForBgLoaded(hostWin, hostDoc, prevStyle, () => liveBenchAbort, 1200);
+              await sctx.pauseVisual(350, "已切回原背景");
             }
           }
           clickDrawerIfClosed(hostDoc, "#backgrounds-button .drawer-icon", false);
-          return { status: "ok", detail: `真实切换 ${switched} 张背景（${details.join(" / ")}）并已恢复原背景` };
+          return {
+            status: "ok",
+            bailedOut: bgBailedOut,
+            detail: bgBailedOut
+              ? `${bailNote} · ${details.join(" / ")}`
+              : `真实切换 ${switched} 张背景（${details.join(" / ")}）并已恢复原背景`,
+          };
         });
 
         // 第 3 关：更换主题实测
@@ -3782,13 +3994,13 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
           }
           const alt = [...selEl.options].find((o) => o.value && o.value !== origTheme);
           if (!alt) return { status: "skipped", detail: "未找到其他可切换主题" };
-          await waitForDrawerReady(hostWin, hostDoc, "#user-settings-button .drawer-icon", "#user-settings-block", () => liveBenchAbort, 2500);
+          await waitForDrawerReady(hostWin, hostDoc, "#user-settings-button .drawer-icon", "#user-settings-block", isStageStopped, 2000);
           await sctx.pauseVisual(400, "外观设置已打开 · 准备换主题…");
           sctx.setHud(`正在切换到主题「${alt.value}」…`);
           selEl.value = alt.value;
           selEl.dispatchEvent(new hostWin.Event("change", { bubbles: true }));
           themeChanged = true;
-          await waitForMutationQuiet(hostWin, hostDoc.body, 250, () => liveBenchAbort, 1800);
+          await waitForMutationQuiet(hostWin, hostDoc.body, 250, isStageStopped, 1800);
           await waitFrames(hostWin, 3);
           await sctx.pauseVisual(900, `主题「${alt.value}」已切换 · 展示中…`);
           selEl.value = origTheme;
@@ -3800,9 +4012,9 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
           return { status: "ok", detail: `临时切换「${alt.value}」→ 已恢复「${origTheme || "原主题"}」` };
         });
 
-        // 第 4 关：右侧卡池滚动 + 自动扫描最重真实聊天角色卡（绝不点空卡，对齐「打开聊天计时」）
+        // 第 4 关：右侧卡池滚动 + 自动扫描最重真实聊天角色卡（首张超慢止损即跳过第 2 张）
         await measureStage("4", "右侧卡池滚动与最重真卡打开计时", async (sctx) => {
-          await waitForDrawerReady(hostWin, hostDoc, "#rightNavDrawerIcon", "#right-nav-panel", () => liveBenchAbort, 2800);
+          await waitForDrawerReady(hostWin, hostDoc, "#rightNavDrawerIcon", "#right-nav-panel", isStageStopped, 2000);
           const listBox = hostDoc.getElementById("rm_print_characters_block");
           if (listBox && listBox.scrollHeight > listBox.clientHeight) {
             sctx.setHud("正在浏览右侧角色卡池…");
@@ -3821,22 +4033,34 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
             };
           }
           const cardReports = [];
-          for (const item of pickInfo.picked) {
-            if (liveBenchAbort) break;
+          let cardBailedOut = false;
+          let skippedSecondNote = "";
+          for (let ci = 0; ci < pickInfo.picked.length; ci++) {
+            if (isStageStopped()) break;
+            const item = pickInfo.picked[ci];
             try { if (typeof item.cardEl.scrollIntoView === "function") item.cardEl.scrollIntoView({ block: "center" }); } catch (_) {}
             const prevSig = getChatRenderSignature(hostDoc);
-            sctx.setHud(`正在打开最重卡「${item.name}」（约 ${item.chatSizeText}）… 等待渲染完成`);
+            sctx.setHud(`正在打开最重卡「${item.name}」（约 ${item.chatSizeText}）…`);
             const c0 = performance.now();
             item.cardEl.click();
             charChanged = true;
-            const settled = await waitForChatRenderSettled(hostWin, hostDoc, item.chid, prevSig, () => liveBenchAbort, 9000);
+            const settled = await waitForChatRenderSettled(hostWin, hostDoc, item.chid, prevSig, isStageStopped, 4200, 1500);
             const openMs = Math.max(0, Math.round(settled.renderMs || (performance.now() - c0)));
             const floorTxt = settled.mesCount > 0 ? `${settled.mesCount}楼` : `${settled.chatNodes}节点`;
-            const timeoutTip = settled.timedOut ? "(达等待上限)" : "";
-            cardReports.push(`「${item.name}」(${item.chatSizeText} · ${floorTxt}) 渲染 ${openMs}ms${timeoutTip}`);
-            await sctx.pauseVisual(1100, `已打开「${item.name}」（${floorTxt} · 渲染 ${openMs}ms）· 展示中…`);
+            const extraNotes = [];
+            if (settled.bailedOut && settled.bailReason) extraNotes.push(settled.bailReason);
+            else if (settled.imgStats?.note) extraNotes.push(settled.imgStats.note);
+            cardReports.push(`「${item.name}」(${item.chatSizeText} · ${floorTxt}) 渲染 ${openMs}ms${extraNotes.length ? `［${extraNotes.join("；")}］` : ""}`);
+            await sctx.pauseVisual(1100, `已打开「${item.name}」（${floorTxt} · ${openMs}ms${settled.bailedOut ? "·已止损" : ""}）· 展示中…`);
+            if (settled.bailedOut || openMs >= 3500) {
+              cardBailedOut = true;
+              if (ci < pickInfo.picked.length - 1) {
+                skippedSecondNote = `；首张最重卡已触发超慢止损，结论已明确，跳过第 ${ci + 2} 张卡防久等`;
+              }
+              break;
+            }
           }
-          // 切回原角色并真实等渲染恢复
+          // 切回原角色（上限 3200ms，图片 800ms，发出切回指令即不卡死）
           if (origChid != null) {
             const origCards = [...hostDoc.querySelectorAll("#rm_print_characters_block .character_select")];
             const origCard = origCards.find((c) => String(c.getAttribute("chid")) === String(origChid));
@@ -3845,35 +4069,44 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
               sctx.setHud("正在切回原角色卡…");
               origCard.click();
               charChanged = false;
-              await waitForChatRenderSettled(hostWin, hostDoc, origChid, prevSig, () => liveBenchAbort, 6500);
-              await sctx.pauseVisual(450, "已恢复原角色卡");
+              await waitForChatRenderSettled(hostWin, hostDoc, origChid, prevSig, () => liveBenchAbort, 3200, 800);
+              await sctx.pauseVisual(400, "已恢复原角色卡");
             }
           }
           clickDrawerIfClosed(hostDoc, "#rightNavDrawerIcon", false);
           return {
             status: "ok",
-            detail: `${cardReports.join("；")}（已自动跳过 ${pickInfo.skippedEmptyCount} 张未开过的空卡）`,
+            bailedOut: cardBailedOut,
+            detail: `${cardReports.join("；")}${skippedSecondNote}（已自动跳过 ${pickInfo.skippedEmptyCount} 张未开过的空卡）`,
           };
         });
 
-        // 第 5 关：管理聊天文件列表开合（真等弹窗列表填充完成）
+        // 第 5 关：管理聊天文件列表开合（硬止损 2500ms）
         await measureStage("5", "打开「管理聊天文件」列表", async (sctx) => {
           const optBtn = hostDoc.getElementById("options_button");
           const chatItem = hostDoc.getElementById("option_select_chat");
           if (!optBtn || !chatItem) return { status: "skipped", detail: "未找到聊天文件菜单入口" };
           optBtn.click();
-          await waitForElementVisible(hostWin, hostDoc, "#option_select_chat", () => liveBenchAbort, 1200);
+          await waitForElementVisible(hostWin, hostDoc, "#option_select_chat", isStageStopped, 1200);
           chatItem.click();
-          const pop = await waitForElementVisible(hostWin, hostDoc, "#select_chat_popup", () => liveBenchAbort, 2600);
+          const pop = await waitForElementVisible(hostWin, hostDoc, "#select_chat_popup", isStageStopped, 2000);
           const listDiv = hostDoc.getElementById("select_chat_div") || pop;
-          await waitForMutationQuiet(hostWin, listDiv, 300, () => liveBenchAbort, 4000);
+          const q0 = performance.now();
+          await waitForMutationQuiet(hostWin, listDiv, 300, isStageStopped, 2500);
+          const popTimedOut = !isStageStopped() && (performance.now() - q0 >= 2450);
           const cnt = listDiv?.querySelectorAll ? listDiv.querySelectorAll(".select_chat_block").length : 0;
           await sctx.pauseVisual(900, `聊天文件列表已展开（${cnt > 0 ? cnt + " 份记录" : "已就绪"}）· 展示中…`);
           const cross = hostDoc.getElementById("select_chat_cross");
           if (cross) cross.click();
           else hostDoc.dispatchEvent(new hostWin.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
           await waitFrames(hostWin, 2);
-          return { status: "ok", detail: `聊天文件弹窗已真实展开并静默稳定（读取到 ${cnt} 份记录）` };
+          return {
+            status: "ok",
+            bailedOut: popTimedOut,
+            detail: popTimedOut
+              ? `聊天文件弹窗超 2.5s 仍在变动，已止损放行（当前读到 ${cnt} 份记录）`
+              : `聊天文件弹窗已真实展开并静默稳定（读取到 ${cnt} 份记录）`,
+          };
         });
 
         // 第 6 关：真实聊天区平滑滑屏（肉眼清晰可见 + 旧机防卡顿软着陆）
@@ -3890,7 +4123,7 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
           let prevStepAt = performance.now();
           let movedSteps = 0;
           sctx.setHud("正在平滑向上浏览聊天记录…");
-          for (let i = 0; i < stepsEach && !liveBenchAbort && !stoppedEarly; i++) {
+          for (let i = 0; i < stepsEach && !isStageStopped() && !stoppedEarly; i++) {
             chatEl.scrollTop = Math.max(0, maxTop * (1 - i / Math.max(1, stepsEach - 1)));
             await waitFrames(hostWin, 1);
             const now = performance.now();
@@ -3901,9 +4134,9 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
             else slowScrollStreak = 0;
             if (slowScrollStreak >= 4) stoppedEarly = true;
           }
-          if (!stoppedEarly && !liveBenchAbort) {
+          if (!stoppedEarly && !isStageStopped()) {
             sctx.setHud("正在平滑向下滚回底部…");
-            for (let i = 0; i < stepsEach && !liveBenchAbort && !stoppedEarly; i++) {
+            for (let i = 0; i < stepsEach && !isStageStopped() && !stoppedEarly; i++) {
               chatEl.scrollTop = Math.min(maxTop, maxTop * (i / Math.max(1, stepsEach - 1)));
               await waitFrames(hostWin, 1);
               const now = performance.now();
@@ -3918,13 +4151,14 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
           chatEl.scrollTop = origTop;
           return {
             status: "ok",
+            bailedOut: stoppedEarly,
             detail: `平滑滑屏 ${movedSteps} 帧（可滚高 ${Math.round(maxTop)}px）${stoppedEarly ? " · 旧机帧慢已提前软着陆" : ""}`,
           };
         });
 
         // 第 7 关：扩展 / 世界书长列表开合与滚动
         await measureStage("7", "扩展与世界书长列表滚动", async (sctx) => {
-          await waitForDrawerReady(hostWin, hostDoc, "#extensions-settings-button .drawer-icon", "#rm_extensions_block", () => liveBenchAbort, 2500);
+          await waitForDrawerReady(hostWin, hostDoc, "#extensions-settings-button .drawer-icon", "#rm_extensions_block", isStageStopped, 2000);
           const extBlk = hostDoc.getElementById("rm_extensions_block");
           if (extBlk && extBlk.scrollHeight > extBlk.clientHeight) {
             extBlk.scrollTop = Math.min(extBlk.scrollHeight, 500);
@@ -3933,7 +4167,7 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
           }
           await sctx.pauseVisual(480, "扩展列表已展开 · 展示中…");
           clickDrawerIfClosed(hostDoc, "#extensions-settings-button .drawer-icon", false);
-          await waitForDrawerReady(hostWin, hostDoc, "#WI-SP-button .drawer-icon", "#WorldInfo", () => liveBenchAbort, 2500);
+          await waitForDrawerReady(hostWin, hostDoc, "#WI-SP-button .drawer-icon", "#WorldInfo", isStageStopped, 2000);
           await sctx.pauseVisual(480, "世界书列表已展开 · 展示中…");
           clickDrawerIfClosed(hostDoc, "#WI-SP-button .drawer-icon", false);
           return { status: "ok", detail: "已完成扩展列表滚动与世界书抽屉开合" };
