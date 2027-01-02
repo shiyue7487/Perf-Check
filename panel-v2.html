@@ -183,7 +183,7 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
 <main class="app">
 <section class="hero">
  <h1>酒馆最近<br>运行得怎么样？</h1>
- <p>点一下就能看清卡顿来自哪个插件、网页太重、手机内存/发热，还是本地酒馆后台。查不到的项会老实说明，绝不填假数据。</p>
+ <p>点一下，看卡顿是插件造成的、页面太重、手机发热，还是本地后台跟不上。测不到的项目会标出来，不会凑数。</p>
 </section>
 <div class="status" id="topStatusBar">
  <i class="dot" id="topStatusDot"></i>
@@ -209,7 +209,7 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
   <div class="section-title">平时用着，帮我盯着卡不卡</div>
   <span class="section-badge">平时自动轻监听</span>
  </div>
- <p class="section-desc">日常只用很轻的监听记录卡顿、报错和内存；重度扫描和测缓存不会在后台偷偷跑，省电也省心。</p>
+ <p class="section-desc">平时只在后台轻量记录卡顿、报错和内存，不怎么耗电。重的扫描和缓存测试都要你点了才跑。</p>
 
  <!-- 实时“最可疑线索”迷你结论卡 -->
  <div id="dailyVerdictHost"></div>
@@ -217,7 +217,7 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
  <article class="mode-card">
   <div class="mode-top"><div class="mode-icon">◷</div><div class="mode-copy">
    <h3>平时轻量监听</h3>
-   <p>想暂停或恢复随时点下面；如果连着星馆 App，也能一键刷新手机和后台实时状态。</p>
+   <p>下面可以随时暂停或恢复。连了星馆 App 的话，还能刷新手机和后台的状态。</p>
    <span class="tag" id="dailyModeTag">正在读取监听状态…</span>
   </div></div>
   <div class="mini-grid">
@@ -254,7 +254,7 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
  </article>
 
  <div class="section-title">三端来源，一眼分清</div>
- <p class="section-desc">点开卡片看大白话说明，想查原始指标可以点里面的「展开技术详情」。</p>
+ <p class="section-desc">点开卡片有大白话说明，想看原始数据就点「展开技术详情」。</p>
  <div class="source-grid">
   <article class="source-card" data-source-card>
    <div class="source-head">
@@ -315,7 +315,7 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
   <div class="section-title">怀疑哪里卡，就单测哪一项</div>
   <span class="section-badge">按需单测 · 测完即停</span>
  </div>
- <p class="section-desc">每一项都能直接在当前页面完成和看结果，不用切到别的面板。</p>
+ <p class="section-desc">这些都能在当前页面做完看结果，不用切到别的面板。</p>
  <div class="test-list">
   <div class="test-row">
    <span class="ico">🚀</span>
@@ -379,7 +379,7 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
    <span class="ico">📱</span>
    <div class="copy">
     <b>手机缓存与掉帧检查</b>
-    <small>一键测手机里占了多少缓存；点一次开始测掉帧，再点一次停止看结果</small>
+    <small>看看缓存占了多少；掉帧测试点一次开始，再点一次出结果</small>
     <div class="inline-actions">
      <button class="mini-btn" id="btnDiskCache">测一下缓存大小</button>
      <button class="mini-btn primary" id="btnFrameToggle">开始测掉帧</button>
@@ -425,15 +425,15 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
 <!-- 03 全面扫描 -->
 <section class="panel" id="all">
  <div class="section-header">
-  <div class="section-title">一键全面扫描</div>
+  <div class="section-title">全面扫描</div>
   <span class="section-badge">体检 + 真界面跑分 · 合一</span>
  </div>
- <p class="section-desc">只需点一次：先做 1～7 步全端体检，再自动收起面板、顶部挂出实时悬浮条，亲眼看着酒馆慢节奏实操抽屉、切背景、换主题、挑<b>聊天记录最重的真卡</b>打开计时、滑屏、逐字打字/流式吐字与 50～500 楼；每一步都等真正渲染完再停顿展示，跑完自动切回原主题、原背景和原角色。</p>
+ <p class="section-desc">点一次就全跑完：先做 1～7 步体检，再在真实界面里试抽屉、换背景、换主题、打开最重的聊天计时、滑屏、打字和长列表。跑的时候面板会收起来，顶部显示进度，结束自动把主题、背景和角色还原。</p>
 
  <article class="mode-card">
   <div class="mode-top"><div class="mode-icon">⌕</div><div class="mode-copy">
-   <h3>一键全面扫描（7 步全端体检 + 真界面跑分）</h3>
-   <p>绝不点发送、绝不调 API、绝不删除或修改任何聊天记录；旧机发粘自动软着陆收手，卡住时可随时点「跳过本关」，不影响酒馆后台继续加载、也不影响后面关卡检测与自动还原。</p>
+   <h3>全面扫描（7 步体检 + 真实界面测试）</h3>
+   <p>全程不点发送、不调 API、不改动聊天记录。手机吃力时会自动降档；卡住了点「跳过本关」就行，后面的检测和还原照常。</p>
    <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:4px">
     <span class="tag" id="allScanTag">尚未运行</span>
     <span class="tag" id="liveBenchTag" style="font-size:10.5px;opacity:.85">跑分待命</span>
@@ -447,7 +447,7 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
    <div class="test-row"><span class="ico">5</span><div class="copy"><b>全部扩展逐个清单、顺序与依赖体检</b><small id="allStep5Desc">等待开始</small></div><span class="state" id="allStep5State">待执行</span></div>
    <div class="test-row"><span class="ico">6</span><div class="copy"><b>脚本与正则逐条静态风险扫描</b><small id="allStep6Desc">等待开始</small></div><span class="state" id="allStep6State">待执行</span></div>
    <div class="test-row"><span class="ico">7</span><div class="copy"><b>60 秒跨端对齐与细分归因排行</b><small id="allStep7Desc">等待开始</small></div><span class="state" id="allStep7State">待执行</span></div>
-   <div class="test-row"><span class="ico">8</span><div class="copy"><b>真界面全自动跑分（抽屉 · 换背景 · 换主题 · 最重真卡打开计时 · 聊天文件 · 滑屏 · 慢速打字/流式 · 50~500 楼 · Node 后台）</b><small id="allStep8Desc">默认开启 · 真实等渲染完成并停顿展示（展示停顿不计入耗时）；绝不点空卡、不碰真实聊天、不发 API</small></div><span class="state" id="allStep8State">待执行</span></div>
+   <div class="test-row"><span class="ico">8</span><div class="copy"><b>真界面全自动跑分（抽屉 · 换背景 · 换主题 · 最重真卡打开计时 · 聊天文件 · 滑屏 · 慢速打字/流式 · 50~500 楼 · Node 后台）</b><small id="allStep8Desc">默认开启 · 等页面真渲染完再往下走（停顿不计时）；不点空卡、不动真实聊天、不发 API</small></div><span class="state" id="allStep8State">待执行</span></div>
   </div>
   <div style="margin-top:10px;padding:10px 11px;border-radius:10px;background:rgba(120,130,150,0.08);font-size:12px;line-height:1.45;display:grid;gap:7px">
    <label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer">
@@ -472,7 +472,7 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
   <div id="allScanVerdictHost"></div>
   <div id="liveBenchScorecardHost" style="margin-top:10px"></div>
   <div class="action-row" style="margin-top:10px">
-   <button class="action" id="btnStartAllScan">一键开始全面扫描</button>
+   <button class="action" id="btnStartAllScan">开始全面扫描</button>
    <button class="action secondary" id="btnCancelAllScan" disabled>取消扫描</button>
   </div>
   <div class="action-row" style="margin-top:8px">
@@ -487,17 +487,17 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
 <!-- 04 生成报告 -->
 <section class="panel" id="reports">
  <div class="section-title">报告与数据导出</div>
- <p class="section-desc">每次给 AI 发数据都由你手动二选一；如果脱敏保护出错，会直接中止导出，绝不偷偷放出原始信息。</p>
+ <p class="section-desc">发给 AI 前由你手动选版本。脱敏出错就停止导出，不会把原始内容发出去。</p>
 
  <article class="mode-card" style="margin-top:4px">
   <h3 style="margin-bottom:4px">导出星馆全端诊断数据</h3>
-  <p>默认推荐「脱敏分享版」（会自动隐去密钥、网址参数、本机路径与脚本名），可直接放心发给 AI 分析。</p>
+  <p>推荐用「脱敏分享版」，密钥、网址参数、本机路径和脚本名都会隐去，可以直接发给 AI 看。</p>
   <div class="action-row">
-   <button class="action" id="btnExportShare">脱敏分享版（推荐 · 一键发 AI）</button>
+   <button class="action" id="btnExportShare">脱敏分享版（推荐，发给 AI）</button>
   </div>
   <details style="margin-top:8px;font-size:12px">
    <summary style="cursor:pointer;opacity:.82">高级选项：导出完整本地版（仅存手机自查）</summary>
-   <p style="margin:6px 0 8px;opacity:.75">完整本地版保留更多排错明细，请仅存手机本地自查，勿直接公开转发。</p>
+   <p style="margin:6px 0 8px;opacity:.75">完整本地版细节更多，自己看就好，别公开转发。</p>
    <button class="action secondary" id="btnExportFull">完整本地版（存手机）</button>
   </details>
   <div class="detail-box" id="exportResultBox" hidden></div>
@@ -1755,7 +1755,7 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
   el("btnSafeBackupSnap").addEventListener("click", async () => {
     const ad = getAdapter();
     if (!ad?.requestSafeBackupSnapshot) { showSafetyResult("还没连上星馆 App。", "未连接"); return; }
-    showSafetyResult("正在后台只复制备份并执行 6 维校验与独立恢复演练（绝不改删原聊天）…", "演练中", "warn");
+    showSafetyResult("正在后台复制备份并做 6 维校验与恢复演练（不动原聊天）…", "演练中", "warn");
     try {
       const r = await ad.requestSafeBackupSnapshot([], 18000);
       const v = r?.verification || {};
@@ -4618,7 +4618,7 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
     if (!on) {
       setAllStep(8, "未开启", "已关闭，本次仅执行 1～7 步只读体检（不操作界面）");
     } else {
-      setAllStep(8, "待执行", "已开启 · 真实等渲染完成并停顿展示（展示停顿不计入耗时）；绝不点空卡、不碰真实聊天、不发 API");
+      setAllStep(8, "待执行", "已开启 · 等页面真渲染完再往下走（停顿不计时）；不点空卡、不动真实聊天、不发 API");
     }
   }
   if (chkBench) {
