@@ -3559,7 +3559,7 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
       },
       showSlowSkipHint(elapsedSec) {
         const secTxt = Math.max(1, Number(elapsedSec) || 5);
-        skipHint.innerHTML = `当前检测已耗时约 ${secTxt} 秒，可点「跳过本关」（不影响酒馆正常使用，和<strong style="color:#ffffff;background:rgba(255,216,155,0.26);padding:0 3px;border-radius:4px;font-weight:700">当前</strong>+后续关卡检测）`;
+        skipHint.innerHTML = `本关检测已完成，页面还在加载（已等 ${secTxt} 秒）<br>点「跳过本关」→ 直接进入下一关，不影响酒馆使用`;
         skipHint.style.display = "block";
         skipBtn.style.background = "#d98a2b";
       },
