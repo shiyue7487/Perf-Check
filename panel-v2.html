@@ -3539,8 +3539,9 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
     barWrap.appendChild(barFill);
 
     const skipHint = hostDoc.createElement("div");
-    skipHint.style.cssText = "font-size:10.5px;opacity:0.74;margin-top:5px;line-height:1.35;";
-    skipHint.textContent = "提示：点「跳过本关」不影响酒馆正常使用，也不影响后续关卡检测与自动还原";
+    skipHint.id = "__pc_live_bench_skip_hint__";
+    skipHint.style.cssText = "display:none;font-size:10.5px;color:#ffd89b;margin-top:5px;line-height:1.35;";
+    skipHint.textContent = "";
 
     row.appendChild(txtWrap);
     row.appendChild(btnWrap);
@@ -3555,6 +3556,17 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
         titleEl.textContent = `[${stepIdx}/${total}] ${text}`;
         if (fpsText) metaEl.textContent = fpsText;
         barFill.style.width = `${pct}%`;
+      },
+      showSlowSkipHint(elapsedSec) {
+        const secTxt = Math.max(1, Number(elapsedSec) || 5);
+        skipHint.textContent = `当前检测已耗时约 ${secTxt} 秒，可点「跳过本关」（不影响酒馆正常使用和后续关卡检测）`;
+        skipHint.style.display = "block";
+        skipBtn.style.background = "#d98a2b";
+      },
+      hideSlowSkipHint() {
+        skipHint.style.display = "none";
+        skipHint.textContent = "";
+        skipBtn.style.background = "rgba(255,255,255,0.16)";
       },
       destroy() {
         try { hud.remove(); } catch (_) {}
@@ -3783,10 +3795,12 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
 
     const runStartMs = performance.now();
     let totalExcludedDwellMs = 0;
+    const slowHintThresholdMs = Math.max(100, Number(opts.slowHintThresholdMs ?? 5000));
 
     async function measureStage(id, title, fn) {
       doneCount++;
       stageSkipFlag = false;
+      hud.hideSlowSkipHint();
       hud.update(doneCount, totalStages, title, "准备中 · 零 API / 跑完自动还原");
       if (liveBenchAbort) {
         stages.push({ id, title, status: "aborted", durationMs: 0, dwellMs: 0, fps: null, jank33: 0, maxFrameMs: 0, detail: "用户已停止", slowCue: "", rating: rateStage(0, 0, "aborted") });
@@ -3801,6 +3815,9 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
       let prevF = performance.now();
       let slowCue = "";
       let perfObs = null;
+      let slowHintTimer = null;
+      let slowHintShown = false;
+      let activeWaitStart = performance.now();
       try {
         if (typeof hostWin.PerformanceObserver === "function") {
           perfObs = new hostWin.PerformanceObserver((list) => {
@@ -3831,11 +3848,25 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
       };
       if (typeof hostWin.requestAnimationFrame === "function") hostWin.requestAnimationFrame(tick);
 
+      slowHintTimer = setInterval(() => {
+        if (!rafActive || paused || isStageStopped()) return;
+        const activeMs = Math.max(0, (performance.now() - activeWaitStart) - excludedDwellMs);
+        if (activeMs >= slowHintThresholdMs) {
+          slowHintShown = true;
+          hud.showSlowSkipHint(Math.max(1, Math.round(activeMs / 1000)));
+        }
+      }, 200);
+
       const stageCtx = {
         isStopped: isStageStopped,
         setHud: (hintText) => hud.update(doneCount, totalStages, title, hintText),
         pauseVisual: async (ms, hintText) => {
           const waitDur = Math.max(0, Math.round((Number(ms) || 0) * dwellScale));
+          // 加载完成进入展示停顿 -> 立刻自动关闭「可跳过本关」提示
+          if (slowHintShown) {
+            slowHintShown = false;
+            hud.hideSlowSkipHint();
+          }
           if (hintText) hud.update(doneCount, totalStages, title, hintText);
           if (waitDur <= 0 || isStageStopped()) return;
           paused = true;
@@ -3858,6 +3889,8 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
         outcome = { status: "error", detail: `异常：${String(err?.message || err).slice(0, 80)}` };
       } finally {
         rafActive = false;
+        if (slowHintTimer) { clearInterval(slowHintTimer); slowHintTimer = null; }
+        hud.hideSlowSkipHint();
         if (perfObs) try { perfObs.disconnect(); } catch (_) {}
       }
       const wallMs = Math.max(0, performance.now() - t0);
