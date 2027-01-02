@@ -2035,7 +2035,17 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
   const REPLICA_NAME_PREFIX = "[跑分副本·可删] ";
   const REPLICA_HEAVY_CHAT_NAME = "pc_replica_heavy_chat";
   const REPLICA_PAD_CHAT_NAME = "pc_replica_switch_pad";
-  const REPLICA_HTML_CHAT_NAME = "pc_heavy_html_bench";
+  const REPLICA_HTML_CHAT_15 = "pc_heavy_html_bench_15";
+  const REPLICA_HTML_CHAT_35 = "pc_heavy_html_bench_35";
+
+  function makeFreshIntegrityId() {
+    try {
+      if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+        return crypto.randomUUID();
+      }
+    } catch (_) {}
+    return `pc-int-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  }
 
   function buildHeavyStatusBarHtml(floorIdx = 1, charName = "BenchChar") {
     const f = Math.max(1, Number(floorIdx) || 1);
@@ -2101,7 +2111,7 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
       user_name: "BenchUser",
       character_name: String(charName || "BenchChar"),
       create_date: nowStr,
-      chat_metadata: { pc_bench: true, kind: "heavy_html", floorCount: count },
+      chat_metadata: { pc_bench: true, kind: "heavy_html", floorCount: count, integrity: makeFreshIntegrityId() },
     };
     const arr = [header];
     for (let i = 1; i <= count; i++) {
@@ -3908,10 +3918,13 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
     const restoreNote = report.restoredOk
       ? "原主题、原背景、原角色卡已自动还原。"
       : `还原提示：${escapeHtmlBasic(report.restoreNote || "部分项需手动确认")}`;
+    const suppressedNote = report.deleteShield?.suppressedAutoSaves > 0
+      ? `；已静默拦停 ${report.deleteShield.suppressedAutoSaves} 次后台自动保存（防完整性冲突）`
+      : "";
     const shieldNote = report.deleteShield
       ? (report.deleteShield.blockedCount > 0
-        ? `<div style="font-size:11px;color:#e05263;margin-top:2px">防删截断盾：已拦截 ${report.deleteShield.blockedCount} 次高危删除/误写请求（${escapeHtmlBasic(report.deleteShield.events?.[0]?.url || "")}）</div>`
-        : `<div style="font-size:11px;color:#4eb87d;margin-top:2px">防删截断盾：全程值守，0 次删除或误写原卡（已完整卸载还原）。</div>`)
+        ? `<div style="font-size:11px;color:#e05263;margin-top:2px">防删截断盾：已拦截 ${report.deleteShield.blockedCount} 次高危删除/误写请求（${escapeHtmlBasic(report.deleteShield.events?.[0]?.url || "")}）${suppressedNote}</div>`
+        : `<div style="font-size:11px;color:#4eb87d;margin-top:2px">防删截断盾：全程值守，0 次删除或误写原卡（已完整卸载还原）${suppressedNote}。</div>`)
       : "";
     const replicaNote = report.replicaInfo?.replicaName
       ? `<div style="font-size:11px;color:#4e8df5;margin-top:2px">测试副本卡：「${escapeHtmlBasic(report.replicaInfo.replicaName)}」（${report.replicaInfo.reused ? "复用已有副本" : "已从最重原卡复制"} · 测完<b>未删除</b>，请你验收后自行手动删；下次跑分可复用）。</div>`
@@ -3947,7 +3960,7 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
       `时间：${report.at} | 纯执行总耗时：${report.totalMs}ms | 总评：${report.overallRating}${report.aborted ? "（用户中途停止）" : ""}`,
       `自动还原：${report.restoredOk ? "全部还原成功" : "部分提醒 - " + report.restoreNote}`,
       report.deleteShield
-        ? `防删截断盾：${report.deleteShield.blockedCount > 0 ? `已拦截 ${report.deleteShield.blockedCount} 次高危请求（${report.deleteShield.events.map((e) => `${e.url}[${e.reason}]`).join("；")}）` : "全程值守 0 拦截（跑完已 100% 卸载还原）"}`
+        ? `防删截断盾：${report.deleteShield.blockedCount > 0 ? `已拦截 ${report.deleteShield.blockedCount} 次高危请求（${report.deleteShield.events.map((e) => `${e.url}[${e.reason}]`).join("；")}）` : "全程值守 0 拦截（跑完已 100% 卸载还原）"}${report.deleteShield.suppressedAutoSaves > 0 ? `；另静默拦停 ${report.deleteShield.suppressedAutoSaves} 次后台自动保存（防触发 ST 完整性校验冲突）` : ""}`
         : "",
       report.replicaInfo?.replicaName
         ? `测试副本卡：「${report.replicaInfo.replicaName}」（${report.replicaInfo.reused ? "复用旧副本" : "已复制最重原卡"} · 测完未删除，请验收后手动删；原卡全程零写入）`
@@ -3966,6 +3979,7 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
 
   function installBenchmarkDeleteShield(hostWin, allowedTargets, onTrip) {
     const events = [];
+    let suppressedAutoSaves = 0;
     const origFetch = typeof hostWin?.fetch === "function" ? hostWin.fetch : null;
     const xhrProto = hostWin?.XMLHttpRequest?.prototype || null;
     const origXhrOpen = typeof xhrProto?.open === "function" ? xhrProto.open : null;
@@ -3976,6 +3990,28 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
       if (typeof input === "string") return input;
       if (input && typeof input.url === "string") return input.url;
       return String(input || "");
+    };
+    const isBinaryBody = (body) => {
+      if (!body || typeof body !== "object") return false;
+      const hw = hostWin || {};
+      if (typeof hw.Uint8Array === "function" && body instanceof hw.Uint8Array) return true;
+      if (typeof hw.ArrayBuffer === "function" && body instanceof hw.ArrayBuffer) return true;
+      if (typeof hw.Blob === "function" && body instanceof hw.Blob) return true;
+      if (typeof hw.ReadableStream === "function" && body instanceof hw.ReadableStream) return true;
+      if (typeof Uint8Array === "function" && body instanceof Uint8Array) return true;
+      if (typeof ArrayBuffer === "function" && body instanceof ArrayBuffer) return true;
+      if (typeof Blob === "function" && body instanceof Blob) return true;
+      if (typeof ReadableStream === "function" && body instanceof ReadableStream) return true;
+      if (typeof hw.ArrayBuffer?.isView === "function" && hw.ArrayBuffer.isView(body)) return true;
+      if (typeof ArrayBuffer !== "undefined" && typeof ArrayBuffer.isView === "function" && ArrayBuffer.isView(body)) return true;
+      const tag = Object.prototype.toString.call(body);
+      return /^\[(object (?:Uint8Array|Int8Array|Uint8ClampedArray|ArrayBuffer|SharedArrayBuffer|DataView|Blob|ReadableStream))\]$/.test(tag);
+    };
+    const isCurrentlyOnReplica = () => {
+      try {
+        const c = hostWin.SillyTavern?.getContext?.() || null;
+        return allowedTargets?.replicaChid != null && c && String(c.characterId) === String(allowedTargets.replicaChid);
+      } catch (_) { return false; }
     };
     const extractCulprit = () => {
       try {
@@ -3991,7 +4027,7 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
           const av = body.get("avatar_url") || body.get("avatar") || "";
           return { avatar: String(av || ""), isBulk: false };
         }
-        const obj = typeof body === "string" ? JSON.parse(body) : (typeof body === "object" ? body : null);
+        const obj = typeof body === "string" ? JSON.parse(body) : (typeof body === "object" && !isBinaryBody(body) ? body : null);
         if (!obj) return { avatar: "", isBulk: false };
         if (Array.isArray(obj.avatars)) return { avatar: "", isBulk: true };
         return { avatar: String(obj.avatar_url || obj.avatar || ""), isBulk: false };
@@ -4003,17 +4039,62 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
       const m = String(method || "GET").toUpperCase();
       const u = String(url || "");
       if (/\/api\/[^?#]*\/delete(?:$|[/?#])/i.test(u)) {
-        return { blocked: true, reason: "跑分期严禁任何删除请求", method: m, url: u };
+        return { blocked: true, suppress: false, reason: "跑分期严禁任何删除请求", method: m, url: u };
       }
-      if (/\/api\/(?:chats\/(?:save|rename|import)|characters\/(?:edit|edit-attribute|edit-avatar|rename|merge-attributes))(?:$|[/?#])/i.test(u)) {
+      if (/\/api\/chats\/save(?:$|[/?#])/i.test(u)) {
+        const allowedAv = String(allowedTargets?.replicaAvatar || "").trim();
+        const isInternal = Number(allowedTargets?.internalBenchWriteDepth || 0) > 0;
+        const binary = isBinaryBody(body);
+        const info = binary ? { avatar: "", isBulk: false } : extractAvatarTarget(body);
+        if (isInternal) {
+          if (!allowedAv || info.avatar !== allowedAv) {
+            return {
+              blocked: true,
+              suppress: false,
+              reason: `非副本卡写入已拦截（目标=${info.avatar || "未知"}，仅允许=${allowedAv || "无"}）`,
+              method: m,
+              url: u,
+            };
+          }
+          return { blocked: false };
+        }
+        // 外部后台防抖保存（saveChatDebounced 或扩展切聊后自动保存）
+        if (info.avatar && info.avatar !== allowedAv) {
+          return {
+            blocked: true,
+            suppress: false,
+            reason: `非副本卡写入已拦截（目标=${info.avatar}，仅允许=${allowedAv || "无"}）`,
+            method: m,
+            url: u,
+          };
+        }
+        if ((info.avatar && allowedAv && info.avatar === allowedAv) || (binary && isCurrentlyOnReplica())) {
+          return {
+            blocked: true,
+            suppress: true,
+            reason: "跑分期静默拦停后台自动保存（防完整性校验冲突）",
+            method: m,
+            url: u,
+          };
+        }
+        return {
+          blocked: true,
+          suppress: false,
+          reason: `非副本卡写入已拦截（目标=${info.avatar || (binary ? "压缩载荷/非副本态" : "未知")}，仅允许=${allowedAv || "无"}）`,
+          method: m,
+          url: u,
+        };
+      }
+      if (/\/api\/(?:chats\/(?:rename|import)|characters\/(?:edit|edit-attribute|edit-avatar|rename|merge-attributes))(?:$|[/?#])/i.test(u)) {
         const info = extractAvatarTarget(body);
         if (info.isBulk) {
-          return { blocked: true, reason: "跑分期严禁批量改写角色卡", method: m, url: u };
+          return { blocked: true, suppress: false, reason: "跑分期严禁批量改写角色卡", method: m, url: u };
         }
         const allowedAv = String(allowedTargets?.replicaAvatar || "").trim();
         if (!allowedAv || info.avatar !== allowedAv) {
           return {
             blocked: true,
+            suppress: false,
             reason: `非副本卡写入已拦截（目标=${info.avatar || "未知"}，仅允许=${allowedAv || "无"}）`,
             method: m,
             url: u,
@@ -4021,6 +4102,19 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
         }
       }
       return { blocked: false };
+    };
+    const makeSuppressedResponse = () => {
+      const payload = JSON.stringify({ ok: true, suppressedByPerfCheckBench: true });
+      if (typeof hostWin?.Response === "function") {
+        return new hostWin.Response(payload, { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      return {
+        ok: true,
+        status: 200,
+        statusText: "Suppressed by Perf-Check Bench",
+        json: async () => ({ ok: true, suppressedByPerfCheckBench: true }),
+        text: async () => payload,
+      };
     };
     const makeBlockedResponse = (ev) => {
       const payload = JSON.stringify({ error: true, blockedByPerfCheckShield: true, reason: ev.reason, url: ev.url });
@@ -4051,6 +4145,10 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
         const body = init?.body;
         const chk = checkRequest(method, url, body);
         if (chk.blocked) {
+          if (chk.suppress) {
+            suppressedAutoSaves++;
+            return Promise.resolve(makeSuppressedResponse());
+          }
           const ev = recordTrip(chk);
           return Promise.resolve(makeBlockedResponse(ev));
         }
@@ -4067,6 +4165,12 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
         const meta = this.__pcShieldMeta || { method: "GET", url: "" };
         const chk = checkRequest(meta.method, meta.url, body);
         if (chk.blocked) {
+          if (chk.suppress) {
+            suppressedAutoSaves++;
+            try { if (typeof this.onload === "function") this.onload(new (hostWin.Event || Error)("load")); } catch (_) {}
+            try { if (typeof this.onloadend === "function") this.onloadend(new (hostWin.Event || Error)("loadend")); } catch (_) {}
+            return;
+          }
           recordTrip(chk);
           try { if (typeof this.onerror === "function") this.onerror(new (hostWin.Event || Error)("blocked")); } catch (_) {}
           try { if (typeof this.onloadend === "function") this.onloadend(new (hostWin.Event || Error)("blocked")); } catch (_) {}
@@ -4091,6 +4195,7 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
           installed: true,
           uninstalled,
           blockedCount: events.length,
+          suppressedAutoSaves,
           events: events.slice(),
         };
       },
@@ -4158,20 +4263,35 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
         if (tm) clearTimeout(tm);
       }
     };
+    const withInternalWrite = async (fn) => {
+      allowedTargets.internalBenchWriteDepth = (allowedTargets.internalBenchWriteDepth || 0) + 1;
+      try { return await fn(); }
+      finally { allowedTargets.internalBenchWriteDepth = Math.max(0, (allowedTargets.internalBenchWriteDepth || 1) - 1); }
+    };
+    const cloneChatWithFreshIntegrity = (gotData, replicaName) => gotData.map((row, idx) => {
+      if (idx === 0 && row && typeof row === "object") {
+        const baseMeta = row.chat_metadata && typeof row.chat_metadata === "object" ? row.chat_metadata : {};
+        return Object.assign({}, row, {
+          character_name: replicaName,
+          chat_metadata: Object.assign({}, baseMeta, { integrity: makeFreshIntegrityId(), pc_bench_replica: true }),
+        });
+      }
+      return row;
+    });
     const ensureReplicaDirAndPad = async (replicaAvatar, replicaName) => {
       // 确保副本卡聊天目录存在
       await postJson("/api/chats/get", { avatar_url: replicaAvatar }, 2500);
       const padPayload = [
-        { user_name: "BenchUser", character_name: replicaName, create_date: new Date().toISOString(), chat_metadata: { pc_bench: true, kind: "switch_pad" } },
+        { user_name: "BenchUser", character_name: replicaName, create_date: new Date().toISOString(), chat_metadata: { pc_bench: true, kind: "switch_pad", integrity: makeFreshIntegrityId() } },
         { name: replicaName, is_user: false, is_system: false, send_date: new Date().toISOString(), mes: "【跑分切换垫片】仅用于反复开关测速与内存回落对比。" },
       ];
-      await postJson("/api/chats/save", {
+      await withInternalWrite(() => postJson("/api/chats/save", {
         ch_name: replicaName,
         avatar_url: replicaAvatar,
         file_name: REPLICA_PAD_CHAT_NAME,
         chat: padPayload,
         force: true,
-      }, 3500);
+      }, 3500));
     };
     const findChidByAvatar = (av) => {
       const c = getCtx();
@@ -4189,6 +4309,7 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
       const replicaName = String(existing.name);
       allowedTargets.replicaAvatar = replicaAvatar;
       allowedTargets.replicaName = replicaName;
+      allowedTargets.replicaChid = String(existingIdx);
       const chatsResp = await postJson("/api/characters/chats", { avatar_url: replicaAvatar }, 2500);
       const chatData = chatsResp && chatsResp.ok ? await safeJson(chatsResp) : null;
       const chatList = Array.isArray(chatData) ? chatData : (chatData && typeof chatData === "object" && !chatData.error ? Object.values(chatData) : []);
@@ -4207,9 +4328,9 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
           const gotResp = await postJson("/api/chats/get", { ch_name: src.name, file_name: srcChatName, avatar_url: src.avatar }, 4500);
           const gotData = gotResp && gotResp.ok ? await safeJson(gotResp) : null;
           if (Array.isArray(gotData) && gotData.length > 0) {
-            const cloned = gotData.map((row, idx) => idx === 0 && row && typeof row === "object" ? Object.assign({}, row, { character_name: replicaName }) : row);
+            const cloned = cloneChatWithFreshIntegrity(gotData, replicaName);
             await postJson("/api/chats/get", { avatar_url: replicaAvatar }, 2500);
-            await postJson("/api/chats/save", { ch_name: replicaName, avatar_url: replicaAvatar, file_name: REPLICA_HEAVY_CHAT_NAME, chat: cloned, force: true }, 6000);
+            await withInternalWrite(() => postJson("/api/chats/save", { ch_name: replicaName, avatar_url: replicaAvatar, file_name: REPLICA_HEAVY_CHAT_NAME, chat: cloned, force: true }, 6000));
           }
         }
       }
@@ -4264,14 +4385,14 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
     allowedTargets.replicaName = replicaName;
 
     // 改副本卡显示名（仅副本卡，原卡零触碰）
-    await postJson("/api/characters/edit-attribute", {
+    await withInternalWrite(() => postJson("/api/characters/edit-attribute", {
       avatar_url: newAvatar,
       ch_name: src.name,
       field: "name",
       value: replicaName,
-    }, 3500);
+    }, 3500));
 
-    // 只读拉取原卡最重历史聊天并另存到副本卡名下
+    // 只读拉取原卡最重历史聊天并另存到副本卡名下（强制全新 integrity UUID，绝不沿用原聊天编号）
     const srcChatName = src.bestChatName || src.origCharChat || "";
     let copiedMsgCount = 0;
     await postJson("/api/chats/get", { avatar_url: newAvatar }, 2500);
@@ -4280,14 +4401,14 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
       const gotData = gotResp && gotResp.ok ? await safeJson(gotResp) : null;
       if (Array.isArray(gotData) && gotData.length > 0) {
         copiedMsgCount = Math.max(0, gotData.length - 1);
-        const cloned = gotData.map((row, idx) => idx === 0 && row && typeof row === "object" ? Object.assign({}, row, { character_name: replicaName }) : row);
-        await postJson("/api/chats/save", {
+        const cloned = cloneChatWithFreshIntegrity(gotData, replicaName);
+        await withInternalWrite(() => postJson("/api/chats/save", {
           ch_name: replicaName,
           avatar_url: newAvatar,
           file_name: REPLICA_HEAVY_CHAT_NAME,
           chat: cloned,
           force: true,
-        }, 7000);
+        }, 7000));
       }
     }
     await ensureReplicaDirAndPad(newAvatar, replicaName);
@@ -4299,6 +4420,7 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
     if (replicaChid == null) {
       return { ok: false, fallbackReadOnly: true, reason: `已创建副本卡「${replicaName}」，但未能从角色列表刷新到索引，已退回只读打开` };
     }
+    allowedTargets.replicaChid = replicaChid;
     return {
       ok: true,
       reused: false,
@@ -4593,7 +4715,19 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
     let sandboxResult = null;
     let sandboxSummary = "";
     let replicaInfo = null;
-    const allowedTargets = { replicaAvatar: "", replicaName: "" };
+    const allowedTargets = { replicaAvatar: "", replicaName: "", replicaChid: null, internalBenchWriteDepth: 0 };
+    const openChatAndSettle = async (targetChid, chatFileName, isAborted, timeoutMs = 4200, imgWaitMs = 1500) => {
+      const ctxOpen = getStCtx();
+      const sigBefore = getChatRenderSignature(hostDoc);
+      if (!ctxOpen || typeof ctxOpen.openCharacterChat !== "function" || !chatFileName) {
+        return waitForChatRenderSettled(hostWin, hostDoc, targetChid, sigBefore, isAborted, timeoutMs, imgWaitMs);
+      }
+      const settlePromise = waitForChatRenderSettled(hostWin, hostDoc, targetChid, sigBefore, isAborted, timeoutMs, imgWaitMs);
+      const openPromise = withTimeout(ctxOpen.openCharacterChat(chatFileName), timeoutMs);
+      const [settled] = await Promise.all([settlePromise, openPromise]);
+      if (!isAborted()) await waitMs(80);
+      return settled;
+    };
     const deleteShield = installBenchmarkDeleteShield(hostWin, allowedTargets, (ev) => {
       liveBenchAbort = true;
       stageSkipFlag = true;
@@ -4755,9 +4889,7 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
             const cReady = getStCtx();
             let settled = null;
             if (rep.heavyChatName && cReady && typeof cReady.openCharacterChat === "function") {
-              const hSig = getChatRenderSignature(hostDoc);
-              Promise.resolve(cReady.openCharacterChat(rep.heavyChatName)).catch(() => {});
-              settled = await waitForChatRenderSettled(hostWin, hostDoc, rep.replicaChid, hSig, isStageStopped, 4200, 1500);
+              settled = await openChatAndSettle(rep.replicaChid, rep.heavyChatName, isStageStopped, 4200, 1500);
             } else {
               settled = await waitForChatRenderSettled(hostWin, hostDoc, rep.replicaChid, prevSig, isStageStopped, 4200, 1500);
             }
@@ -4947,44 +5079,46 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
           }
           const headers = ctxNow.getRequestHeaders();
           const saveReplicaChat = async (fileName, chatArr) => {
-            const resp = await fetchFn("/api/chats/save", {
-              method: "POST",
-              headers,
-              body: JSON.stringify({
-                ch_name: replicaInfo.replicaName,
-                avatar_url: replicaInfo.replicaAvatar,
-                file_name: fileName,
-                chat: chatArr,
-                force: true,
-              }),
-            });
-            return Boolean(resp && resp.ok);
+            allowedTargets.internalBenchWriteDepth = (allowedTargets.internalBenchWriteDepth || 0) + 1;
+            try {
+              const resp = await fetchFn("/api/chats/save", {
+                method: "POST",
+                headers,
+                body: JSON.stringify({
+                  ch_name: replicaInfo.replicaName,
+                  avatar_url: replicaInfo.replicaAvatar,
+                  file_name: fileName,
+                  chat: chatArr,
+                  force: true,
+                }),
+              });
+              return Boolean(resp && resp.ok);
+            } finally {
+              allowedTargets.internalBenchWriteDepth = Math.max(0, (allowedTargets.internalBenchWriteDepth || 1) - 1);
+            }
           };
 
+          // 先切到极轻垫片离开其他文件，绝不边开着目标文件边覆写
+          await openChatAndSettle(replicaInfo.replicaChid, replicaInfo.padChatName, isStageStopped, 2500, 600);
+          const baseDom = hostDoc.querySelectorAll ? hostDoc.querySelectorAll("*").length : 0;
+          const basePssMb = Number.isFinite(Number(latestAr?.appPss?.totalPssMb)) ? Number(latestAr.appPss.totalPssMb) : null;
+
           let pouredFloors = 15;
+          let activeHtmlChatName = REPLICA_HTML_CHAT_15;
           sctx.setHud(`正在向副本卡灌入 ${pouredFloors} 楼重型美化状态栏 HTML…`);
-          const okPour1 = await saveReplicaChat(REPLICA_HTML_CHAT_NAME, buildHeavyHtmlChatPayload(pouredFloors, replicaInfo.replicaName));
+          const okPour1 = await saveReplicaChat(activeHtmlChatName, buildHeavyHtmlChatPayload(pouredFloors, replicaInfo.replicaName));
           if (!okPour1) {
             await restoreToOrigAfterReplica();
             return { status: "skipped", detail: "写入副本卡重型美化对话被拒或失败，已跳过" };
           }
 
-          // 切到极轻垫片记基线 DOM / PSS
-          Promise.resolve(ctxNow.openCharacterChat(replicaInfo.padChatName)).catch(() => {});
-          await waitForChatRenderSettled(hostWin, hostDoc, replicaInfo.replicaChid, getChatRenderSignature(hostDoc), isStageStopped, 2500, 600);
-          const baseDom = hostDoc.querySelectorAll ? hostDoc.querySelectorAll("*").length : 0;
-          const basePssMb = Number.isFinite(Number(latestAr?.appPss?.totalPssMb)) ? Number(latestAr.appPss.totalPssMb) : null;
-
-          // 3 轮反复打开/关闭（第 1 轮极快且凉爽则阶梯升至 35 楼）
+          // 3 轮反复打开/关闭（第 1 轮极快且凉爽则先切垫片再写入全新独立 35 楼文件，绝不边开着边覆写）
           const cycleMs = [];
           let earlyStopNote = "";
           for (let round = 1; round <= 3; round++) {
             if (isStageStopped()) break;
             sctx.setHud(`第 ${round}/3 轮：打开 ${pouredFloors} 楼重型美化对话…`);
-            const cOpen = getStCtx();
-            const oSig = getChatRenderSignature(hostDoc);
-            Promise.resolve(cOpen.openCharacterChat(REPLICA_HTML_CHAT_NAME)).catch(() => {});
-            const stOpen = await waitForChatRenderSettled(hostWin, hostDoc, replicaInfo.replicaChid, oSig, isStageStopped, 4200, 1200);
+            const stOpen = await openChatAndSettle(replicaInfo.replicaChid, activeHtmlChatName, isStageStopped, 4200, 1200);
             const rMs = Math.max(0, Math.round(stOpen.renderMs || 0));
             cycleMs.push(rMs);
 
@@ -4998,9 +5132,13 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
                 } catch (_) {}
               }
               if (stillCool) {
-                pouredFloors = 35;
-                sctx.setHud("首轮丝滑且未发热，加压灌入 35 楼重型美化 HTML…");
-                await saveReplicaChat(REPLICA_HTML_CHAT_NAME, buildHeavyHtmlChatPayload(pouredFloors, replicaInfo.replicaName));
+                sctx.setHud("首轮丝滑且未发热，先切回垫片再写入 35 楼独立对话…");
+                await openChatAndSettle(replicaInfo.replicaChid, replicaInfo.padChatName, isStageStopped, 2500, 600);
+                const ok35 = await saveReplicaChat(REPLICA_HTML_CHAT_35, buildHeavyHtmlChatPayload(35, replicaInfo.replicaName));
+                if (ok35) {
+                  pouredFloors = 35;
+                  activeHtmlChatName = REPLICA_HTML_CHAT_35;
+                }
               }
             }
 
@@ -5009,9 +5147,9 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
               break;
             }
             if (round < 3 && !isStageStopped()) {
-              const pSig = getChatRenderSignature(hostDoc);
-              Promise.resolve(getStCtx().openCharacterChat(replicaInfo.padChatName)).catch(() => {});
-              await waitForChatRenderSettled(hostWin, hostDoc, replicaInfo.replicaChid, pSig, isStageStopped, 2500, 600);
+              if (stripJsonlExt(getStCtx()?.chatId || "") !== replicaInfo.padChatName) {
+                await openChatAndSettle(replicaInfo.replicaChid, replicaInfo.padChatName, isStageStopped, 2500, 600);
+              }
             }
           }
 
@@ -5046,9 +5184,7 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
           }
 
           // 切回垫片测 DOM / PSS 回落
-          const closeSig = getChatRenderSignature(hostDoc);
-          Promise.resolve(getStCtx().openCharacterChat(replicaInfo.padChatName)).catch(() => {});
-          await waitForChatRenderSettled(hostWin, hostDoc, replicaInfo.replicaChid, closeSig, isStageStopped, 2500, 600);
+          await openChatAndSettle(replicaInfo.replicaChid, replicaInfo.padChatName, isStageStopped, 2500, 600);
           const afterDom = hostDoc.querySelectorAll ? hostDoc.querySelectorAll("*").length : 0;
           const domLeakDelta = afterDom - baseDom;
           let afterPssMb = null;
