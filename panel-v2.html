@@ -447,7 +447,7 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
    <div class="test-row"><span class="ico">5</span><div class="copy"><b>全部扩展逐个清单、顺序与依赖体检</b><small id="allStep5Desc">等待开始</small></div><span class="state" id="allStep5State">待执行</span></div>
    <div class="test-row"><span class="ico">6</span><div class="copy"><b>脚本与正则逐条静态风险扫描</b><small id="allStep6Desc">等待开始</small></div><span class="state" id="allStep6State">待执行</span></div>
    <div class="test-row"><span class="ico">7</span><div class="copy"><b>60 秒跨端对齐与细分归因排行</b><small id="allStep7Desc">等待开始</small></div><span class="state" id="allStep7State">待执行</span></div>
-   <div class="test-row"><span class="ico">8</span><div class="copy"><b>真界面全自动跑分（抽屉 · 换背景 · 换主题 · 最重真卡打开计时 · 聊天文件 · 滑屏 · 慢速打字/流式 · 50~500 楼 · Node 后台）</b><small id="allStep8Desc">默认开启 · 等页面真渲染完再往下走（停顿不计时）；不点空卡、不动真实聊天、不发 API</small></div><span class="state" id="allStep8State">待执行</span></div>
+   <div class="test-row"><span class="ico">8</span><div class="copy"><b>真界面全自动跑分（防删截断盾 · 复制最重卡副本不删 · 重型美化 HTML 多楼层反复开关 · 抽屉/换背景/换主题 · 打字/流式 · Node 后台）</b><small id="allStep8Desc">默认开启 · 发热/低内存绝不灌楼；跑分期间 0ms 截断删除与误写原卡；副本卡测完保留供你手删</small></div><span class="state" id="allStep8State">待执行</span></div>
   </div>
   <div style="margin-top:10px;padding:10px 11px;border-radius:10px;background:rgba(120,130,150,0.08);font-size:12px;line-height:1.45;display:grid;gap:7px">
    <label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer">
@@ -2032,6 +2032,93 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
     "<details><summary>折叠推理区</summary><p>固定脱敏文本，不包含任何真实聊天内容。</p></details>",
   ].join("\n");
 
+  const REPLICA_NAME_PREFIX = "[跑分副本·可删] ";
+  const REPLICA_HEAVY_CHAT_NAME = "pc_replica_heavy_chat";
+  const REPLICA_PAD_CHAT_NAME = "pc_replica_switch_pad";
+  const REPLICA_HTML_CHAT_NAME = "pc_heavy_html_bench";
+
+  function buildHeavyStatusBarHtml(floorIdx = 1, charName = "BenchChar") {
+    const f = Math.max(1, Number(floorIdx) || 1);
+    const hp = Math.max(18, 96 - ((f * 7) % 62));
+    const mp = Math.max(12, 92 - ((f * 11) % 70));
+    const mood = Math.max(25, 88 - ((f * 5) % 45));
+    const trust = Math.min(100, 35 + ((f * 9) % 65));
+    const safeChar = String(charName || "BenchChar").replace(/[<>"]/g, "");
+    const cls = `pc-hb-${f}`;
+    return [
+      `<details open><summary>思考链 · 第 ${f} 楼（离线压测样本）</summary>`,
+      `正在整理角色「${safeChar}」当前状态、场景光照与关系数值（零真实聊天内容，零外网资源）。`,
+      `</details>`,
+      ``,
+      `这一段模拟普通对话正文，包含 **加粗强调**、*斜体语气*、\`状态变量=${f}\` 与长句排版测试。`,
+      ``,
+      `| 槽位 | 数值 | 变动 | 备注 |`,
+      `| --- | --- | --- | --- |`,
+      `| 生命 | ${hp}% | -${(f % 5) + 1} | 正常 |`,
+      `| 灵力 | ${mp}% | +${(f % 3) + 1} | 回复中 |`,
+      `| 情绪 | ${mood}% | 平稳 | 压测 |`,
+      ``,
+      `\`\`\`json`,
+      `{"floor":${f},"hp":${hp},"mp":${mp},"mood":${mood},"trust":${trust},"tag":"bench-only"}`,
+      `\`\`\``,
+      ``,
+      `<style>`,
+      `@keyframes pcPulse${f}{0%,100%{opacity:.92}50%{opacity:.62}}`,
+      `.${cls}{--pc-a:#7aa2ff;--pc-b:#c084fc;margin:10px 0;padding:12px;border-radius:16px;border:1px solid rgba(170,190,255,.35);background:linear-gradient(135deg,rgba(24,32,58,.78),rgba(48,30,68,.72));backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:0 10px 28px rgba(0,0,0,.32),inset 0 1px 0 rgba(255,255,255,.18);color:#eef2ff;font-size:12px}`,
+      `.${cls}-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-bottom:8px;border-bottom:1px solid rgba(255,255,255,.14)}`,
+      `.${cls}-badge{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:99px;background:rgba(122,162,255,.18);animation:pcPulse${f} 3s ease-in-out infinite}`,
+      `.${cls}-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:9px}`,
+      `.${cls}-card{padding:8px;border-radius:11px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);box-shadow:0 4px 12px rgba(0,0,0,.18)}`,
+      `.${cls}-bar{height:6px;border-radius:99px;background:rgba(255,255,255,.12);overflow:hidden;margin-top:5px}`,
+      `.${cls}-fill{height:100%;border-radius:99px;background:linear-gradient(90deg,var(--pc-a),var(--pc-b))}`,
+      `</style>`,
+      `<div class="${cls}">`,
+      `<div class="${cls}-head">`,
+      `<span class="${cls}-badge"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#b8ccff" stroke-width="2"><polygon points="12 2 15 9 22 10 17 15 18 22 12 18 6 22 7 15 2 10 9 9 12 2"/></svg>状态栏 · 第 ${f} 层</span>`,
+      `<span>好感 ${trust}/100</span>`,
+      `</div>`,
+      `<div class="${cls}-grid">`,
+      `<div class="${cls}-card"><div>生命 HP · ${hp}%</div><div class="${cls}-bar"><div class="${cls}-fill" style="width:${hp}%"></div></div></div>`,
+      `<div class="${cls}-card"><div>精力 MP · ${mp}%</div><div class="${cls}-bar"><div class="${cls}-fill" style="width:${mp}%"></div></div></div>`,
+      `<div class="${cls}-card"><div>心境 · ${mood}%</div><div class="${cls}-bar"><div class="${cls}-fill" style="width:${mood}%"></div></div></div>`,
+      `<div class="${cls}-card"><div>信赖 · ${trust}%</div><div class="${cls}-bar"><div class="${cls}-fill" style="width:${trust}%"></div></div></div>`,
+      `</div>`,
+      `<details style="margin-top:8px"><summary>折叠背包与短期记忆（第 ${f} 层）</summary>`,
+      `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">`,
+      `<span style="padding:2px 8px;border-radius:8px;background:rgba(255,255,255,.08)">星图残页×${(f % 4) + 1}</span>`,
+      `<span style="padding:2px 8px;border-radius:8px;background:rgba(255,255,255,.08)">旧怀表</span>`,
+      `<span style="padding:2px 8px;border-radius:8px;background:rgba(255,255,255,.08)">压测记录 #${f}</span>`,
+      `</div>`,
+      `</details>`,
+      `</div>`,
+    ].join("\n");
+  }
+
+  function buildHeavyHtmlChatPayload(floorCount, charName = "BenchChar") {
+    const count = Math.max(1, Number(floorCount) || 15);
+    const nowStr = new Date().toISOString();
+    const header = {
+      user_name: "BenchUser",
+      character_name: String(charName || "BenchChar"),
+      create_date: nowStr,
+      chat_metadata: { pc_bench: true, kind: "heavy_html", floorCount: count },
+    };
+    const arr = [header];
+    for (let i = 1; i <= count; i++) {
+      const isUser = i % 4 === 1;
+      arr.push({
+        name: isUser ? "BenchUser" : String(charName || "BenchChar"),
+        is_user: isUser,
+        is_system: false,
+        send_date: nowStr,
+        mes: isUser
+          ? `【压测第 ${i} 楼】请更新状态栏并继续当前场景。`
+          : buildHeavyStatusBarHtml(i, charName),
+      });
+    }
+    return arr;
+  }
+
   function computeBenchStats(samples, warmupRounds = 0) {
     const clean = (Array.isArray(samples) ? samples : [])
       .map((n) => Number(n))
@@ -2177,6 +2264,7 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
         dpr: Number((window.devicePixelRatio || 1).toFixed(2)),
       },
       b2RealRender: null,
+      b2HeavyHtmlRender: null,
       domTiers: [],
       comfortLimitFloor: 500,
       slopeVerdict: "样本不足，暂无法判断斜率",
@@ -2340,7 +2428,57 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
             mountStats: computeBenchStats(mountSamples, 1),
             totalStats: computeBenchStats(totalSamples, 1),
           };
-          result.envCoverage = "真实酒馆渲染组件(B2) + 纯内存沙盒(I1/W1)";
+          // B2-Heavy：同渲染器压测重型美化状态栏 HTML，形成轻/重同场对比
+          const heavySample = buildHeavyStatusBarHtml(1, "BenchChar");
+          const hParseSamples = [];
+          const hMountSamples = [];
+          let hDegraded = false;
+          for (let r = 0; r < 6; r++) {
+            if (pageState.cancelScanFlag) break;
+            host.textContent = "";
+            const t0 = performance.now();
+            const hOut = String(renderer.fn(heavySample) || "");
+            const hParseMs = performance.now() - t0;
+            const t1 = performance.now();
+            const mes = document.createElement("div");
+            mes.className = "mes";
+            const blk = document.createElement("div");
+            blk.className = "mes_block";
+            const txt = document.createElement("div");
+            txt.className = "mes_text";
+            txt.innerHTML = hOut;
+            blk.appendChild(txt);
+            mes.appendChild(blk);
+            host.appendChild(mes);
+            void host.offsetHeight;
+            const hMountMs = performance.now() - t1;
+            if (r > 0) {
+              hParseSamples.push(hParseMs);
+              hMountSamples.push(hMountMs);
+            }
+            if (hParseMs + hMountMs > 1500) {
+              hDegraded = true;
+              degradedOrSkipped = true;
+              break;
+            }
+            await safeRaf(250);
+          }
+          host.textContent = "";
+          const hTotalSamples = hParseSamples.map((v, i) => v + (hMountSamples[i] || 0));
+          const hTotalStats = computeBenchStats(hTotalSamples, 1);
+          const lMed = result.b2RealRender.totalStats?.medianMs;
+          const hMed = hTotalStats?.medianMs;
+          result.b2HeavyHtmlRender = {
+            status: hDegraded ? "degraded" : "ok",
+            rendererLabel: renderer.label,
+            parseStats: computeBenchStats(hParseSamples, 1),
+            mountStats: computeBenchStats(hMountSamples, 1),
+            totalStats: hTotalStats,
+            heavyVsLightRatio: (typeof lMed === "number" && lMed > 0.01 && typeof hMed === "number")
+              ? Number((hMed / lMed).toFixed(2))
+              : null,
+          };
+          result.envCoverage = "真实酒馆渲染组件(B2轻+重型美化) + 纯内存沙盒(I1/W1)";
         }
       }
 
@@ -3491,11 +3629,14 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
         continue;
       }
       const domName = cardEl?.querySelector ? (cardEl.querySelector(".ch_name")?.textContent || "").trim() : "";
+      const cardName = String(ch?.name || domName || `角色#${chidStr}`).trim();
+      // 跳过跑分专用副本卡，避免下次跑分拿副本再复制出套娃副本
+      if (cardName.startsWith(REPLICA_NAME_PREFIX)) continue;
       const item = {
         cardEl,
         chid: chidStr,
         avatar: ch?.avatar || "",
-        name: String(ch?.name || domName || `角色#${chidStr}`).trim(),
+        name: cardName,
         origCharChat,
         bestChatName: "",
         bestChatItems: 0,
@@ -3767,6 +3908,14 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
     const restoreNote = report.restoredOk
       ? "原主题、原背景、原角色卡已自动还原。"
       : `还原提示：${escapeHtmlBasic(report.restoreNote || "部分项需手动确认")}`;
+    const shieldNote = report.deleteShield
+      ? (report.deleteShield.blockedCount > 0
+        ? `<div style="font-size:11px;color:#e05263;margin-top:2px">防删截断盾：已拦截 ${report.deleteShield.blockedCount} 次高危删除/误写请求（${escapeHtmlBasic(report.deleteShield.events?.[0]?.url || "")}）</div>`
+        : `<div style="font-size:11px;color:#4eb87d;margin-top:2px">防删截断盾：全程值守，0 次删除或误写原卡（已完整卸载还原）。</div>`)
+      : "";
+    const replicaNote = report.replicaInfo?.replicaName
+      ? `<div style="font-size:11px;color:#4e8df5;margin-top:2px">测试副本卡：「${escapeHtmlBasic(report.replicaInfo.replicaName)}」（${report.replicaInfo.reused ? "复用已有副本" : "已从最重原卡复制"} · 测完<b>未删除</b>，请你验收后自行手动删；下次跑分可复用）。</div>`
+      : "";
     const guardNote = report.lowPowerGuard ? `<div style="font-size:11px;color:#e5a638;margin-top:2px">旧机保护已启用：${escapeHtmlBasic(report.lowPowerReason || "")}</div>` : "";
     host.innerHTML = `
       <div style="padding:10px;border-radius:12px;background:rgba(120,130,150,0.07)">
@@ -3775,6 +3924,8 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
           <span style="font-size:11px;opacity:.75">${report.aborted ? "中途已停止" : "已完成"}</span>
         </div>
         <div style="font-size:11px;opacity:.78;margin-top:3px">${restoreNote}</div>
+        ${shieldNote}
+        ${replicaNote}
         ${guardNote}
         ${topHtml}
         ${rowsHtml}
@@ -3795,16 +3946,372 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
       "=== ST星馆 · 真界面全自动跑分成绩单 ===",
       `时间：${report.at} | 纯执行总耗时：${report.totalMs}ms | 总评：${report.overallRating}${report.aborted ? "（用户中途停止）" : ""}`,
       `自动还原：${report.restoredOk ? "全部还原成功" : "部分提醒 - " + report.restoreNote}`,
+      report.deleteShield
+        ? `防删截断盾：${report.deleteShield.blockedCount > 0 ? `已拦截 ${report.deleteShield.blockedCount} 次高危请求（${report.deleteShield.events.map((e) => `${e.url}[${e.reason}]`).join("；")}）` : "全程值守 0 拦截（跑完已 100% 卸载还原）"}`
+        : "",
+      report.replicaInfo?.replicaName
+        ? `测试副本卡：「${report.replicaInfo.replicaName}」（${report.replicaInfo.reused ? "复用旧副本" : "已复制最重原卡"} · 测完未删除，请验收后手动删；原卡全程零写入）`
+        : "",
       report.lowPowerGuard ? `旧机保护：已启用（${report.lowPowerReason || "内存/发热/帧率保护"}）` : "口径说明：每一关的「展示停顿」仅用于肉眼看清效果，已严格从纯耗时与掉帧统计中剥离。",
       "",
       ...report.stages.map((s) =>
         `[${s.id}] ${s.title}：${s.rating.label} | 纯耗时 ${s.durationMs}ms${s.dwellMs ? ` (展示停顿 ${s.dwellMs}ms 已排除)` : ""}${s.fps != null ? ` | FPS≈${s.fps} | 掉帧(≥33ms)=${s.jank33} | 最慢帧=${s.maxFrameMs}ms` : ""}\n    ${s.detail || ""}${s.slowCue ? `\n    卡顿线索：${s.slowCue}` : ""}`
       ),
-    ];
+    ].filter((x) => x !== "");
     if (report.sandboxSummary) {
-      lines.push("", "--- 第 8/9 关可见舞台与后台基准明细 ---", report.sandboxSummary);
+      lines.push("", "--- 第 9/10 关可见舞台与后台基准明细 ---", report.sandboxSummary);
     }
     return lines.join("\n");
+  }
+
+  function installBenchmarkDeleteShield(hostWin, allowedTargets, onTrip) {
+    const events = [];
+    const origFetch = typeof hostWin?.fetch === "function" ? hostWin.fetch : null;
+    const xhrProto = hostWin?.XMLHttpRequest?.prototype || null;
+    const origXhrOpen = typeof xhrProto?.open === "function" ? xhrProto.open : null;
+    const origXhrSend = typeof xhrProto?.send === "function" ? xhrProto.send : null;
+    let uninstalled = false;
+
+    const extractUrl = (input) => {
+      if (typeof input === "string") return input;
+      if (input && typeof input.url === "string") return input.url;
+      return String(input || "");
+    };
+    const extractCulprit = () => {
+      try {
+        const lines = String(new Error("pc_shield").stack || "").split("\n").slice(2);
+        const hit = lines.find((l) => l && !l.includes("installBenchmarkDeleteShield") && !l.includes("shieldedFetch") && !l.includes("shieldedSend"));
+        return (hit || lines[0] || "unknown").trim().slice(0, 140);
+      } catch (_) { return "unknown"; }
+    };
+    const extractAvatarTarget = (body) => {
+      if (!body) return { avatar: "", isBulk: false };
+      try {
+        if (typeof body.get === "function") {
+          const av = body.get("avatar_url") || body.get("avatar") || "";
+          return { avatar: String(av || ""), isBulk: false };
+        }
+        const obj = typeof body === "string" ? JSON.parse(body) : (typeof body === "object" ? body : null);
+        if (!obj) return { avatar: "", isBulk: false };
+        if (Array.isArray(obj.avatars)) return { avatar: "", isBulk: true };
+        return { avatar: String(obj.avatar_url || obj.avatar || ""), isBulk: false };
+      } catch (_) {
+        return { avatar: "", isBulk: false };
+      }
+    };
+    const checkRequest = (method, url, body) => {
+      const m = String(method || "GET").toUpperCase();
+      const u = String(url || "");
+      if (/\/api\/[^?#]*\/delete(?:$|[/?#])/i.test(u)) {
+        return { blocked: true, reason: "跑分期严禁任何删除请求", method: m, url: u };
+      }
+      if (/\/api\/(?:chats\/(?:save|rename|import)|characters\/(?:edit|edit-attribute|edit-avatar|rename|merge-attributes))(?:$|[/?#])/i.test(u)) {
+        const info = extractAvatarTarget(body);
+        if (info.isBulk) {
+          return { blocked: true, reason: "跑分期严禁批量改写角色卡", method: m, url: u };
+        }
+        const allowedAv = String(allowedTargets?.replicaAvatar || "").trim();
+        if (!allowedAv || info.avatar !== allowedAv) {
+          return {
+            blocked: true,
+            reason: `非副本卡写入已拦截（目标=${info.avatar || "未知"}，仅允许=${allowedAv || "无"}）`,
+            method: m,
+            url: u,
+          };
+        }
+      }
+      return { blocked: false };
+    };
+    const makeBlockedResponse = (ev) => {
+      const payload = JSON.stringify({ error: true, blockedByPerfCheckShield: true, reason: ev.reason, url: ev.url });
+      if (typeof hostWin?.Response === "function") {
+        return new hostWin.Response(payload, { status: 403, headers: { "Content-Type": "application/json" } });
+      }
+      return {
+        ok: false,
+        status: 403,
+        statusText: "Blocked by Perf-Check Shield",
+        json: async () => JSON.parse(payload),
+        text: async () => payload,
+      };
+    };
+    const recordTrip = (chk) => {
+      const ev = { at: Date.now(), method: chk.method, url: chk.url, reason: chk.reason, culprit: extractCulprit() };
+      events.push(ev);
+      if (typeof onTrip === "function") {
+        try { onTrip(ev); } catch (_) {}
+      }
+      return ev;
+    };
+
+    if (origFetch) {
+      hostWin.fetch = function shieldedFetch(input, init) {
+        const url = extractUrl(input);
+        const method = init?.method || input?.method || "GET";
+        const body = init?.body;
+        const chk = checkRequest(method, url, body);
+        if (chk.blocked) {
+          const ev = recordTrip(chk);
+          return Promise.resolve(makeBlockedResponse(ev));
+        }
+        return origFetch.apply(this, arguments);
+      };
+    }
+
+    if (xhrProto && origXhrOpen && origXhrSend) {
+      xhrProto.open = function shieldedOpen(method, url) {
+        this.__pcShieldMeta = { method: String(method || "GET").toUpperCase(), url: extractUrl(url) };
+        return origXhrOpen.apply(this, arguments);
+      };
+      xhrProto.send = function shieldedSend(body) {
+        const meta = this.__pcShieldMeta || { method: "GET", url: "" };
+        const chk = checkRequest(meta.method, meta.url, body);
+        if (chk.blocked) {
+          recordTrip(chk);
+          try { if (typeof this.onerror === "function") this.onerror(new (hostWin.Event || Error)("blocked")); } catch (_) {}
+          try { if (typeof this.onloadend === "function") this.onloadend(new (hostWin.Event || Error)("blocked")); } catch (_) {}
+          return;
+        }
+        return origXhrSend.apply(this, arguments);
+      };
+    }
+
+    return {
+      uninstall() {
+        if (uninstalled) return;
+        uninstalled = true;
+        if (origFetch) hostWin.fetch = origFetch;
+        if (xhrProto && origXhrOpen && origXhrSend) {
+          xhrProto.open = origXhrOpen;
+          xhrProto.send = origXhrSend;
+        }
+      },
+      getSummary() {
+        return {
+          installed: true,
+          uninstalled,
+          blockedCount: events.length,
+          events: events.slice(),
+        };
+      },
+    };
+  }
+
+  function evaluateHeavyFloorPourGate(androidRuntime, devicePrecheck, idleAvgMs) {
+    const rawCode = androidRuntime?.thermal?.rawCode ?? devicePrecheck?.thermalRawCode;
+    const thermalLabel = String(androidRuntime?.thermal?.label || devicePrecheck?.thermalStatus || "");
+    const batteryTempC = androidRuntime?.battery?.tempC;
+    const availMemMb = androidRuntime?.systemMemory?.availMemMb ?? androidRuntime?.systemMem?.availMb ?? devicePrecheck?.availMemMb;
+    const appPssMb = androidRuntime?.appPss?.totalPssMb ?? devicePrecheck?.appPssMb;
+    if (Number.isFinite(Number(rawCode)) && Number(rawCode) >= 1) {
+      return { allowed: false, reason: `手机当前温控状态偏热（${thermalLabel || `code=${rawCode}`}），已禁用多楼层重型美化灌楼` };
+    }
+    if (/(发热|降频|过热|温热|light|moderate|severe|critical|emergency|shutdown)/i.test(thermalLabel)) {
+      return { allowed: false, reason: `手机当前发热（${thermalLabel}），已禁用多楼层重型美化灌楼` };
+    }
+    if (Number.isFinite(Number(batteryTempC)) && Number(batteryTempC) >= 40) {
+      return { allowed: false, reason: `电池温度已达 ${batteryTempC}°C（≥40°C），已禁用多楼层重型美化灌楼` };
+    }
+    if (Number.isFinite(Number(availMemMb)) && Number(availMemMb) > 0 && Number(availMemMb) < 1500) {
+      return { allowed: false, reason: `手机剩余内存偏低（${Math.round(Number(availMemMb))}MB < 1500MB），已禁用灌楼防闪退` };
+    }
+    if (Number.isFinite(Number(appPssMb)) && Number(appPssMb) > 900) {
+      return { allowed: false, reason: `星馆当前内存已达 ${Math.round(Number(appPssMb))}MB（>900MB），已禁用灌楼防崩溃` };
+    }
+    if (devicePrecheck?.lowPowerGuard) {
+      return { allowed: false, reason: devicePrecheck.lowPowerReason || "已触发旧机保护，跳过多楼层灌楼" };
+    }
+    if (Number.isFinite(Number(idleAvgMs)) && Number(idleAvgMs) > 45) {
+      return { allowed: false, reason: `当前空闲帧均耗时已达 ${Math.round(Number(idleAvgMs))}ms（>45ms），跳过多楼层灌楼` };
+    }
+    return { allowed: true, reason: "温度、内存与空闲帧率均正常" };
+  }
+
+  async function prepareHeavyReplicaCard(hostWin, hostDoc, origChid, allowedTargets, isStopped) {
+    const getCtx = () => {
+      try { return hostWin.SillyTavern?.getContext?.() || null; } catch (_) { return null; }
+    };
+    const stCtx = getCtx();
+    const fetchFn = typeof hostWin?.fetch === "function" ? hostWin.fetch.bind(hostWin) : null;
+    if (!stCtx || !fetchFn || typeof stCtx.getRequestHeaders !== "function") {
+      return { ok: false, fallbackReadOnly: true, reason: "当前上下文缺少酒馆接口或 fetch" };
+    }
+    const headers = stCtx.getRequestHeaders();
+    const safeJson = async (resp) => {
+      try { return await resp.json(); } catch (_) { return null; }
+    };
+    const postJson = async (url, body, timeoutMs = 4500) => {
+      let tm = null;
+      try {
+        const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+        tm = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+        const resp = await fetchFn(url, {
+          method: "POST",
+          headers,
+          body: JSON.stringify(body),
+          signal: ctrl ? ctrl.signal : undefined,
+        });
+        return resp;
+      } catch (err) {
+        return { ok: false, error: err };
+      } finally {
+        if (tm) clearTimeout(tm);
+      }
+    };
+    const ensureReplicaDirAndPad = async (replicaAvatar, replicaName) => {
+      // 确保副本卡聊天目录存在
+      await postJson("/api/chats/get", { avatar_url: replicaAvatar }, 2500);
+      const padPayload = [
+        { user_name: "BenchUser", character_name: replicaName, create_date: new Date().toISOString(), chat_metadata: { pc_bench: true, kind: "switch_pad" } },
+        { name: replicaName, is_user: false, is_system: false, send_date: new Date().toISOString(), mes: "【跑分切换垫片】仅用于反复开关测速与内存回落对比。" },
+      ];
+      await postJson("/api/chats/save", {
+        ch_name: replicaName,
+        avatar_url: replicaAvatar,
+        file_name: REPLICA_PAD_CHAT_NAME,
+        chat: padPayload,
+        force: true,
+      }, 3500);
+    };
+    const findChidByAvatar = (av) => {
+      const c = getCtx();
+      const list = Array.isArray(c?.characters) ? c.characters : [];
+      const idx = list.findIndex((x) => x && x.avatar === av);
+      return idx >= 0 ? String(idx) : null;
+    };
+
+    // 1) 优先复用已有 [跑分副本·可删] 副本卡，避免卡池无限堆叠
+    const chars = Array.isArray(stCtx.characters) ? stCtx.characters : [];
+    const existingIdx = chars.findIndex((c) => c && c.avatar && String(c.name || "").startsWith(REPLICA_NAME_PREFIX));
+    if (existingIdx >= 0) {
+      const existing = chars[existingIdx];
+      const replicaAvatar = String(existing.avatar);
+      const replicaName = String(existing.name);
+      allowedTargets.replicaAvatar = replicaAvatar;
+      allowedTargets.replicaName = replicaName;
+      const chatsResp = await postJson("/api/characters/chats", { avatar_url: replicaAvatar }, 2500);
+      const chatData = chatsResp && chatsResp.ok ? await safeJson(chatsResp) : null;
+      const chatList = Array.isArray(chatData) ? chatData : (chatData && typeof chatData === "object" && !chatData.error ? Object.values(chatData) : []);
+      const hasHeavy = chatList.some((it) => stripJsonlExt(it?.file_name || "") === REPLICA_HEAVY_CHAT_NAME);
+      const hasPad = chatList.some((it) => stripJsonlExt(it?.file_name || "") === REPLICA_PAD_CHAT_NAME);
+      if (!hasHeavy && !isStopped()) {
+        const pickInfo = await pickHeaviestRealCharacters(hostWin, hostDoc, origChid, 1);
+        const src = pickInfo.picked[0] || (origChid != null && chars[Number(origChid)] ? {
+          avatar: chars[Number(origChid)].avatar,
+          name: chars[Number(origChid)].name,
+          bestChatName: stripJsonlExt(chars[Number(origChid)].chat || stCtx.chatId || ""),
+          origCharChat: stripJsonlExt(chars[Number(origChid)].chat || ""),
+        } : null);
+        const srcChatName = src ? (src.bestChatName || src.origCharChat || "") : "";
+        if (src && src.avatar && srcChatName) {
+          const gotResp = await postJson("/api/chats/get", { ch_name: src.name, file_name: srcChatName, avatar_url: src.avatar }, 4500);
+          const gotData = gotResp && gotResp.ok ? await safeJson(gotResp) : null;
+          if (Array.isArray(gotData) && gotData.length > 0) {
+            const cloned = gotData.map((row, idx) => idx === 0 && row && typeof row === "object" ? Object.assign({}, row, { character_name: replicaName }) : row);
+            await postJson("/api/chats/get", { avatar_url: replicaAvatar }, 2500);
+            await postJson("/api/chats/save", { ch_name: replicaName, avatar_url: replicaAvatar, file_name: REPLICA_HEAVY_CHAT_NAME, chat: cloned, force: true }, 6000);
+          }
+        }
+      }
+      if (!hasPad && !isStopped()) {
+        await ensureReplicaDirAndPad(replicaAvatar, replicaName);
+      }
+      return {
+        ok: true,
+        reused: true,
+        replicaChid: String(existingIdx),
+        replicaAvatar,
+        replicaName,
+        sourceName: replicaName.slice(REPLICA_NAME_PREFIX.length),
+        heavyChatName: REPLICA_HEAVY_CHAT_NAME,
+        padChatName: REPLICA_PAD_CHAT_NAME,
+        skippedEmptyCount: 0,
+      };
+    }
+
+    // 2) 没有旧副本卡：从最重原卡只读复制到新副本卡（原卡全程零写入、零删除）
+    const pickInfo = await pickHeaviestRealCharacters(hostWin, hostDoc, origChid, 2);
+    let src = pickInfo.picked[0] || null;
+    if (!src && origChid != null && chars[Number(origChid)] && chars[Number(origChid)].avatar) {
+      const oc = chars[Number(origChid)];
+      const oChat = stripJsonlExt(oc.chat || stCtx.chatId || "");
+      src = {
+        chid: String(origChid),
+        avatar: oc.avatar,
+        name: String(oc.name || `角色#${origChid}`).trim(),
+        origCharChat: oChat,
+        bestChatName: oChat,
+        chatSizeText: oc.chat_size ? formatShortBytes(oc.chat_size) : "当前对话",
+      };
+    }
+    if (!src || !src.avatar) {
+      return { ok: false, fallbackReadOnly: true, reason: "未找到可复制的带历史记录角色卡", skippedEmptyCount: pickInfo.skippedEmptyCount };
+    }
+    if (isStopped()) return { ok: false, fallbackReadOnly: true, reason: "用户已停止" };
+
+    const dupResp = await postJson("/api/characters/duplicate", { avatar_url: src.avatar }, 4500);
+    if (!dupResp || !dupResp.ok) {
+      return { ok: false, fallbackReadOnly: true, reason: "酒馆复制角色卡接口不可用，已退回只读打开" };
+    }
+    const dupData = await safeJson(dupResp);
+    const newAvatar = String(dupData?.path || "").trim();
+    if (!newAvatar) {
+      return { ok: false, fallbackReadOnly: true, reason: "复制角色卡未返回新文件名，已退回只读打开" };
+    }
+
+    const replicaName = `${REPLICA_NAME_PREFIX}${src.name}`;
+    allowedTargets.replicaAvatar = newAvatar;
+    allowedTargets.replicaName = replicaName;
+
+    // 改副本卡显示名（仅副本卡，原卡零触碰）
+    await postJson("/api/characters/edit-attribute", {
+      avatar_url: newAvatar,
+      ch_name: src.name,
+      field: "name",
+      value: replicaName,
+    }, 3500);
+
+    // 只读拉取原卡最重历史聊天并另存到副本卡名下
+    const srcChatName = src.bestChatName || src.origCharChat || "";
+    let copiedMsgCount = 0;
+    await postJson("/api/chats/get", { avatar_url: newAvatar }, 2500);
+    if (srcChatName) {
+      const gotResp = await postJson("/api/chats/get", { ch_name: src.name, file_name: srcChatName, avatar_url: src.avatar }, 6000);
+      const gotData = gotResp && gotResp.ok ? await safeJson(gotResp) : null;
+      if (Array.isArray(gotData) && gotData.length > 0) {
+        copiedMsgCount = Math.max(0, gotData.length - 1);
+        const cloned = gotData.map((row, idx) => idx === 0 && row && typeof row === "object" ? Object.assign({}, row, { character_name: replicaName }) : row);
+        await postJson("/api/chats/save", {
+          ch_name: replicaName,
+          avatar_url: newAvatar,
+          file_name: REPLICA_HEAVY_CHAT_NAME,
+          chat: cloned,
+          force: true,
+        }, 7000);
+      }
+    }
+    await ensureReplicaDirAndPad(newAvatar, replicaName);
+
+    if (typeof stCtx.getCharacters === "function") {
+      try { await Promise.race([Promise.resolve(stCtx.getCharacters()).catch(() => {}), waitMs(3000)]); } catch (_) {}
+    }
+    const replicaChid = findChidByAvatar(newAvatar);
+    if (replicaChid == null) {
+      return { ok: false, fallbackReadOnly: true, reason: `已创建副本卡「${replicaName}」，但未能从角色列表刷新到索引，已退回只读打开` };
+    }
+    return {
+      ok: true,
+      reused: false,
+      replicaChid,
+      replicaAvatar: newAvatar,
+      replicaName,
+      sourceName: src.name,
+      sourceChatSizeText: src.chatSizeText || "",
+      copiedMsgCount,
+      heavyChatName: copiedMsgCount > 0 ? REPLICA_HEAVY_CHAT_NAME : "",
+      padChatName: REPLICA_PAD_CHAT_NAME,
+      skippedEmptyCount: pickInfo.skippedEmptyCount,
+    };
   }
 
   async function runLiveUiAutoBenchmark(opts = {}) {
@@ -3844,6 +4351,7 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
     // 开跑前旧机摸底（5 帧空闲 rAF + Android 温控/内存）
     let lowPowerGuard = Boolean(opts.devicePrecheck?.lowPowerGuard);
     let lowPowerReason = opts.devicePrecheck?.lowPowerReason || "";
+    let idleAvgMs = NaN;
     const ar = opts.devicePrecheck || pageState.lastSnapshot?.androidRuntime || null;
     const thermalStatus = String(ar?.thermal?.status || ar?.thermalStatus || "").toLowerCase();
     if (!lowPowerGuard && (thermalStatus === "severe" || thermalStatus === "critical" || thermalStatus === "emergency")) {
@@ -3859,16 +4367,16 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
         idle.push(now - p0);
         p0 = now;
       }
-      const idleAvg = idle.reduce((a, b) => a + b, 0) / Math.max(1, idle.length);
-      if (idleAvg > 120) {
+      idleAvgMs = idle.reduce((a, b) => a + b, 0) / Math.max(1, idle.length);
+      if (idleAvgMs > 120) {
         lowPowerGuard = true;
-        lowPowerReason = `空闲帧均达 ${Math.round(idleAvg)}ms（>120ms），已自动启用旧机保护防闪退`;
+        lowPowerReason = `空闲帧均达 ${Math.round(idleAvgMs)}ms（>120ms），已自动启用旧机保护防闪退`;
       }
     }
     const effectiveDevicePrecheck = Object.assign({}, opts.devicePrecheck || {}, { lowPowerGuard, lowPowerReason });
 
     const stages = [];
-    const totalStages = 9 + (opts.coldStartMs != null ? 1 : 0);
+    const totalStages = 10 + (opts.coldStartMs != null ? 1 : 0);
     let doneCount = 0;
 
     if (opts.coldStartMs != null) {
@@ -4084,6 +4592,15 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
 
     let sandboxResult = null;
     let sandboxSummary = "";
+    let replicaInfo = null;
+    const allowedTargets = { replicaAvatar: "", replicaName: "" };
+    const deleteShield = installBenchmarkDeleteShield(hostWin, allowedTargets, (ev) => {
+      liveBenchAbort = true;
+      stageSkipFlag = true;
+      pageState.cancelScanFlag = true;
+      try { hud.update(doneCount, totalStages, "防删截断盾已触发", `已 0ms 拦截 ${ev.url}`); } catch (_) {}
+    });
+    const ad = getAdapter();
     try {
       if (includeUi) {
         // 第 1 关：顶栏常用抽屉逐个点开（真等展开渲染完 + 展示停顿，单抽屉上限 2000ms）
@@ -4208,8 +4725,8 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
           return { status: "ok", detail: `临时切换「${alt.value}」→ 已恢复「${origTheme || "原主题"}」` };
         });
 
-        // 第 4 关：右侧卡池滚动 + 自动扫描最重真实聊天角色卡（首张超慢止损即跳过第 2 张）
-        await measureStage("4", "右侧卡池滚动与最重真卡打开计时", async (sctx) => {
+        // 第 4 关：复制最重真卡成独立副本打开计时（原卡零写入，副本测完不删；无复制接口则退回只读打开）
+        await measureStage("4", "复制最重真卡打开计时（原卡零写入）", async (sctx) => {
           await waitForDrawerReady(hostWin, hostDoc, "#rightNavDrawerIcon", "#right-nav-panel", isStageStopped, 2000);
           const listBox = hostDoc.getElementById("rm_print_characters_block");
           if (listBox && listBox.scrollHeight > listBox.clientHeight) {
@@ -4219,7 +4736,43 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
             listBox.scrollTop = 0;
             await waitFrames(hostWin, 2);
           }
-          sctx.setHud("正在扫描聊天记录最重的真实角色卡…");
+
+          sctx.setHud("正在准备最重角色卡独立跑分副本（原卡零写入）…");
+          const rep = await prepareHeavyReplicaCard(hostWin, hostDoc, origChid, allowedTargets, isStageStopped);
+          if (rep && rep.ok) {
+            replicaInfo = rep;
+            const repCard = findCardByChid(hostDoc, rep.replicaChid);
+            const prevSig = getChatRenderSignature(hostDoc);
+            sctx.setHud(`正在打开副本卡「${rep.replicaName}」…`);
+            await switchToCharacter(rep.replicaChid, repCard);
+            charChanged = true;
+            const wStart = performance.now();
+            while (performance.now() - wStart < 1800 && !isStageStopped()) {
+              const cNow = getStCtx();
+              if (cNow && String(cNow.characterId) === String(rep.replicaChid)) break;
+              await waitMs(40);
+            }
+            const cReady = getStCtx();
+            let settled = null;
+            if (rep.heavyChatName && cReady && typeof cReady.openCharacterChat === "function") {
+              const hSig = getChatRenderSignature(hostDoc);
+              Promise.resolve(cReady.openCharacterChat(rep.heavyChatName)).catch(() => {});
+              settled = await waitForChatRenderSettled(hostWin, hostDoc, rep.replicaChid, hSig, isStageStopped, 4200, 1500);
+            } else {
+              settled = await waitForChatRenderSettled(hostWin, hostDoc, rep.replicaChid, prevSig, isStageStopped, 4200, 1500);
+            }
+            const openMs = Math.max(0, Math.round(settled.renderMs || 0));
+            const floorTxt = settled.mesCount > 0 ? `${settled.mesCount}楼` : `${settled.chatNodes}节点`;
+            await sctx.pauseVisual(900, `副本卡「${rep.replicaName}」（${floorTxt} · ${openMs}ms）· 展示中…`);
+            return {
+              status: "ok",
+              bailedOut: Boolean(settled.bailedOut),
+              detail: `已${rep.reused ? "复用" : "复制"}副本「${rep.replicaName}」（${rep.sourceChatSizeText || floorTxt}）渲染 ${openMs}ms · 测完未删供你手删；原卡全程零写入`,
+            };
+          }
+
+          // 回退只读路径：当前环境不支持 /api/characters/duplicate（老酒馆/离线 mock）
+          sctx.setHud("正在扫描聊天记录最重的真实角色卡（只读模式）…");
           const pickInfo = await pickHeaviestRealCharacters(hostWin, hostDoc, origChid, 2);
           if (!pickInfo.picked.length) {
             clickDrawerIfClosed(hostDoc, "#rightNavDrawerIcon", false);
@@ -4252,7 +4805,6 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
             let openMs = 0;
             let openedHeavyLabel = "";
             if (needOpenHeavyChat) {
-              // 等 characterId 到位后再直接打开该角色楼层最多的历史对话（绝不新建对话）
               const waitChStart = performance.now();
               while (performance.now() - waitChStart < 1800 && !isStageStopped()) {
                 const cNow = getStCtx();
@@ -4292,7 +4844,6 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
             cardReports.push(`「${item.name}」(${item.chatSizeText} · ${floorTxt}) 渲染 ${openMs}ms${extraNotes.length ? `［${extraNotes.join("；")}］` : ""}`);
             await sctx.pauseVisual(1100, `已打开「${item.name}」（${floorTxt} · ${openMs}ms${settled.bailedOut ? "·已止损" : ""}）· 展示中…`);
 
-            // 若临时切进了该角色的旧历史对话，切走前恢复该角色自己的原默认聊天指针（避免改变用户下次点开它看到的默认对话）
             if (activeTargetCharOrigChat && String(activeTargetCharOrigChat.chid) === String(item.chid) && activeTargetCharOrigChat.origChat) {
               const ctxRestoreTarget = getStCtx();
               if (ctxRestoreTarget && typeof ctxRestoreTarget.openCharacterChat === "function") {
@@ -4309,7 +4860,6 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
               break;
             }
           }
-          // 切回原角色 + 原对话（上限 3200ms，图片 800ms）
           if (origChid != null) {
             const origCard = findCardByChid(hostDoc, origChid);
             const curAfter = getStCtx();
@@ -4346,8 +4896,188 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
           };
         });
 
-        // 第 5 关：管理聊天文件列表开合（硬止损 2500ms）
-        await measureStage("5", "打开「管理聊天文件」列表", async (sctx) => {
+        // 第 5 关：副本卡多楼层重型美化 HTML 反复开关 + 滑屏 + 内存回落（发热/低内存绝不灌楼）
+        await measureStage("5", "多楼层重型美化反复开关与滑屏", async (sctx) => {
+          const restoreToOrigAfterReplica = async () => {
+            if (!replicaInfo || origChid == null) return;
+            const origCard = findCardByChid(hostDoc, origChid);
+            const prevSig = getChatRenderSignature(hostDoc);
+            sctx.setHud("正在切回原角色卡…");
+            await switchToCharacter(origChid, origCard);
+            const w0 = performance.now();
+            while (performance.now() - w0 < 1800) {
+              const cNow = getStCtx();
+              if (cNow && String(cNow.characterId) === String(origChid)) break;
+              await waitMs(40);
+            }
+            const cBack = getStCtx();
+            if (origChatId && stripJsonlExt(cBack?.chatId || "") !== origChatId && typeof cBack?.openCharacterChat === "function") {
+              await withTimeout(cBack.openCharacterChat(origChatId), 2600);
+            }
+            charChanged = false;
+            await waitForChatRenderSettled(hostWin, hostDoc, origChid, prevSig, () => liveBenchAbort, 3200, 800);
+            clickDrawerIfClosed(hostDoc, "#rightNavDrawerIcon", false);
+          };
+
+          if (!replicaInfo) {
+            return { status: "skipped", detail: "未生成独立跑分副本卡（当前环境不支持复制接口），已跳过灌楼压测" };
+          }
+
+          let latestAr = pageState.lastSnapshot?.androidRuntime || null;
+          if (isBridgeConnected() && ad?.requestFullBackendSnapshot) {
+            try {
+              const snapNow = await ad.requestFullBackendSnapshot();
+              if (snapNow?.androidRuntime) {
+                latestAr = snapNow.androidRuntime;
+                pageState.lastSnapshot = snapNow;
+              }
+            } catch (_) {}
+          }
+          const gate = evaluateHeavyFloorPourGate(latestAr, effectiveDevicePrecheck, idleAvgMs);
+          if (!gate.allowed) {
+            await restoreToOrigAfterReplica();
+            return { status: "skipped", detail: `${gate.reason}（副本卡「${replicaInfo.replicaName}」保留未删）` };
+          }
+
+          const fetchFn = typeof hostWin?.fetch === "function" ? hostWin.fetch.bind(hostWin) : null;
+          const ctxNow = getStCtx();
+          if (!fetchFn || typeof ctxNow?.getRequestHeaders !== "function" || typeof ctxNow?.openCharacterChat !== "function") {
+            await restoreToOrigAfterReplica();
+            return { status: "skipped", detail: "酒馆接口不足，无法向副本卡灌入多楼层重型美化 HTML" };
+          }
+          const headers = ctxNow.getRequestHeaders();
+          const saveReplicaChat = async (fileName, chatArr) => {
+            const resp = await fetchFn("/api/chats/save", {
+              method: "POST",
+              headers,
+              body: JSON.stringify({
+                ch_name: replicaInfo.replicaName,
+                avatar_url: replicaInfo.replicaAvatar,
+                file_name: fileName,
+                chat: chatArr,
+                force: true,
+              }),
+            });
+            return Boolean(resp && resp.ok);
+          };
+
+          let pouredFloors = 15;
+          sctx.setHud(`正在向副本卡灌入 ${pouredFloors} 楼重型美化状态栏 HTML…`);
+          const okPour1 = await saveReplicaChat(REPLICA_HTML_CHAT_NAME, buildHeavyHtmlChatPayload(pouredFloors, replicaInfo.replicaName));
+          if (!okPour1) {
+            await restoreToOrigAfterReplica();
+            return { status: "skipped", detail: "写入副本卡重型美化对话被拒或失败，已跳过" };
+          }
+
+          // 切到极轻垫片记基线 DOM / PSS
+          Promise.resolve(ctxNow.openCharacterChat(replicaInfo.padChatName)).catch(() => {});
+          await waitForChatRenderSettled(hostWin, hostDoc, replicaInfo.replicaChid, getChatRenderSignature(hostDoc), isStageStopped, 2500, 600);
+          const baseDom = hostDoc.querySelectorAll ? hostDoc.querySelectorAll("*").length : 0;
+          const basePssMb = Number.isFinite(Number(latestAr?.appPss?.totalPssMb)) ? Number(latestAr.appPss.totalPssMb) : null;
+
+          // 3 轮反复打开/关闭（第 1 轮极快且凉爽则阶梯升至 35 楼）
+          const cycleMs = [];
+          let earlyStopNote = "";
+          for (let round = 1; round <= 3; round++) {
+            if (isStageStopped()) break;
+            sctx.setHud(`第 ${round}/3 轮：打开 ${pouredFloors} 楼重型美化对话…`);
+            const cOpen = getStCtx();
+            const oSig = getChatRenderSignature(hostDoc);
+            Promise.resolve(cOpen.openCharacterChat(REPLICA_HTML_CHAT_NAME)).catch(() => {});
+            const stOpen = await waitForChatRenderSettled(hostWin, hostDoc, replicaInfo.replicaChid, oSig, isStageStopped, 4200, 1200);
+            const rMs = Math.max(0, Math.round(stOpen.renderMs || 0));
+            cycleMs.push(rMs);
+
+            if (round === 1 && !fastPacing && rMs < 1400 && !isStageStopped()) {
+              let stillCool = true;
+              if (isBridgeConnected() && ad?.requestFullBackendSnapshot) {
+                try {
+                  const snapMid = await ad.requestFullBackendSnapshot();
+                  const gMid = evaluateHeavyFloorPourGate(snapMid?.androidRuntime || null, effectiveDevicePrecheck, idleAvgMs);
+                  stillCool = gMid.allowed;
+                } catch (_) {}
+              }
+              if (stillCool) {
+                pouredFloors = 35;
+                sctx.setHud("首轮丝滑且未发热，加压灌入 35 楼重型美化 HTML…");
+                await saveReplicaChat(REPLICA_HTML_CHAT_NAME, buildHeavyHtmlChatPayload(pouredFloors, replicaInfo.replicaName));
+              }
+            }
+
+            if (rMs > 2600) {
+              earlyStopNote = `第 ${round} 轮耗时 ${rMs}ms 偏慢，已提前收手防卡死`;
+              break;
+            }
+            if (round < 3 && !isStageStopped()) {
+              const pSig = getChatRenderSignature(hostDoc);
+              Promise.resolve(getStCtx().openCharacterChat(replicaInfo.padChatName)).catch(() => {});
+              await waitForChatRenderSettled(hostWin, hostDoc, replicaInfo.replicaChid, pSig, isStageStopped, 2500, 600);
+            }
+          }
+
+          // 在最后一次打开的多楼层美化对话里滑屏 2 秒
+          let scrollFps = null;
+          let scrollJank33 = 0;
+          let scrollMaxMs = 0;
+          const chatEl = hostDoc.getElementById("chat");
+          if (chatEl && chatEl.scrollHeight > chatEl.clientHeight + 40 && !isStageStopped()) {
+            const maxTop = chatEl.scrollHeight - chatEl.clientHeight;
+            const steps = fastPacing ? 6 : 24;
+            const scStart = performance.now();
+            let prevSt = scStart;
+            let slowStreak = 0;
+            let scFrames = 0;
+            sctx.setHud(`正在 ${pouredFloors} 楼重型美化对话内滑屏测试…`);
+            for (let i = 0; i < steps && !isStageStopped() && (performance.now() - scStart < 2000); i++) {
+              chatEl.scrollTop = i % 2 === 0 ? Math.max(0, maxTop * (1 - i / Math.max(1, steps))) : Math.min(maxTop, maxTop * (i / Math.max(1, steps)));
+              await waitFrames(hostWin, 1);
+              const now = performance.now();
+              const dt = now - prevSt;
+              prevSt = now;
+              scFrames++;
+              if (dt > scrollMaxMs) scrollMaxMs = dt;
+              if (dt >= 33) scrollJank33++;
+              if (dt > 120) slowStreak++;
+              else slowStreak = 0;
+              if (slowStreak >= 4) break;
+            }
+            const scDur = Math.max(1, performance.now() - scStart);
+            scrollFps = Math.min(120, Math.round((scFrames * 1000) / scDur));
+          }
+
+          // 切回垫片测 DOM / PSS 回落
+          const closeSig = getChatRenderSignature(hostDoc);
+          Promise.resolve(getStCtx().openCharacterChat(replicaInfo.padChatName)).catch(() => {});
+          await waitForChatRenderSettled(hostWin, hostDoc, replicaInfo.replicaChid, closeSig, isStageStopped, 2500, 600);
+          const afterDom = hostDoc.querySelectorAll ? hostDoc.querySelectorAll("*").length : 0;
+          const domLeakDelta = afterDom - baseDom;
+          let afterPssMb = null;
+          if (isBridgeConnected() && ad?.requestFullBackendSnapshot) {
+            try {
+              const snapEnd = await ad.requestFullBackendSnapshot();
+              if (Number.isFinite(Number(snapEnd?.androidRuntime?.appPss?.totalPssMb))) {
+                afterPssMb = Number(snapEnd.androidRuntime.appPss.totalPssMb);
+              }
+            } catch (_) {}
+          }
+          const pssDeltaTxt = (basePssMb != null && afterPssMb != null)
+            ? `PSS ${basePssMb.toFixed(1)}→${afterPssMb.toFixed(1)}MB（Δ${(afterPssMb - basePssMb >= 0 ? "+" : "")}${(afterPssMb - basePssMb).toFixed(1)}MB）`
+            : "PSS 未连星馆";
+          const trendNote = (cycleMs.length >= 3 && cycleMs[0] > 0 && cycleMs[2] > cycleMs[0] * 1.45 && (cycleMs[2] - cycleMs[0]) > 180)
+            ? "⚠ 反复开关耗时明显递增（疑似扩展监听或渲染累积）"
+            : "反复开关耗时稳定";
+          const scrollTxt = scrollFps != null ? ` · 滑屏 FPS≈${scrollFps}(掉帧${scrollJank33}/最慢${Math.round(scrollMaxMs)}ms)` : "";
+
+          await restoreToOrigAfterReplica();
+          return {
+            status: "ok",
+            bailedOut: Boolean(earlyStopNote),
+            detail: `${pouredFloors} 楼重型美化：开关 ${cycleMs.map((x, i) => `R${i + 1}=${x}ms`).join(" / ")}（${trendNote}）${scrollTxt} · DOM回落Δ=${domLeakDelta >= 0 ? "+" : ""}${domLeakDelta} · ${pssDeltaTxt}${earlyStopNote ? ` · ${earlyStopNote}` : ""}`,
+          };
+        });
+
+        // 第 6 关：管理聊天文件列表开合（硬止损 2500ms）
+        await measureStage("6", "打开「管理聊天文件」列表", async (sctx) => {
           const optBtn = hostDoc.getElementById("options_button");
           const chatItem = hostDoc.getElementById("option_select_chat");
           if (!optBtn || !chatItem) return { status: "skipped", detail: "未找到聊天文件菜单入口" };
@@ -4374,8 +5104,8 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
           };
         });
 
-        // 第 6 关：真实聊天区平滑滑屏（肉眼清晰可见 + 旧机防卡顿软着陆）
-        await measureStage("6", "真实聊天区平滑上下滑屏", async (sctx) => {
+        // 第 7 关：真实聊天区平滑滑屏（肉眼清晰可见 + 旧机防卡顿软着陆）
+        await measureStage("7", "真实聊天区平滑上下滑屏", async (sctx) => {
           const chatEl = hostDoc.getElementById("chat");
           if (!chatEl || chatEl.scrollHeight <= chatEl.clientHeight + 40) {
             return { status: "skipped", detail: "当前聊天内容不足一屏，无法测滚动帧率" };
@@ -4421,8 +5151,8 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
           };
         });
 
-        // 第 7 关：扩展 / 世界书长列表开合与滚动
-        await measureStage("7", "扩展与世界书长列表滚动", async (sctx) => {
+        // 第 8 关：扩展 / 世界书长列表开合与滚动
+        await measureStage("8", "扩展与世界书长列表滚动", async (sctx) => {
           await waitForDrawerReady(hostWin, hostDoc, "#extensions-settings-button .drawer-icon", "#rm_extensions_block", isStageStopped, 2000);
           const extBlk = hostDoc.getElementById("rm_extensions_block");
           if (extBlk && extBlk.scrollHeight > extBlk.clientHeight) {
@@ -4438,15 +5168,14 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
           return { status: "ok", detail: "已完成扩展列表滚动与世界书抽屉开合" };
         });
       } else {
-        ["1", "2", "3", "4", "5", "6", "7"].forEach((id) => {
+        ["1", "2", "3", "4", "5", "6", "7", "8"].forEach((id) => {
           doneCount++;
           stages.push({ id, title: `关卡 ${id}（真界面实操）`, status: "skipped", durationMs: 0, dwellMs: 0, fps: null, jank33: 0, maxFrameMs: 0, detail: "用户未勾选真界面实操", slowCue: "", rating: rateStage(0, 0, "skipped") });
         });
       }
 
-      // 第 8 & 9 关：可见演示舞台（慢节奏逐字打字 + 真实节奏流式 + 50/200/500 楼冲刺 + Node 后台）
-      const ad = getAdapter();
-      await measureStage("8", "可见舞台：打字/流式/500 楼冲刺", async (sctx) => {
+      // 第 9 & 10 关：可见演示舞台（慢节奏逐字打字 + 真实节奏流式 + 50/200/500 楼冲刺 + Node 后台）
+      await measureStage("9", "可见舞台：打字/流式/500 楼冲刺", async (sctx) => {
         sandboxResult = await runIsolatedMemoryBenchmarks(effectiveDevicePrecheck, {
           visibleStage: true,
           fastPacing,
@@ -4476,7 +5205,7 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
         };
       });
 
-      await measureStage("9", "后台 Node + 多图解码与扩展压力", async () => {
+      await measureStage("10", "后台 Node + 多图解码与扩展压力", async () => {
         const nb = sandboxResult?.nodeBench;
         const imgTxt = sandboxResult?.imgBench?.tiers?.map((t) => `${t.count}张=${t.ms}ms`).join("/") || "无";
         if (nb?.ok && nb.bench) {
@@ -4485,7 +5214,9 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
         return { status: "skipped", detail: `Node：${nb?.reason || "未连接"} · 图片 ${imgTxt}` };
       });
     } finally {
-      // 强制安全还原原主题、原背景、原角色并清理全部抽屉/浮窗
+      // 第一时间卸载防删/防误写截断盾，100% 还原原生 fetch / XMLHttpRequest
+      try { deleteShield.uninstall(); } catch (_) {}
+      // 强制安全还原原主题、原背景、原角色并清理全部抽屉/浮窗（绝不删除副本卡）
       try {
         if (themeChanged && origTheme) {
           const selEl = hostDoc.getElementById("themes");
@@ -4553,6 +5284,8 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
       lowPowerReason,
       restoredOk: restoredOk && restoreIssues.length === 0,
       restoreNote: restoreIssues.join("、"),
+      deleteShield: deleteShield.getSummary(),
+      replicaInfo,
       stages,
       sandboxSummary,
       sandboxResult,
@@ -4965,7 +5698,10 @@ main.app{max-width:520px;min-height:100dvh;margin:auto;padding:env(safe-area-ins
           cls
         );
         const b2Txt = benchResult?.b2RealRender?.status === "ok" || benchResult?.b2RealRender?.status === "degraded"
-          ? `  · 组件=${benchResult.b2RealRender.rendererLabel}（${benchResult.b2RealRender.status}）| 解析中位 ${benchResult.b2RealRender.parseStats.medianMs}ms / 挂载中位 ${benchResult.b2RealRender.mountStats.medianMs}ms / 总计中位 ${benchResult.b2RealRender.totalStats.medianMs}ms`
+          ? `  · 组件=${benchResult.b2RealRender.rendererLabel}（${benchResult.b2RealRender.status}）| 普通文本：解析中位 ${benchResult.b2RealRender.parseStats.medianMs}ms / 挂载中位 ${benchResult.b2RealRender.mountStats.medianMs}ms / 总计中位 ${benchResult.b2RealRender.totalStats.medianMs}ms` +
+            (benchResult.b2HeavyHtmlRender?.totalStats?.medianMs != null
+              ? `\n  · 重型美化状态栏 HTML：解析中位 ${benchResult.b2HeavyHtmlRender.parseStats.medianMs}ms / 挂载中位 ${benchResult.b2HeavyHtmlRender.mountStats.medianMs}ms / 总计中位 ${benchResult.b2HeavyHtmlRender.totalStats.medianMs}ms（相对普通文本 ${benchResult.b2HeavyHtmlRender.heavyVsLightRatio ?? "—"}×）`
+              : "")
           : `  · 未执行/不支持：${benchResult?.b2RealRender?.reason || "当前上下文未暴露真实酒馆渲染函数"}`;
         const domTxt = (benchResult?.domTiers || []).map((d) =>
           d.status === "ok"
